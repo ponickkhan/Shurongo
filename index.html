@@ -38,7 +38,7 @@
 <header class="wrap">
 <a class="brand" href="#top"><img src="brand.png" alt="">Shurongo</a>
 <nav aria-label="Main"><a href="#workspace">Preview</a><a href="#faq">FAQ</a><a class="github" href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></nav>
-<a class="nav-get" href="#download">Get Beta 1 <svg class="icon"><use href="#down"/></svg></a>
+<a class="nav-get" href="#download">Get Beta 2 <svg class="icon"><use href="#down"/></svg></a>
 </header>
 <main>
 <div class="stage">
@@ -57,11 +57,11 @@
 </div>
 <section class="hero wrap" aria-labelledby="headline">
 <img class="hero-mark" src="brand.png" alt="Shurongo" width="92" height="92">
-<a class="badge" href="#release"><i></i>Introducing Shurongo Beta 1 <svg class="icon"><use href="#arrow"/></svg></a>
+<a class="badge" href="#release"><i></i>Introducing Shurongo Beta 2 <svg class="icon"><use href="#arrow"/></svg></a>
 <h1 id="headline">Your servers, <em>closer.</em></h1>
 <p>Open SSH terminals, move files over SFTP and S3, and run database tunnels in one native Mac app.</p>
 <div class="actions">
-<a class="cta" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.1/Shurongo-0.1.0-beta.1-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
+<a class="cta" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.2/Shurongo-0.1.0-beta.2-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
 <a class="secondary" href="#workspace">See the app <svg class="icon"><use href="#down"/></svg></a>
 </div>
 <a class="repo-link" href="https://github.com/ponickkhan/Shurongo"><svg class="icon" aria-hidden="true"><use href="#shell"/></svg>Open source on GitHub ↗</a>
@@ -70,9 +70,16 @@
 <section id="workspace" class="showcase wrap" aria-label="Workspace preview">
 <div class="gallery">
 <input type="radio" id="shot-hosts" name="preview" checked><label for="shot-hosts">Hosts</label>
+<input type="radio" id="shot-tab" name="preview"><label for="shot-tab">New tab</label>
 <input type="radio" id="shot-tunnels" name="preview"><label for="shot-tunnels">Port forwarding</label>
 <input type="radio" id="shot-demo" name="preview"><label for="shot-demo">Try demo</label>
 <figure class="capture hosts-shot"><a class="frame" href="hosts.png"><img src="hosts.png" alt="Shurongo Hosts in Midnight with six sample SSH, SFTP and S3 connections" width="2240" height="1520"></a><figcaption>Hosts · Midnight theme · Sample connections</figcaption></figure>
+<figure class="capture tab-shot"><div class="frame tab-story">
+<div><span class="eyebrow">New in Beta 2</span><h2>Where to next?</h2>
+<p>Click <kbd>+</kbd> to search saved SSH hosts by name, address or group. Favorites come first.</p>
+<p>For local work, keep your usual zsh setup or press <kbd>⌥⌘T</kbd> to try Studio with inline hints and a Git-aware prompt.</p></div>
+<a href="picker.png"><img src="picker.png" alt="New tab picker with local zsh, Studio and three sample SSH hosts" width="720" height="662"></a></div>
+<figcaption>New tab · Midnight theme · Sample connections</figcaption></figure>
 <figure class="capture tunnel-shot"><a class="frame" href="tunnels.png"><img src="tunnels.png" alt="Shurongo Port forwarding in Clean with three saved database and metrics tunnels" width="2240" height="1520"></a><figcaption>Port forwarding · Clean theme · Sample connections</figcaption></figure>
 <div class="simulation">
 <div class="frame">
@@ -84,7 +91,6 @@
 </div>
 <div class="inside">
 <aside>
-<div class="rail-brand"><img src="brand.png" width="40" height="40" alt="">Shurongo</div>
 <input id="find-host" placeholder="Search hosts" aria-label="Search sample hosts" type="search" autocomplete="off">
 <div id="views" aria-label="Preview a feature" role="group">
 <button data-panel="hosts" aria-controls="hosts" aria-pressed="false"><svg class="icon"><use href="#server"/></svg>Hosts</button>
@@ -94,7 +100,7 @@
 <button data-panel="history" aria-controls="history" aria-pressed="false"><svg class="icon"><use href="#activity"/></svg>Activity log</button>
 </div>
 <div class="side-end"><span class="kicker">Sessions</span><button data-panel="terminal" aria-controls="terminal" aria-pressed="false"><i></i>Studio</button></div>
-<label class="profile">Personal<select id="appearance" aria-label="Workspace theme"><option>Midnight</option><option>Lagoon</option><option>Graphite</option><option>Clean</option></select></label>
+<label class="profile">Theme<select id="appearance" aria-label="Workspace theme"><option>Midnight</option><option>Lagoon</option><option>Graphite</option><option>Clean</option></select></label>
 </aside>
 <div class="screen">
 <section class="panel" id="hosts" hidden>
@@ -170,7 +176,7 @@
 </div>
 </div>
 </div>
-<div class="caption"><span id="caption" aria-live="polite">Pause a sample S3 download or switch to another workspace view.</span><span>Simplified Beta 1 demo · Sample data only</span></div>
+<div class="caption"><span id="caption" aria-live="polite">Pause a sample S3 download or switch to another workspace view.</span><span>Simplified Beta 2 demo · Sample data only</span></div>
 <noscript>The interactive demo needs JavaScript. The download and FAQ work without it.</noscript>
 </div></div>
 </section>
@@ -186,17 +192,18 @@
 </section>
 <section class="release wrap" id="release">
 <div class="release-info">
-<span class="eyebrow">Release notes &nbsp; / &nbsp; 0.1.0-beta.1</span>
-<h2>Meet Beta 1.</h2>
-<p>Split terminals, two-pane file browsing, background tunnels and a searchable activity log. Choose from four workspace themes, including Clean for light mode.</p>
+<span class="eyebrow">Release notes &nbsp; / &nbsp; 0.1.0-beta.2</span>
+<h2>Meet Beta 2.</h2>
+<p>Star and group your hosts, open a new SSH tab with <kbd>+</kbd> and drag files straight from Finder. Try the optional Studio prompt and personalize your terminal with <kbd>⌘,</kbd>.</p>
+<p>Already using Beta 1? Download Beta 2 manually. Future update notices are built in. <a href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Read the release notes ↗</a></p>
 <p>This preview is ad hoc signed and has not been notarized by Apple. macOS may block it. Read <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and use test data with backups.</p>
 </div>
 <div class="package" id="download">
 <img src="brand.png" alt="" width="74" height="74">
 <h3>Shurongo for macOS</h3>
 <p>Universal ZIP · macOS 14 or later</p>
-<a class="cta" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.1/Shurongo-0.1.0-beta.1-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download Beta 1</a>
-<a class="checksum" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.1/Shurongo-0.1.0-beta.1-macOS-universal.zip.sha256">Download SHA-256 checksum <svg class="icon"><use href="#transfer"/></svg></a>
+<a class="cta" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.2/Shurongo-0.1.0-beta.2-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download Beta 2</a>
+<a class="checksum" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.2/Shurongo-0.1.0-beta.2-macOS-universal.zip.sha256">Download SHA-256 checksum <svg class="icon"><use href="#transfer"/></svg></a>
 </div>
 </section>
 </main>
