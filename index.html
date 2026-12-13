@@ -34,15 +34,15 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 <main id="top">
 <section class="wrap intro">
 <div class="lead">
-<a class="release" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Beta 6 <span>What’s new ↗</span></a>
+<a class="release" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Beta 7 <span>What’s new ↗</span></a>
 <h1>SSH, SFTP &amp; S3<br>in one Mac app.</h1>
 <p>Open a shell, edit a remote file or move a folder to Amazon S3. Shurongo keeps your connections together and your tunnels running in the background.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.dmg"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 <button id="watch"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch tour</button>
 </div>
 <small>macOS 14+ &nbsp;·&nbsp; Apple silicon &amp; Intel &nbsp;·&nbsp; <a href="#brew">Homebrew</a></small>
-<small>Ad hoc signed beta. <a href="#safety">Read before installing</a></small>
+<small>Ad hoc signed beta · <a href="#dmg">Install and first launch</a></small>
 </div>
 <div class="hero-art">
 <a class="window" data-zoom href="files.png" aria-label="Enlarge the two-pane file browser screenshot">
@@ -65,7 +65,7 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 <button data-feature="palette" aria-expanded="false"><b>Command palette <kbd>⌘ K</kbd></b><span>Find an address, switch tabs, open a shell or start a tunnel from the keyboard.</span></button>
 <button data-feature="select" aria-expanded="false"><b>Organize in batches</b><span>Filter by group or service, select several connections and move, favorite or duplicate them together.</span></button>
 <button data-feature="files" aria-expanded="false"><b>Files and transfers</b><span>Browse SFTP without a terminal. Edit text, review conflicts and pause or resume parallel S3 downloads.</span></button>
-<button data-feature="tunnels" aria-expanded="false"><b>Port forwarding</b><span>Use a saved host for a database tunnel, check Mac port conflicts and run it without a terminal tab.</span></button>
+<button data-feature="tunnels" aria-expanded="false"><b>Port forwarding</b><span>Close the workspace and keep a tunnel in the menu bar. Reconnect on the same port and check MySQL on demand.</span></button>
 <button data-feature="share" aria-expanded="false"><b>Share with a code</b><span>Send and receive several transfers at once. Both devices stay online. The croc helper is included.</span></button>
 <button data-feature="account" aria-expanded="false"><b>Encrypted backups</b><span>Save connection details to a file or sign in for an online snapshot. Review a restore before adding anything.</span></button>
 </div>
@@ -73,21 +73,44 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 <figcaption><span id="caption" aria-live="polite">Connections</span><span>Sample data · Click to enlarge</span></figcaption></figure>
 </div>
 </section>
-<section class="band" id="install">
+<section class="band" id="install" aria-labelledby="install-title">
 <div class="wrap install">
-<div>
-<h2>Install on your Mac</h2>
-<p><a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.dmg">Download the disk image</a>, drag Shurongo into Applications and eject the disk image. Open the app from Applications.</p>
-<div class="links"><a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.dmg.sha256">DMG checksum</a><a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.zip">Universal ZIP</a><a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.zip.sha256">ZIP checksum</a></div>
-<p id="safety"><strong>Before you install</strong> · This beta is ad hoc signed and hasn’t been notarized by Apple. macOS may block it. Verify your download and use test data. <a href="https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md">Security notes ↗</a></p>
-</div>
-<div id="brew">
-<h3>Homebrew</h3>
-<div class="command"><code>brew install --cask ponickkhan/tap/shurongo</code><button type="button" aria-live="polite">Copy</button></div>
-<p>Already installed with Homebrew? Finish your transfers, quit Shurongo and upgrade.</p>
-<div class="command"><code>brew update &amp;&amp; brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-live="polite">Copy</button></div>
-<p>For in-app updates, choose <strong>Shurongo → Check for Updates</strong>. Homebrew installs use the cask for upgrades.</p>
-</div>
+  <div class="install-heading">
+    <h2 id="install-title">Install on your Mac</h2>
+    <p>Beta 7 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
+    <p>Shurongo is 100% open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
+  </div>
+  <div id="brew">
+    <h3>Homebrew 7+</h3>
+    <p>Run the first line to install. Use the second <strong>only if macOS can’t verify the developer</strong> and you trust the installed copy.</p>
+    <div class="command two-lines"><code><span>brew install --cask ponickkhan/tap/shurongo</span>
+xattr -dr com.apple.quarantine /Applications/Shurongo.app</code><button type="button" data-install-only aria-label="Copy install command only" aria-live="polite">Copy install</button><button type="button" aria-label="Copy both Homebrew and first-launch commands" aria-live="polite">Copy both</button></div>
+    <p>Beta 7 is ad hoc signed and hasn’t been notarized by Apple. Homebrew 7 no longer offers the <code>--no-quarantine</code> flag. The second line removes the quarantine attribute from Shurongo and its contents, bypassing the usual first-open check for this copy.</p>
+    <details>
+      <summary>Updating an existing install?</summary>
+      <p>Choose <strong>Shurongo → Check for Updates</strong>. Finish transfers and stop tunnels before restarting. If the Homebrew refresh fails in Beta 6, quit Shurongo and run this command.</p>
+      <div class="command"><code>brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
+    </details>
+  </div>
+  <div id="dmg">
+    <h3>Disk image or ZIP</h3>
+    <ol>
+      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
+      <li>Verify the file in Terminal. Continue only if it reports <strong>OK</strong>.
+        <details>
+          <summary>Show SHA-256 commands</summary>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
+        </details>
+      </li>
+      <li>Open the DMG or extract the ZIP. Drag <strong>Shurongo.app</strong> into <strong>Applications</strong>. Eject the disk image if you used one.</li>
+      <li>Open Shurongo. If macOS can’t verify the developer and you trust the download, use <strong>Open Anyway</strong> or run this command and reopen the app.</li>
+    </ol>
+    <div class="command"><code>xattr -dr com.apple.quarantine /Applications/Shurongo.app</code><button type="button" aria-label="Copy first-launch command" aria-live="polite">Copy</button></div>
+  </div>
+  <div class="install-note" id="safety">
+    <p>Prefer to keep the macOS review step? After trying to open Shurongo, choose <a href="https://support.apple.com/en-us/102445">System Settings → Privacy &amp; Security → Open Anyway</a>. Stop if macOS reports malware or damage.</p>
+  </div>
 </div>
 </section>
 </main>

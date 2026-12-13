@@ -1,6 +1,9 @@
 for (const button of document.querySelectorAll('.command button')) {
+  const label = button.getAttribute('aria-label');
+  const original = button.textContent;
+  let reset;
   button.addEventListener('click', async () => {
-    const command = button.previousElementSibling;
+    const command = button.closest('.command').querySelector(button.hasAttribute('data-install-only') ? 'code span' : 'code');
     try {
       await navigator.clipboard.writeText(command.textContent);
       button.textContent = 'Copied';
@@ -8,7 +11,12 @@ for (const button of document.querySelectorAll('.command button')) {
       window.getSelection().selectAllChildren(command);
       button.textContent = '⌘C';
     }
-    setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+    button.setAttribute('aria-label',button.textContent === 'Copied' ? 'Copied' : 'Selection ready. Press Command C');
+    clearTimeout(reset);
+    reset = setTimeout(() => {
+      button.textContent = original;
+      button.setAttribute('aria-label',label);
+    }, 2000);
   });
 }
 
@@ -66,7 +74,7 @@ document.querySelector('#watch').addEventListener('click',() => {
   video.src = asset('tour','mp4');
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Search and select connections, use ⌘K to find Port forwarding, then explore Files, Share and Account. Sample data.';
+  description.textContent = 'Search and select connections, use ⌘K to find Port forwarding, see a MySQL greeting check, then explore Files, Share and Account. Sample data.';
   modal.showModal();
   video.play().catch(() => {});
 });
