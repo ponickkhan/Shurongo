@@ -75,7 +75,10 @@ with tempfile.TemporaryDirectory() as work:
     downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"',html))
     require(downloads=={a.name for a in assets if a.suffix!='.sig'},'Check landing page download URLs.')
     (pages/'index.html').write_text(html)
-    if sys.argv[1:]: sys.exit(print('Local publisher checks passed. No network or Keychain access.'))
+    if sys.argv[1:]:
+        shutil.copytree(pages,root/'build/site-preview',dirs_exist_ok=True)
+        print('Local publisher checks passed. No network or Keychain access.')
+        sys.exit(0)
     print('Checking GitHub access…')
     for name in [repo,tap]: run('gh','api','repos/'+name,'--jq','.html_url')
     remote=git('ls-remote','origin','refs/tags/'+tag)
@@ -131,7 +134,13 @@ with tempfile.TemporaryDirectory() as work:
     run('git','push','--atomic','origin',commit+':refs/heads/main','refs/tags/'+tag)
     if sp.run(['gh','release','view',tag,'-R',repo],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
         run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title','Shurongo '+version+' for macOS','--notes-file',tmp/'notes')
-    require(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease','--jq','.isPrerelease and (.isDraft | not)')=='true','Unexpected release state.')
+    status=json.loads(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease,assets'))
+    require(status['isPrerelease'] and not status['isDraft'],'Check the prerelease status on GitHub before retrying.')
+    existing={asset['name'] for asset in status['assets']}
+    missing=[file for file in assets if file.name not in existing]
+    if missing:
+        print('Resuming missing uploads…')
+        run('gh','release','upload',tag,*missing,'-R',repo)
     for asset in assets:
         print('Checking public download',asset.name)
         run('curl','-fL','--progress-bar','--retry','3','--retry-all-errors','--connect-timeout','20','--max-time','600','--proto','=https',base+'/releases/download/'+tag+'/'+asset.name,'-o',tmp/asset.name)
