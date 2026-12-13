@@ -1,7 +1,28 @@
 import Foundation
+import CryptoKit
 
 @main struct UpdateSmoke {
     @MainActor static func main() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let file = Data("test".utf8)
+        let version = ReleaseVersion("v1.0.0")!
+        let proof = Data("v1.0.0\n".utf8) + Data(SHA256.hash(data:file))
+        let signature = try key.signature(for:proof)
+        let pub = key.publicKey.rawRepresentation
+        try ReleaseProof.verify(file,signature:signature,key:pub,version:version)
+        for (bytes,tag) in [(file,"v2.0.0"),(Data(),"v1.0.0")] {
+            do { try ReleaseProof.verify(bytes,signature:signature,key:pub,version:ReleaseVersion(tag)!); fatalError() }
+            catch is UpgradeError {}
+        }
+        let metadata = Data(#"{"casks":[{"tap":"ponickkhan/tap","token":"shurongo","version":"1.0.0"}]}"#.utf8)
+        precondition(ReleaseProof.caskMatches(metadata,version:version))
+        precondition(!ReleaseProof.caskMatches(metadata,version:ReleaseVersion("v1.0.1")!))
+        let runner = UpgradeProcess()
+        let output = try runner.run("/usr/bin/printf",["%s","verified"],failure:"test")
+        precondition(output == Data("verified".utf8))
+        runner.cancel()
+        do { try runner.run("/usr/bin/true",[],failure:"test"); fatalError() } catch is CancellationError {}
+        print("PASS signed package verification, tamper and replay rejection, cask version checks and cancellation")
         let suite = "shurongo.tests."+UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }

@@ -28,3 +28,7 @@ By default, the active app checks the public Shurongo releases feed on api.githu
 ## Reporting issues
 
 For a suspected security issue, use GitHub private vulnerability reporting if enabled or contact the maintainer privately. Do not post credentials, private keys, raw logs or real server details in public. Revoke exposed credentials at their issuer. Removing a local reference does not revoke access.
+
+## Installing app updates
+
+Daily checks only look for releases. Installing requires your approval. Homebrew installations fetch and verify the cask through Homebrew and check its version again before upgrading. Official ZIP installations use the Ed25519 public key in the installed app to verify a signature covering the release tag and archive digest before extraction. The updater checks bundle identity, version and code integrity. Trust in the first download still matters. A publisher signature does not replace Apple notarization.

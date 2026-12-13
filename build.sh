@@ -33,21 +33,50 @@ else
 fi
 codesign --verify --strict "$helper"
 "$helper" --version
-binaries=()
-for arch in "${archs[@]}"; do
-  echo "Building Shurongo for $arch"
+compile_arch() {
+  local arch="$1" target start=$SECONDS
+  echo "Building Shurongo for ${arch}..."
   target="$arch-apple-macosx14.0"
   clang -O2 -target "$target" -c Sources/PTY.c -o "$tmp/$arch.o"
   swiftc -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -import-objc-header Sources/PTY.h "$tmp/$arch.o" -swift-version 5 -parse-as-library \
     -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
+  swiftc -target "$target" -O -whole-module-optimization -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
+    -swift-version 5 -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tools/Updater.swift -o "$tmp/update-$arch"
+  echo "Built $arch in $((SECONDS-start))s"
+}
+binaries=()
+updaters=()
+for arch in "${archs[@]}"; do
   binaries+=("$tmp/$arch")
+  updaters+=("$tmp/update-$arch")
 done
+if [[ ${#archs[@]} == 2 ]]; then
+  compile_arch arm64 & silicon=$!
+  compile_arch x86_64 & intel=$!
+  failed=0
+  wait "$silicon" || failed=1
+  wait "$intel" || failed=1
+  [[ $failed == 0 ]] || exit 1
+else
+  compile_arch "${archs[0]}"
+fi
 if [[ ${#binaries[@]} == 1 ]]; then
   cp "${binaries[0]}" "$app/MacOS/Shurongo"
 else
   lipo -create "${binaries[@]}" -output "$app/MacOS/Shurongo"
   strip -S -x "$app/MacOS/Shurongo"
+fi
+updater="$app/Helpers/ShurongoUpdater"
+if [[ ${#updaters[@]} == 1 ]]; then
+  cp "${updaters[0]}" "$updater"
+else
+  lipo -create "${updaters[@]}" -output "$updater"
+fi
+if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
+  codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$updater"
+else
+  codesign --force --options runtime --sign - "$updater"
 fi
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -60,8 +89,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>ShurongoReleaseTag</key><string>v0.1.0-beta.4</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>ShurongoReleaseTag</key><string>v0.1.0-beta.5</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -70,6 +99,9 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>NSDesktopFolderUsageDescription</key><string>Browse and transfer files you select on the Desktop.</string>
 </dict></plist>
 PLIST
+if [[ -n ${SHURONGO_UPDATE_PUBLIC_KEY:-} ]]; then
+  plutil -insert ShurongoUpdateKey -string "$SHURONGO_UPDATE_PUBLIC_KEY" "$app/Info.plist"
+fi
 plutil -lint "$app/Info.plist"
 if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
   codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$tmp/Shurongo.app"

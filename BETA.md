@@ -1,4 +1,4 @@
-# Shurongo 0.1.0-beta.4
+# Shurongo 0.1.0-beta.5
 
 This beta is ad hoc signed and has no Apple notarization. macOS may block launch. Use test data and keep backups.
 
@@ -7,7 +7,7 @@ This beta is ad hoc signed and has no Apple notarization. macOS may block launch
 - Open **Share** with **⌘6**. Drop local files, create a code and send it privately. The other person enters the code in Receive and chooses a download folder.
 - Run multiple sends and downloads together. Each transfer has its own progress and stop control. **Stop all** leaves completed files intact.
 - Share includes croc 11.5.4. Both devices must stay online. Additional simultaneous sends use the public relay. Accept codes only from trusted people.
-- Homebrew users can start future updates from the app after confirming. ZIP installations still update manually.
+- Download future releases while you work. Install and restart from the app when transfers and sessions have finished.
 
 ## Install with Homebrew
 
@@ -23,16 +23,16 @@ Already installed through Homebrew? Finish transfers, quit the app and run
 brew update && brew upgrade --cask ponickkhan/tap/shurongo
 ```
 
-Starting with Beta 4, Homebrew installations can start future upgrades from **Shurongo → Check for Updates → Quit & Update with Homebrew**. Confirm to run the upgrade in Terminal, then reopen Shurongo. The tap may update shortly after GitHub.
+From Beta 5 onward, use **Shurongo → Check for Updates → Download update**. When ready, choose **Install & Restart**. Homebrew manages cask updates in the background. Official ZIP builds verify a signed update before installation.
 
 ## Download and verify
 
-The release package contains `Shurongo-0.1.0-beta.4-macOS-universal.zip` and its matching `.zip.sha256` file. Download both files from the [GitHub prerelease](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.4).
+The release package contains `Shurongo-0.1.0-beta.5-macOS-universal.zip` and its matching `.zip.sha256` file. Download both files from the [GitHub prerelease](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.5).
 
 Save both files to the same directory. In Terminal, run the following from that directory.
 
 ```sh
-shasum -a 256 -c Shurongo-0.1.0-beta.4-macOS-universal.zip.sha256
+shasum -a 256 -c Shurongo-0.1.0-beta.5-macOS-universal.zip.sha256
 ```
 
 A matching digest checks the downloaded bytes. It cannot establish the publisher’s identity by itself.

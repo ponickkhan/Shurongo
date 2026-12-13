@@ -129,7 +129,7 @@ private final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
     }
 }
 
-// Only offer the handoff for this exact app bundle in the installed cask version.
+// Only offer a cask upgrade for this exact app bundle in the installed cask version.
 enum BrewUpdate {
     static func linked(app:URL,version:ReleaseVersion,root:URL) -> Bool {
         let fm = FileManager.default
@@ -143,31 +143,5 @@ enum BrewUpdate {
         return ["/opt/homebrew","/usr/local"].first {
             linked(app:Bundle.main.bundleURL,version:version,root:URL(fileURLWithPath:$0))
         }
-    }
-    static func command() throws -> URL {
-        guard let prefix else { throw CocoaError(.fileNoSuchFile) }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Shurongo-Update-"+UUID().uuidString+".command")
-        // No release response, app path or user input is interpolated into this script.
-        let script = """
-        #!/bin/bash
-        set -eu
-        /bin/rm -f "$0"
-        echo "Waiting for Shurongo to quit…"
-        for ((i=0;i<60;i++)); do
-          if ! kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; then
-            cd "$HOME"
-            \(prefix)/bin/brew update
-            \(prefix)/bin/brew upgrade --cask ponickkhan/tap/shurongo
-            echo "Homebrew finished. Reopen Shurongo from Applications."
-            exit 0
-          fi
-          sleep 1
-        done
-        echo "Shurongo is still open. No upgrade was started."
-        exit 1
-        """
-        try Data(script.utf8).write(to:file,options:.withoutOverwriting)
-        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:file.path)
-        return file
     }
 }

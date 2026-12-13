@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
-APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/Brand.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
@@ -59,14 +59,13 @@ def main():
     for name in names:
         path = ROOT/name
         require(path.is_file() and not path.is_symlink() and path.resolve() == path and ROOT in path.resolve().parents, 'unsafe path ' + name)
-        check(name,path.read_bytes())
-    print('Source allowlist and patterns passed for',len(names),'files.')
+        if not args.zip or args.staged: check(name,path.read_bytes())
+    if not args.zip or args.staged: print('Source allowlist and patterns passed for',len(names),'files.')
     if args.staged:
         tracked = git(args.staged,'ls-files','-z').decode().strip('\0').split('\0')
         require(sorted(names) == sorted(tracked), 'Git index differs from manifest')
         for name in names:
             data = git(args.staged,'show',':'+name)
-            check(name,data)
             require(data == (ROOT/name).read_bytes(), 'index mismatch in ' + name)
         print('Staged blobs match the reviewed files.')
     for path,expected in [(args.zip,{BUNDLE+x for x in APP_FILES}), (args.source_zip,{'Shurongo/'+x for x in names})]:

@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name=Shurongo-0.1.0-beta.4-macOS-universal.zip
+version=$(sed -n 's|.*ShurongoReleaseTag</key><string>v\([^<]*\).*|\1|p' build.sh)
+name="Shurongo-$version-macOS-universal.zip"
 (cd dist && shasum -a 256 -c "$name.sha256")
 python3 scripts/audit.py --zip "dist/$name"
 staging=$(mktemp -d "$PWD/build/pages.XXXXXXXX")

@@ -39,6 +39,7 @@ Sources/TerminalSettings.swift
 Sources/TextFile.swift
 Sources/Transfers.swift
 Sources/Tunnels.swift
+Sources/UpdateInstall.swift
 Sources/Updates.swift
 Sources/Vault.swift
 Sources/VaultKeychain.swift
@@ -58,9 +59,12 @@ Tests/Smoke.swift
 Tests/StorageSmoke.swift
 Tests/UpdateSmoke.swift
 ThirdParty/croc-LICENSE
+Tools/SignUpdate.swift
+Tools/Updater.swift
 build.sh
 docs/Guide.md
 docs/Releasing.md
+publish.sh
 scripts/audit.py
 scripts/benchmark.sh
 scripts/release-files.txt

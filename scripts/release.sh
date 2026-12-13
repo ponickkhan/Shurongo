@@ -2,13 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COPYFILE_DISABLE=1
-name=Shurongo-0.1.0-beta.4-macOS-universal
-python3 scripts/audit.py --staged .
+version=$(sed -n 's|.*ShurongoReleaseTag</key><string>v\([^<]*\).*|\1|p' build.sh)
+name="Shurongo-$version-macOS-universal"
+if [[ ${1:-} != --reviewed ]]; then python3 scripts/audit.py --staged .; fi
 bash test.sh
 bash build.sh --release
 app=build/release/Shurongo.app
 codesign --verify --deep --strict "$app"
 lipo "$app/Contents/MacOS/Shurongo" -verify_arch arm64 x86_64
+lipo "$app/Contents/Helpers/ShurongoUpdater" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/croc" -verify_arch arm64 x86_64
 mkdir -p dist
 package() {

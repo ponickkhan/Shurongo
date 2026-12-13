@@ -119,7 +119,10 @@ func rejects(_ operation: () throws -> Void) {
         var saved = try JSONDecoder().decode(Host.self,from:JSONSerialization.data(withJSONObject:legacy))
         let original = try saved.arguments()
         precondition(original.last == base.address && !original.contains("-i"))
-        saved.keyPath = "/tmp/example key"
+        let example = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString+" example key")
+        try Data().write(to:example,options:.withoutOverwriting)
+        defer { try? fm.removeItem(at:example) }
+        saved.keyPath = example.path
         saved.keychain = true
         saved.port = "2222"
         precondition(Tunnel.suggestedPort(for:"5432",excluding:[15432,15433]) == "15434")
@@ -132,7 +135,7 @@ func rejects(_ operation: () throws -> Void) {
         let dbArgs = try through.arguments()
         precondition(through.id != saved.id && db.hostID == saved.id && saved.forwarding == nil)
         precondition(dbArgs.contains("127.0.0.1:15432:db.example.internal:5432") && dbArgs.contains("-L"))
-        precondition(dbArgs.contains("2222") && dbArgs.contains("/tmp/example key") && dbArgs.last == saved.address)
+        precondition(dbArgs.contains("2222") && dbArgs.contains(example.path) && dbArgs.last == saved.address)
         var manual = db
         manual.server = Host(address:"tester@fixture.invalid",port:"2201")
         let roundTrip = Tunnel.decode(try JSONEncoder().encode([manual]))[0]
@@ -142,7 +145,7 @@ func rejects(_ operation: () throws -> Void) {
         precondition(background.last == "tester@fixture.invalid" && background.contains("2201") && background.contains("-L"))
         let inspect = Process()
         inspect.executableURL = URL(fileURLWithPath:background[0])
-        inspect.arguments = ["-G","-F","/dev/null"] + Array(background.dropFirst())
+        inspect.arguments = ["-q","-G","-F","/dev/null"] + Array(background.dropFirst())
         let config = Pipe()
         inspect.standardOutput = config
         try inspect.run()
@@ -162,12 +165,12 @@ func rejects(_ operation: () throws -> Void) {
         for mode in Forward.Kind.allCases {
             saved.forwarding = Forward(kind:mode,listen:"8080",destination:"localhost",port:"80")
             let args = try saved.arguments()
-            precondition(args.contains("-oUseKeychain=yes") && args.contains("/tmp/example key"))
+            precondition(args.contains("-oUseKeychain=yes") && args.contains(example.path))
             precondition(args.contains(mode == .dynamic ? "127.0.0.1:8080" : "127.0.0.1:8080:localhost:80"))
             precondition(args.contains(mode == .local ? "-L" : mode == .remote ? "-R" : "-D"))
             let ssh = Process()
             ssh.executableURL = URL(fileURLWithPath:args[0])
-            ssh.arguments = ["-G","-F","/dev/null"] + Array(args.dropFirst())
+            ssh.arguments = ["-q","-G","-F","/dev/null"] + Array(args.dropFirst())
             ssh.standardOutput = FileHandle.nullDevice
             try ssh.run()
             ssh.waitUntilExit()

@@ -127,7 +127,6 @@ Connection names, profile names, addresses and regions are local preferences. AW
 
 Open **Help → About Shurongo** for the installed version, project and license. Use **Shurongo → Check for Updates** to check GitHub immediately or turn off daily checks. A sidebar notice opens the update window without interrupting your work. **Skip this version** hides that notice until a newer release appears. Manual checks still show the skipped release.
 
-Beta builds include newer betas and stable versions. Stable builds only suggest stable versions. Open the GitHub release, check its installation notes and verify the ZIP before installing. Wait for transfers to finish and close active connections before replacing the app.
+Beta builds include newer betas and stable versions. Stable builds only suggest stable versions. Choose **Download update** and continue working. The app checks the Homebrew tap for cask installations or verifies a publisher signature for official ZIP installations. If the tap is behind GitHub, try again later.
 
-
-For the Homebrew cask, choose **Quit & Update with Homebrew** when a newer release appears. Save drafts, finish transfers and close terminals and tunnels before confirming. Terminal runs `brew update` and upgrades only the Shurongo cask. Reopen the app when it finishes. If GitHub is ahead of the tap, try again later. Manual installations use the ZIP.
+Choose **Install & Restart** after saving drafts and closing active sessions and transfers. An installer window shows progress and reopens Shurongo. If macOS prevents an update, use the release page and check your Applications folder permissions. A manually built app without the release key links to the GitHub download.

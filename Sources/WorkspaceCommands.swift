@@ -66,7 +66,7 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Beta 4   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                Text("Beta 5   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connect to a host   ⌘1","server.rack","Choose New host or paste user@host:port into Quick connect. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
@@ -96,6 +96,10 @@ struct QuickGuide:View {
             }
         }
     }
+    func applicationWillTerminate(_ notification:Notification) {
+        UpdateInstaller.shared.cancel()
+        UpdateInstaller.shared.discard()
+    }
     func applicationWillResignActive(_ notification:Notification) {
         updateTimer?.invalidate()
         updateTimer = nil
@@ -117,12 +121,14 @@ struct QuickGuide:View {
         }
         guard DraftEditor.allowQuit() else { return .terminateCancel }
         if upgrading {
-            if let file = try? BrewUpdate.command(), NSWorkspace.shared.open(file) { return .terminateNow }
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t start the Homebrew update"
-            alert.informativeText = "Quit Shurongo and run brew upgrade --cask ponickkhan/tap/shurongo in Terminal."
-            alert.runModal()
-            return .terminateCancel
+            do {
+                try UpdateInstaller.shared.startHelper()
+                return .terminateNow
+            } catch {
+                let alert = NSAlert(error:error)
+                alert.runModal()
+                return .terminateCancel
+            }
         }
         guard transferring || connected else { return .terminateNow }
         let alert = NSAlert()
@@ -155,60 +161,98 @@ struct UpdateNotice:View {
 
 struct UpdatePanel:View {
     @ObservedObject private var updates = UpdateCenter.shared
+    @ObservedObject private var install = UpdateInstaller.shared
+    private var brew:Bool { BrewUpdate.prefix != nil }
+    private var available:ReleaseVersion? { install.ready ?? updates.latest }
+    private var title:String {
+        if install.running { return "Preparing your update" }
+        if install.ready != nil { return "Ready to install" }
+        if install.failure != nil { return "Download interrupted" }
+        if updates.checking { return "Checking for updates…" }
+        if updates.failed { return "Couldn’t check for updates" }
+        if available != nil { return "An update is available" }
+        return updates.checked == nil ? "Software Update" : "You’re up to date"
+    }
     var body:some View {
-        VStack(alignment:.leading,spacing:18) {
-            VStack(alignment:.leading,spacing:4) {
-                Text("Software Update").pageTitle()
-                Text(updates.installed.map { "Installed · "+$0.label } ?? "Unknown build").foregroundStyle(Ink.quiet)
-            }
-            VStack(alignment:.leading,spacing:10) {
-                if updates.checking {
-                    HStack { ProgressView().controlSize(.small); Text("Checking GitHub for updates…") }
-                } else if updates.installed == nil {
-                    Text("This build has no release version.").foregroundStyle(Ink.warning)
-                } else if updates.failed {
-                    Text("Couldn’t check GitHub. Try again later.").foregroundStyle(Ink.warning)
-                } else if let latest = updates.latest {
-                    Text("Shurongo "+latest.label+" is available").font(.headline)
-                    if BrewUpdate.prefix != nil {
-                        Text("Homebrew will open in Terminal after you confirm. It will update the tap and upgrade Shurongo. Reopen the app when it finishes.")
-                        Button("Quit & Update with Homebrew…") {
-                            let alert = NSAlert()
-                            alert.messageText = "Quit Shurongo and update?"
-                            alert.informativeText = "Terminal will run brew update followed by brew upgrade --cask ponickkhan/tap/shurongo. The tap may lag behind GitHub."
-                            alert.addButton(withTitle:"Cancel")
-                            alert.addButton(withTitle:"Quit & Update")
-                            if alert.runModal() == .alertSecondButtonReturn {
-                                AppDelegate.upgradeOnQuit = true
-                                NSApp.terminate(nil)
-                            }
-                        }.buttonStyle(ActionStyle())
-                    } else {
-                        Text("Download the Mac ZIP from GitHub. Finish transfers and quit Shurongo before replacing the app.")
-                    }
-                    HStack {
-                        Link("View on GitHub ↗",destination:latest.page).buttonStyle(ActionStyle())
-                        if updates.notice != nil {
-                            Button("Skip this version") { updates.skip() }.buttonStyle(ActionStyle(primary:false))
-                        } else { Text("Notice skipped").foregroundStyle(Ink.quiet) }
-                    }
-                } else if updates.checked != nil {
-                    Label("You’re up to date",systemImage:"checkmark.circle.fill").foregroundStyle(Ink.mint).font(.headline)
-                } else { Text("Check for a newer version on GitHub.") }
-                if let date = updates.checked {
-                    Text("Last successful check · "+date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(Ink.quiet)
+        VStack(alignment:.leading,spacing:20) {
+            HStack(spacing:16) {
+                Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(title).font(.system(size:21,weight:.semibold)).tracking(-0.4)
+                    Text("Shurongo "+(updates.installed?.label ?? "development build")).foregroundStyle(Ink.quiet)
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface()
-            Toggle("Automatically check for updates",isOn:$updates.automatic).toggleStyle(.switch)
-            Text("Checks GitHub daily while Shurongo is active. "+(updates.installed?.beta == nil ? "Stable releases only." : "Includes betas and stable releases.")+" Nothing is installed automatically.")
-                .foregroundStyle(Ink.quiet)
-            HStack {
-                Link("All releases ↗",destination:URL(string:"https://github.com/ponickkhan/Shurongo/releases")!)
-                Spacer()
-                Button("Check now") { Task { await updates.check(manual:true) } }.buttonStyle(ActionStyle(primary:false))
-                    .disabled(updates.checking || updates.installed == nil)
             }
-        }.fixedSize(horizontal:false,vertical:true).padding(24).frame(width:480)
+            VStack(alignment:.leading,spacing:13) {
+                if let version = available {
+                    HStack {
+                        Label(version.label,systemImage:"arrow.down.circle").font(.headline).foregroundStyle(Ink.mint)
+                        Spacer()
+                        Link("Release notes ↗",destination:version.page)
+                    }
+                }
+                if install.running {
+                    if let value = install.progress {
+                        ProgressView(value:value)
+                        Text("Downloaded "+value.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                    } else {
+                        HStack { ProgressView().controlSize(.small); Text(install.step) }
+                    }
+                    Text("You can keep working until the update is ready.").foregroundStyle(Ink.quiet)
+                } else if install.ready != nil {
+                    Text("The download has been verified. Finish transfers, save your work and close active sessions. Shurongo will reopen automatically.")
+                } else if let message = install.failure {
+                    Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(Ink.warning)
+                } else if updates.checking {
+                    ProgressView().progressViewStyle(.linear)
+                } else if updates.failed {
+                    Text("Check your internet connection and try again.").foregroundStyle(Ink.quiet)
+                } else if available != nil {
+                    Text(brew ? "Shurongo will download the update through Homebrew in the background. You decide when to restart." :
+                         install.publicKey != nil ? "Shurongo will verify the publisher’s signature before offering to restart." :
+                         "This development copy has no release key. Use the official download to enable verified updates.")
+                } else {
+                    Label(updates.checked == nil ? "Check for new versions on GitHub." : "You have the latest available version.",
+                          systemImage:"checkmark.circle").foregroundStyle(Ink.quiet)
+                }
+            }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).padding(18).surface(14,color:Ink.bar)
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Check automatically").font(.system(size:14,weight:.medium))
+                    Text("Once a day while active. Installs require your approval.").font(.caption).foregroundStyle(Ink.quiet)
+                }
+                Spacer()
+                Toggle("Check automatically",isOn:$updates.automatic).labelsHidden().toggleStyle(.switch)
+            }
+            Divider()
+            HStack {
+                if install.running {
+                    Spacer()
+                    Button("Cancel download") { install.cancel() }.buttonStyle(ActionStyle(primary:false))
+                } else if install.ready != nil {
+                    Button("Discard download") { install.discard() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
+                    Spacer()
+                    Button("Install & Restart") {
+                        AppDelegate.upgradeOnQuit = true
+                        NSApp.terminate(nil)
+                    }.buttonStyle(ActionStyle())
+                } else if let version = available,!updates.failed,!updates.checking {
+                    if updates.notice != nil {
+                        Button("Skip version") { updates.skip(); install.discard() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
+                    }
+                    Spacer()
+                    if brew || install.publicKey != nil {
+                        Button(install.failure == nil ? "Download update" : "Try again") { install.prepare(version) }.buttonStyle(ActionStyle())
+                    } else { Link("Download on GitHub",destination:version.page).buttonStyle(ActionStyle()) }
+                } else {
+                    if let checked = updates.checked {
+                        Text("Checked "+checked.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(Ink.quiet)
+                    }
+                    Spacer()
+                    Button("Check now") { Task { await updates.check(manual:true) } }.buttonStyle(ActionStyle())
+                        .disabled(updates.checking || updates.installed == nil)
+                }
+            }
+        }.fixedSize(horizontal:false,vertical:true).padding(26).frame(width:500)
             .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.mint)
             .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
     }

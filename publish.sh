@@ -1,0 +1,152 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ! -d .git && -d dist/Shurongo/.git ]]; then cd dist/Shurongo; fi
+export GH_PAGER=cat GIT_PAGER=cat PAGER=cat GH_NO_UPDATE_NOTIFIER=1
+export CLANG_MODULE_CACHE_PATH="$PWD/build/modules"
+mkdir -p build/modules dist
+exec python3 -u - "$@" <<'PY'
+from pathlib import Path
+import os,sys,subprocess as sp,tempfile,time,re,shutil,hashlib,plistlib,base64,json
+root=Path.cwd()
+repo='ponickkhan/Shurongo'
+tap='ponickkhan/homebrew-tap'
+base='https://github.com/'+repo
+site='https://ponickkhan.github.io/Shurongo/'
+start=time.monotonic()
+def require(ok,msg):
+    if not ok: sys.exit(msg)
+def run(*args,cwd=root,env=None,read=False):
+    try:
+        child=sp.Popen(args,cwd=cwd,env=env,stdout=sp.PIPE if read else None)
+        while True:
+            try: result=child.communicate(timeout=20)[0]; break
+            except sp.TimeoutExpired: print(f'  Still running {args[0]} · {int(time.monotonic()-start)}s elapsed')
+        require(child.returncode==0,f'{args[0]} failed. Fix the error above and rerun publish.sh.')
+        if read: return result.decode().strip()
+    except KeyboardInterrupt:
+        sys.exit('Interrupted. Rerun publish.sh to resume.')
+def get(*args,**kw): return run(*args,read=True,**kw)
+def git(*args,**kw): return get('git',*args,**kw)
+def step(n,label): print(f'\n{n}/6  {label}   [{int(time.monotonic()-start)}s]')
+def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+def fingerprint():
+    h=hashlib.sha256()
+    for name in Path('scripts/release-files.txt').read_text().splitlines():
+        if name.startswith(('Sources/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/share-helper','build.sh')):
+            h.update(name.encode()); h.update(Path(name).read_bytes())
+    h.update(os.getenv('SHURONGO_SIGN_IDENTITY','').encode())
+    return h.hexdigest()
+def commit_files(directory,paths,message):
+    run('git','add','--',*paths,cwd=directory)
+    if git('diff','--cached','--name-only',cwd=directory):
+        run('git','-c','user.name=Shurongo','-c','user.email=release@shurongo.invalid','-c','commit.gpgSign=false','commit','-m',message,cwd=directory)
+require(sys.argv[1:] in ([],['--check']), 'Usage: bash publish.sh [--check]')
+tag=re.search(r'ShurongoReleaseTag</key><string>(v[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?)</string>',Path('build.sh').read_text())[1]
+version=tag[1:]
+filename=f'Shurongo-{version}-macOS-universal.zip'
+archive=Path('dist')/filename
+assets=[archive,Path(str(archive)+'.sha256'),Path(str(archive)+'.sig')]
+stamp=Path('build')/(filename+'.json')
+commit=git('rev-parse','HEAD')
+step(1,'Checking '+tag+' and the reviewed source')
+require(git('remote','get-url','origin')==base+'.git','Unexpected origin.')
+require(not git('status','--porcelain'),'Commit reviewed changes before publishing.')
+run('python3','scripts/audit.py','--staged','.')
+for file in ['site/index.html','README.md','BETA.md']:
+    require(filename in Path(file).read_text(),f'Update the release version in {file}.')
+for tool in ['gh','go','swift','ruby','codesign','lipo','curl']:
+    require(shutil.which(tool),'Missing '+tool)
+with tempfile.TemporaryDirectory() as work:
+    tmp=Path(work)
+    pages=tmp/'pages'; pages.mkdir()
+    for path in Path('site').iterdir():
+        if path.name in ['style.css','preview.js','hosts.png','picker.png','share.png','tunnels.png']:
+            shutil.copyfile(path,pages/path.name)
+    shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
+    (pages/'.nojekyll').touch()
+    html=Path('site/index.html').read_text().replace('../Assets/Shurongo-Midnight.png','brand.png')
+    html=html.replace('download href="Shurongo-',f'href="{base}/releases/download/{tag}/Shurongo-')
+    for f in ['../LICENSE','BETA.md','SECURITY.md']:
+        html=html.replace(f'href="{f}"',f'href="{base}/blob/main/{Path(f).name}"')
+    for href in re.findall(r'(?:href|src)="([^"]+)"',html):
+        require(href.startswith(('https://','#')) or (pages/href).is_file(),'Missing site file '+href)
+    require(html.count('/releases/download/'+tag+'/')==3,'Check landing page download URLs.')
+    (pages/'index.html').write_text(html)
+    if sys.argv[1:]: sys.exit(print('Local publisher checks passed. No network or Keychain access.'))
+    print('Checking GitHub access…')
+    for name in [repo,tap]: run('gh','api','repos/'+name,'--jq','.html_url')
+    remote=git('ls-remote','origin','refs/tags/'+tag)
+    require(not remote or remote.split()[0]==commit,'Tag already belongs to a different commit. Bump the version.')
+    step(2,'Preparing the universal release')
+    def signer(*args): return get('swift','Tools/SignUpdate.swift',*args)
+    # First signed release creates a key once. Never silently replace a missing publisher key.
+    history=json.loads(get('gh','api','repos/'+repo+'/releases?per_page=100'))
+    signed=any(a['name'].endswith('.zip.sig') for r in history for a in r['assets'])
+    print('Reading release signing key from Keychain…' if signed else 'Initializing the release signing key in Keychain…')
+    key=signer('public' if signed else 'initialize')
+    require(len(base64.b64decode(key,validate=True))==32,'Invalid release key.')
+    os.environ['SHURONGO_UPDATE_PUBLIC_KEY']=key
+    state=json.loads(stamp.read_text()) if stamp.exists() else {}
+    cache=fingerprint()
+    if archive.exists() and state.get('inputs')==cache and state.get('key')==key and state.get('zip')==digest(archive):
+        print('Reusing the verified build. Checking the package again.')
+        if state.get('commit')!=commit: run('bash','test.sh')
+        run('python3','scripts/audit.py','--zip',archive)
+    else:
+        require(not remote,'The release tag already exists. Recover the original package before retrying.')
+        run('bash','scripts/release.sh','--reviewed')
+        stamp.write_text(json.dumps(dict(inputs=cache,key=key,zip=digest(archive),commit=commit)))
+    step(3,'Verifying both architectures, the updater and file sharing')
+    run('shasum','-a','256','-c',assets[1].name,cwd=root/'dist')
+    run('unzip','-q',archive,'-d',tmp/'build')
+    app=tmp/'build/Shurongo.app'
+    run('codesign','--verify','--deep','--strict',app)
+    for name in ['MacOS/Shurongo','Helpers/croc','Helpers/ShurongoUpdater']:
+        run('lipo',app/'Contents'/name,'-verify_arch','arm64','x86_64')
+    info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+    require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
+    run('python3',root/'Tests/ShareRelay.py',cwd=tmp)
+    signer('sign',tag,archive,key)
+    require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
+    step(4,'Publishing and verifying the GitHub release')
+    notes=Path('BETA.md').read_text()
+    for path in ['docs/Guide.md','SECURITY.md']:
+        notes=notes.replace(']('+path+')',f']({base}/blob/{tag}/{path})')
+    (tmp/'notes').write_text(notes)
+    if not git('tag','--list',tag): run('git','tag',tag,commit)
+    require(git('rev-parse',tag)==commit,'Local tag mismatch.')
+    run('git','push','--atomic','origin',commit+':refs/heads/main','refs/tags/'+tag)
+    if sp.run(['gh','release','view',tag,'-R',repo],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
+        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title','Shurongo '+version+' for macOS','--notes-file',tmp/'notes')
+    require(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease','--jq','.isPrerelease and (.isDraft | not)')=='true','Unexpected release state.')
+    for asset in assets:
+        print('Checking public download',asset.name)
+        run('curl','-fL','--progress-bar','--retry','3','--retry-all-errors','--connect-timeout','20','--max-time','600','--proto','=https',base+'/releases/download/'+tag+'/'+asset.name,'-o',tmp/asset.name)
+        require(digest(asset)==digest(tmp/asset.name),'Download mismatch. Tap unchanged.')
+    step(5,'Updating the Homebrew tap')
+    checkout=tmp/'tap'
+    run('git','clone','--quiet','--depth','1','https://github.com/'+tap+'.git',checkout)
+    cask=checkout/'Casks/shurongo.rb'
+    text=cask.read_text()
+    text=re.sub(r'(?m)^  version "[^"]+"',f'  version "{version}"',text)
+    text=re.sub(r'(?m)^  sha256 "[a-f0-9]{64}"',f'  sha256 "{digest(archive)}"',text)
+    require(digest(archive) in text and version in text,'Unexpected cask format.')
+    cask.write_text(text)
+    doc=checkout/'README.md'
+    doc.write_text(re.sub(r'/releases/tag/v[0-9a-z.-]+','/releases/tag/'+tag,doc.read_text()))
+    run('ruby','-c',cask)
+    commit_files(checkout,['Casks/shurongo.rb','README.md'],'Update Shurongo to '+version)
+    run('git','push','origin','HEAD:main',cwd=checkout)
+    step(6,'Publishing the landing page')
+    checkout=tmp/'web'
+    run('git','clone','--quiet','--depth','1','-b','gh-pages',base+'.git',checkout)
+    for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
+    commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
+    run('git','push','origin','HEAD:gh-pages',cwd=checkout)
+    for i in range(40):
+        if not sp.run(['curl','-fsL','--max-time','10',site+'?v='+tag,'-o',tmp/'live']).returncode and (tmp/'live').read_text()==html: break
+        print(f'Waiting for Pages ({i+1}/40)…'); time.sleep(10)
+    else: sys.exit('Release and tap published. Check the pending GitHub Pages deployment.')
+print(f'Published {tag} in {int(time.monotonic()-start)}s. {site}')
+PY

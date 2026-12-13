@@ -1,12 +1,12 @@
 <p align="center"><img src="Assets/Shurongo-Midnight.png" width="108" alt="Shurongo"></p>
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>SSH terminals, SFTP, Amazon S3 and database tunnels for Mac</strong></p>
-<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 4 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
-<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.4">Download Beta 4</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 5 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
+<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.5">Download Beta 5</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
 
 Save an SSH host once. Open a shell in your project directory, browse files in a separate pane or forward a database port without a terminal tab. Shurongo uses SwiftUI, system OpenSSH and a local terminal renderer. S3 works without the AWS CLI.
 
-> **Beta preview** · Use a test account and disposable data. The preview is ad hoc signed and has not been notarized by Apple. macOS may block launch. See [Beta 4 notes](BETA.md) before installing.
+> **Beta preview** · Use a test account and disposable data. The preview is ad hoc signed and has not been notarized by Apple. macOS may block launch. See [Beta 5 notes](BETA.md) before installing.
 
 ## Install with Homebrew
 
@@ -22,17 +22,17 @@ Already installed through Homebrew? Finish transfers, quit the app and run
 brew update && brew upgrade --cask ponickkhan/tap/shurongo
 ```
 
-Starting with Beta 4, Homebrew installations can start future upgrades from **Shurongo → Check for Updates → Quit & Update with Homebrew**. Confirm to run the upgrade in Terminal, then reopen Shurongo. The tap may update shortly after GitHub.
+From Beta 5 onward, use **Shurongo → Check for Updates → Download update**. When ready, choose **Install & Restart**. Homebrew manages cask updates in the background. Official ZIP builds verify a signed update before installation.
 
 ### Install without Homebrew
 
-[Download the universal ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.4/Shurongo-0.1.0-beta.4-macOS-universal.zip), [verify its checksum](BETA.md), unzip and move **Shurongo.app** into Applications. Open it from Finder. Updates for manual installations use the GitHub release ZIP.
+[Download the universal ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.5/Shurongo-0.1.0-beta.5-macOS-universal.zip), [verify its checksum](BETA.md), unzip and move **Shurongo.app** into Applications. Open it from Finder. The official app checks for updates on GitHub.
 
 <img src="site/hosts.png" alt="Shurongo’s Hosts workspace in Midnight with sample SSH, SFTP and Amazon S3 connections">
 
 Shurongo takes its name from the Bangla word **সুড়ঙ্গ**, meaning tunnel.
 
-## New in Beta 4
+## New in Beta 5
 
 Press **⌘6** to send files with a private code. Start more sends or downloads while others run. Both computers must be online. Shurongo includes croc, so there is no separate tool to install. [How to share](docs/Guide.md)
 
