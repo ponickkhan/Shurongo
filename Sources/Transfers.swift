@@ -329,12 +329,15 @@ struct Workspace:View {
     @EnvironmentObject var transfers:Transfers
     @State private var pending:TransferPlan?
     @State private var rightward = true
+    @State private var checkingDrop = false
+    @State private var dropIssue:String?
     var source:Browser { rightward ? left : right }
     var destination:Browser { rightward ? right : left }
     var body:some View {
         VStack(spacing:15) {
             HStack(spacing:14) {
                 Text("Files").pageTitle()
+                if checkingDrop { ProgressView().controlSize(.small); Text("Checking files…").foregroundStyle(Ink.quiet) }
                 Spacer()
                 if transfers.busy && !source.chosen.isEmpty && !source.chosen.contains(where:{$0.folder}) {
                     Button(source.chosen.count == 1 ? "Queue file" : "Queue \(source.chosen.count) files") { review(rightward,source.chosen) }.buttonStyle(ActionStyle()).disabled(!destination.ready || !destination.location.acceptsFiles)
@@ -342,8 +345,8 @@ struct Workspace:View {
                 SavedHostMenu(pane:right).fixedSize().controlSize(.large).help("Browse a saved host in the right pane")
             }
             HSplitView {
-                Pane(pane:left,other:right,left:true,busy:false,review:{ review(true,$0) },drop:{ review(false,right.chosen) }).padding(.trailing,6)
-                Pane(pane:right,other:left,left:false,busy:false,review:{ review(false,$0) },drop:{ review(true,left.chosen) }).padding(.leading,6)
+                Pane(pane:left,other:right,left:true,busy:false,review:{ review(true,$0) },drop:{ review(false,right.chosen) },finderDrop:{ reviewFinder($0,into:left,forward:false) }).padding(.trailing,6)
+                Pane(pane:right,other:left,left:false,busy:false,review:{ review(false,$0) },drop:{ review(true,left.chosen) },finderDrop:{ reviewFinder($0,into:right,forward:true) }).padding(.leading,6)
             }
             transferBar
         }.padding(22).background(Ink.canvas)
@@ -351,6 +354,9 @@ struct Workspace:View {
         .onChange(of:right.location) { _,_ in if !transfers.busy { transfers.clear() } }
         .onChange(of:left.selection) { _,ids in select(true,ids) }
         .onChange(of:right.selection) { _,ids in select(false,ids) }
+        .alert("Can’t add files",isPresented:Binding(get:{ dropIssue != nil },set:{ if !$0 { dropIssue = nil } })) {
+            Button("OK") { dropIssue = nil }
+        } message: { Text(dropIssue ?? "") }
         .sheet(item:$pending) { plan in
             ReviewCopy(plan:plan,queued:transfers.busy,reserved:transfers.reservedNames) { plan,jobs in
                 transfers.start(plan,jobs:jobs,target:plan.rightward ? right : left)
@@ -402,7 +408,25 @@ struct Workspace:View {
             if !transfers.busy { transfers.clear() }
         }
     }
+    func reviewFinder(_ urls:[URL],into target:Browser,forward:Bool) {
+        guard !checkingDrop, pending == nil, target.ready, target.location.acceptsFiles else { return }
+        let destination = target.location
+        checkingDrop = true
+        Task { @MainActor in
+            defer { checkingDrop = false }
+            do {
+                let batch = try await Task.detached(priority:.userInitiated) { try FinderBatch(urls) }.value
+                guard target.ready, target.location == destination else {
+                    dropIssue = "The destination changed. Drop the files into the folder again."
+                    return
+                }
+                pending = TransferPlan(items:batch.files,from:batch.source,to:destination,
+                    existing:target.rows + transfers.reservedNames(at:destination),rightward:forward)
+            } catch { dropIssue = error.localizedDescription }
+        }
+    }
     func review(_ forward:Bool,_ entries:[Entry]) {
+        guard !checkingDrop else { return }
         let from = forward ? left : right, to = forward ? right : left
         guard from.ready, to.ready, to.location.acceptsFiles, !entries.isEmpty else { return }
         if entries.contains(where:{$0.folder}) {
@@ -454,7 +478,7 @@ struct Workspace:View {
                 Image(systemName:"arrow.left.arrow.right").font(.title3).foregroundStyle(Ink.mint)
                 VStack(alignment:.leading,spacing:4) {
                     Text("Transfer files").fontWeight(.semibold)
-                    Text("Tick files or use Select all files, then review the destination.").foregroundStyle(Ink.quiet)
+                    Text("Drag files from Finder or between panes to review a copy.").foregroundStyle(Ink.quiet)
                 }
                 Spacer()
             } else {

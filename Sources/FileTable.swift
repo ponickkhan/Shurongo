@@ -87,6 +87,7 @@ struct FileTable:NSViewRepresentable {
     let canCreate:Bool
     let review:([Entry])->Void
     let drop:()->Void
+    let finderDrop:([URL])->Void
 
     func makeCoordinator() -> Controller { Controller(self) }
     func makeNSView(context:Context) -> NSScrollView {
@@ -109,7 +110,7 @@ struct FileTable:NSViewRepresentable {
         table.allFiles = { [weak controller] in controller?.owner.pane.selectFiles() }
         table.openItem = { [weak controller] in controller?.activate() }
         table.context = { [weak controller] index in controller?.menu(index) }
-        table.registerForDraggedTypes([transferType])
+        table.registerForDraggedTypes([transferType,.fileURL])
         table.setDraggingSourceOperationMask(.copy,forLocal:true)
         table.setDraggingSourceOperationMask([],forLocal:false)
         scroll.drawsBackground = false
@@ -250,13 +251,25 @@ struct FileTable:NSViewRepresentable {
             return item
         }
         func tableView(_ tableView:NSTableView,validateDrop info:NSDraggingInfo,proposedRow row:Int,proposedDropOperation operation:NSTableView.DropOperation) -> NSDragOperation {
-            guard owner.canDrop,(info.draggingSource as? FileListTable)?.paneID == owner.other.dragID else { return [] }
+            guard owner.canDrop, info.draggingSourceOperationMask.contains(.copy) else { return [] }
+            if let source = info.draggingSource as? FileListTable {
+                guard source.paneID == owner.other.dragID else { return [] }
+            } else if info.draggingPasteboard.types?.contains(.fileURL) != true { return [] }
             tableView.setDropRow(-1,dropOperation:.on)
             return .copy
         }
         func tableView(_ tableView:NSTableView,acceptDrop info:NSDraggingInfo,row:Int,dropOperation:NSTableView.DropOperation) -> Bool {
-            guard owner.canDrop,(info.draggingSource as? FileListTable)?.paneID == owner.other.dragID else { return false }
-            DispatchQueue.main.async { self.owner.drop() }
+            guard owner.canDrop, info.draggingSourceOperationMask.contains(.copy) else { return false }
+            if let source = info.draggingSource as? FileListTable {
+                guard source.paneID == owner.other.dragID else { return false }
+                owner.drop()
+            } else {
+                let board = info.draggingPasteboard
+                guard let urls = board.readObjects(forClasses:[NSURL.self],
+                    options:[.urlReadingFileURLsOnly:true]) as? [URL],
+                    !urls.isEmpty, urls.count == board.pasteboardItems?.count else { return false }
+                owner.finderDrop(urls)
+            }
             return true
         }
     }

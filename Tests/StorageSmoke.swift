@@ -41,6 +41,32 @@ final class StalledRequest:URLProtocol {
         let scratch = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:scratch,withIntermediateDirectories:false)
         defer { try? fm.removeItem(at:scratch) }
+        do {
+            let a = scratch.appendingPathComponent("one file.txt")
+            let b = scratch.appendingPathComponent("two.txt")
+            let link = scratch.appendingPathComponent("shortcut")
+            let folder = scratch.appendingPathComponent("target")
+            let other = folder.appendingPathComponent("other")
+            try fm.createDirectory(at:folder,withIntermediateDirectories:false)
+            try Data("abc".utf8).write(to:a)
+            try Data("1234".utf8).write(to:b)
+            try Data().write(to:other)
+            try fm.createSymbolicLink(at:link,withDestinationURL:a)
+            let batch = try FinderBatch([a,b,a])
+            precondition(batch.files.map(\.name) == ["one file.txt","two.txt"])
+            precondition(batch.files.map(\.size) == [3,4])
+            for invalid in [[],[a,folder],[a,link],[other,b],[URL(string:"https://example.org/file")!]] {
+                do { _ = try FinderBatch(invalid); fatalError("Unexpected Finder drop") } catch is Failure {}
+            }
+            let target = Location(path:folder.path)
+            try batch.source.copy(batch.files[0],to:target)
+            let bytes = try Data(contentsOf:folder.appendingPathComponent(a.lastPathComponent))
+            precondition(bytes == Data("abc".utf8) && fm.fileExists(atPath:a.path))
+            try Data("abcd".utf8).write(to:b,options:.atomic)
+            do { try batch.source.copy(batch.files[1],to:target); fatalError("Source replaced") } catch is Failure {}
+            precondition(!fm.fileExists(atPath:target.child(b.lastPathComponent)))
+            print("PASS Finder batch, invalid drops, copy and changed source")
+        }
         let chunk = 8*1024*1024, length = chunk*4+27
         let large = Entry("large.bin",false,Int64(length),tag:"\"v1\"")
         let lock = NSLock()

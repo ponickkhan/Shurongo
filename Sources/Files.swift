@@ -100,6 +100,7 @@ struct Pane:View {
     let busy:Bool
     let review:([Entry])->Void
     let drop:()->Void
+    let finderDrop:([URL])->Void
     @EnvironmentObject private var tabs:Tabs
     @EnvironmentObject private var transfers:Transfers
     @State private var confirmDisconnect = false
@@ -223,7 +224,7 @@ struct Pane:View {
     }
     private var contents:some View {
         FileTable(pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
-                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop)
+                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop)
             .overlay {
                 if let link = here.fileLink,link.run.phase == .starting {
                     ScrollView {

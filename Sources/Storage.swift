@@ -121,7 +121,11 @@ struct Location: Codable, Equatable {
         defer { try? fm.removeItem(at:temp) }
         var file = temp.appendingPathComponent("payload")
         switch provider {
-        case .local: file = URL(fileURLWithPath:source)
+        case .local:
+            if let expected = entry.version, LocalVersion(source) != expected {
+                throw Failure("The source file changed since review. Select it again.")
+            }
+            file = URL(fileURLWithPath:source)
         case .sftp:
             guard fm.createFile(atPath:file.path,contents:nil) else { throw Failure("Cannot stage file.") }
             try SFTP(self).transfer(source,file,upload:false,progress:receive)
@@ -176,6 +180,35 @@ extension Location {
         case .sftp: try SFTP(self).mkdir(target)
         case .s3: try S3Client(self).createFolder(target)
         }
+    }
+}
+
+// A transfer batch has a single source folder. Validate the entire drop before review.
+struct FinderBatch {
+    let source:Location
+    let files:[Entry]
+
+    init(_ urls:[URL]) throws {
+        guard let first = urls.first, first.isFileURL else { throw Failure("Drop files from Finder.") }
+        let parent = first.deletingLastPathComponent().path
+        var names = Set<Data>()
+        var entries = [Entry]()
+        for url in urls {
+            guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
+                  url.path.hasPrefix("/"), url.deletingLastPathComponent().path.utf8.elementsEqual(parent.utf8)
+            else { throw Failure("Drag files from one Finder folder at a time.") }
+            let name = url.lastPathComponent
+            try validateName(name)
+            guard let version = LocalVersion(url.path), fm.isReadableFile(atPath:url.path) else {
+                throw Failure("Choose readable files only. Folders and symbolic links can’t be dropped.")
+            }
+            guard names.insert(Data(name.utf8)).inserted else { continue }
+            var entry = Entry(name,false,version.size)
+            entry.version = version
+            entries.append(entry)
+        }
+        source = Location(path:parent)
+        files = entries
     }
 }
 
