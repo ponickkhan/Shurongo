@@ -6,7 +6,8 @@ name=Shurongo-0.1.0-beta.1-macOS-universal.zip
 python3 scripts/audit.py --zip "dist/$name"
 staging=$(mktemp -d "$PWD/build/pages.XXXXXXXX")
 mkdir -p "$staging/docs" "$staging/Terminal"
-cp -X site/index.html "$staging"/index.html
+sed 's|../Assets/Shurongo-Midnight.png|brand.png|g' site/index.html > "$staging"/index.html
+cp -X site/style.css site/preview.js "$staging"/
 cp -X Assets/Shurongo-Midnight.png "$staging"/brand.png
 cp -X "dist/$name" "dist/$name.sha256" BETA.md SECURITY.md "$staging"/
 cp -X docs/Guide.md "$staging"/docs/

@@ -50,4 +50,6 @@ scripts/release-files.txt
 scripts/release.sh
 scripts/site.sh
 site/index.html
+site/preview.js
+site/style.css
 test.sh
