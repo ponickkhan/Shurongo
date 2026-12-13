@@ -8,6 +8,14 @@ For interactive SSH, file sessions opened from SSH hosts and background tunnels,
 
 On first successful login to a saved SSH host, Shurongo uses a private OpenSSH control socket for a second channel on the same connection. This overrides the control socket and persistence settings for that session. It runs `uname -s && grep '^ID=' /etc/os-release || ver`, saves a recognized system label locally, and shows a badge on the host card. If the check fails, the host keeps its SSH icon and the app can retry on the next connection. Under **Advanced options**, you can disable detection or clear the result to detect again. Quick connections skip detection.
 
+## Organize hosts
+
+Click the star on any SSH, S3 or SFTP card to add it to Favorites. Click it again to remove it. Starred hosts appear first. The **Favorites** button shows only starred matches.
+
+Choose **••• → Move to group → New group** to name a group. On other cards, use **Move to group** to reuse that name or choose **Ungrouped** to remove the assignment. You can also type or choose a group while editing a connection. Groups disappear from the list when no hosts use them.
+
+Search, service, group and Favorites filters work together. Service counts reflect the current search, group and Favorites filters. Choose **Clear** to see all hosts.
+
 ## Activity log
 
 Open **Activity log** in the sidebar to review SSH connections, file server access, folder creation, transfer batches, tunnels and changes to saved hosts or SSH identities. Search by action, hostname or bucket. Filter by activity type, outcome or today. Right-click an event to copy it. **Export** writes the filtered events to JSON, including server and bucket names.

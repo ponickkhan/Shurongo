@@ -1,13 +1,5 @@
 import SwiftUI
 
-struct SavedConnection: Identifiable, Codable {
-    var id = UUID()
-    var name = ""
-    var location = Location(provider:.s3,path:"")
-    var hasKeys = false
-    var favorite = false
-}
-
 enum LoginMode:String,CaseIterable {
     case keys = "Access keys", profile = "AWS profile", existing = "Saved keys"
 }
@@ -80,6 +72,7 @@ struct ConnectionEditor: View {
     @State var item:SavedConnection
     @State private var login = FileLogin()
     let existing:Bool
+    let groups:[String]
     let save:(SavedConnection)->Void
     @State private var address = ""
     @State private var mode = LoginMode.keys
@@ -111,7 +104,11 @@ struct ConnectionEditor: View {
             } else {
                 FileLoginForm(login:$login,location:$item.location)
             }
-            Toggle("Favorite",isOn:$item.favorite)
+            HStack(spacing:14) {
+                Text("Group").foregroundStyle(Ink.quiet)
+                HostGroupField(name:Binding(get:{ item.group ?? "" },set:{ item.group = $0 }),groups:groups)
+                Toggle("Favorite",isOn:$item.favorite)
+            }
             if !issue.isEmpty { Text(issue).lineLimit(4).textSelection(.enabled) }
             HStack {
                 if item.location.provider == .s3 && (mode == .profile || (item.location.endpoint ?? "").isEmpty) {
@@ -179,6 +176,7 @@ struct ConnectionEditor: View {
             if let credentials = location.credentials { try VaultKeychain.save(credentials,id:item.id) }
             if item.hasKeys && !keepKeys { try VaultKeychain.remove(item.id) }
             location.credentials = nil
+            item.group = HostDirectory.groupName(item.group ?? "",among:groups)
             item.location = location
             item.hasKeys = keepKeys
             save(item)

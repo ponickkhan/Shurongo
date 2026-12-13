@@ -17,6 +17,7 @@ Sources/Desktop.swift
 Sources/FileTable.swift
 Sources/Files.swift
 Sources/Host.swift
+Sources/HostDirectory.swift
 Sources/HostEditor.swift
 Sources/Keychain.swift
 Sources/PTY.c

@@ -5,6 +5,7 @@ struct HostEditor:View {
     @EnvironmentObject private var tabs:Tabs
     @State var draft:Host
     let existing:Bool
+    let groups:[String]
     let save:(Host)->Void
     @State private var username = ""
     @State private var server = ""
@@ -27,7 +28,7 @@ struct HostEditor:View {
         do {
             var updated = draft
             updated.name = updated.name.trimmingCharacters(in:.whitespacesAndNewlines)
-            updated.group = updated.group.trimmingCharacters(in:.whitespacesAndNewlines)
+            updated.group = HostDirectory.groupName(updated.group,among:groups)
             try updated.setEndpoint(server,username:username,port:draft.port)
             if updated.endpointID != draft.endpointID { updated.system = nil }
             updated.filesFolder = try Host.startingFolder(filesPath)
@@ -67,7 +68,10 @@ struct HostEditor:View {
                     }
                     HStack(spacing:14) {
                         field("Display name","Production API",$draft.name,.name)
-                        field("Group","Optional",$draft.group,.group).frame(width:170)
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("Group").font(.system(size:13,weight:.medium)).foregroundStyle(Ink.quiet)
+                            HostGroupField(name:$draft.group,groups:groups)
+                        }.frame(width:202)
                     }
                     VStack(alignment:.leading,spacing:10) {
                         Label("Connection",systemImage:"network").font(.headline)

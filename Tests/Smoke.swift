@@ -26,7 +26,32 @@ func rejects(_ operation: () throws -> Void) {
         }
         print("PASS saved S3 credential format, Keychain status handling and redacted errors")
     }
+    static func testDirectory() throws {
+        let server = Host(name:"Zulu",address:"test.example",group:"Studio",favorite:true)
+        let old = SavedConnection(name:"Archive",location:Location(provider:.s3,path:"",bucket:"sample"),hasKeys:true)
+        let previous = try JSONEncoder().encode(old)
+        precondition(!String(decoding:previous,as:UTF8.self).contains("group"))
+        var archive = try JSONDecoder().decode(SavedConnection.self,from:previous)
+        precondition(archive.group == nil && archive.hasKeys && archive.id == old.id)
+        let upload = SavedConnection(name:"Alpha",location:Location(provider:.sftp,path:"."),favorite:true,group:"Studio")
+        func list(_ service:String = "All",group:String? = nil,favorites:Bool = false,query:String = "") -> HostDirectory {
+            HostDirectory(hosts:[server],files:[archive,upload],query:query,service:service,group:group,favorites:favorites)
+        }
+        precondition(list().results.map(\.title) == ["Alpha","Zulu","Archive"])
+        precondition(list(group:"").results.map(\.title) == ["Archive"])
+        precondition(list(group:"studio",favorites:true).counts == ["All":2,"SSH":1,"SFTP":1])
+        precondition(list("S3",favorites:true).results.isEmpty)
+        archive.group = HostDirectory.groupName("  STUDIO ",among:list().groups)
+        archive.favorite = true
+        let saved = try JSONDecoder().decode(SavedConnection.self,from:JSONEncoder().encode(archive))
+        precondition(saved.group == "Studio" && saved.id == old.id && saved.hasKeys && saved.favorite)
+        let s3 = list("S3",group:"Studio",favorites:true,query:" sample ")
+        precondition(s3.results.map(\.id) == [archive.id] && s3.favoriteCount == 1)
+        precondition(list(query:"studio").results.count == 3 && list("SFTP",group:"Studio").results.count == 1)
+        print("PASS unified favorites, group filters, counts, search and legacy file host round trip")
+    }
     static func main() throws {
+        try testDirectory()
         try testVault()
         precondition(HostOS.parse("Linux\r\nID=ubuntu\r\n") == .ubuntu)
         precondition(HostOS.parse("Linux\nID=\"amzn\"") == .amazon)

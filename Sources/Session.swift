@@ -164,6 +164,9 @@ struct TerminalView: NSViewRepresentable {
     @Published var selected = "Hosts"
     @Published var unlock:S3UnlockRequest?
     @Published var hostSearch = ""
+    @Published var hostGroup:String?
+    @Published var hostService = "All"
+    @Published var favoritesOnly = false
     @Published var railVisible = true
     @Published var stacked = false
     @Published var searching = false

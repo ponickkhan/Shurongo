@@ -325,3 +325,23 @@ extension View {
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
     }
 }
+
+struct HostGroupField:View {
+    @Binding var name:String
+    let groups:[String]
+    var body:some View {
+        HStack(spacing:0) {
+            TextField("Type a group name",text:$name).textFieldStyle(.plain)
+                .accessibilityLabel("Group").help("Type a new name or choose an existing group")
+            if !groups.isEmpty {
+                Menu {
+                    Button("Ungrouped") { name = "" }
+                    Divider()
+                    ForEach(groups,id:\.self) { group in Button(group) { name = group } }
+                } label: { Image(systemName:"chevron.down") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Choose an existing group").accessibilityLabel("Choose group")
+            }
+        }.font(.system(size:14)).padding(.horizontal,11).frame(height:36).surface(9,color:Ink.field)
+    }
+}
