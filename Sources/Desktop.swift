@@ -20,11 +20,10 @@ struct Desktop: View {
                             ForEach(tabs.sessions) { session in
                                 tab(session.title,"terminal",session).id(session.id.uuidString)
                             }
-                            Button { tabs.open() } label: { Image(systemName:"plus").font(.system(size:17)).frame(width:36,height:32) }
-                                .help("New local terminal")
                         }
                     }.onChange(of:tabs.selected) { _, id in proxy.scrollTo(id) }
                 }
+                NewTabButton()
                 if let primary = tabs.sessions.first(where:{ $0.id.uuidString == tabs.selected }) {
                     TerminalActions(primary:primary).padding(.leading,10)
                 }

@@ -13,7 +13,7 @@ MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
 APP_FILES = {'Info.plist', 'MacOS/Shurongo', '_CodeSignature/CodeResources',
              'Resources/Brand.png', 'Resources/Shurongo.icns'} | {
-             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'session.js', 'xterm.css', 'xterm.js')}
+             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
     'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',
@@ -32,7 +32,7 @@ def check(name, data):
     require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
     for rule, pattern in RULES.items():
         require(not re.search(pattern, data), name + ' · ' + rule)
-    if name.endswith(('.swift','.md','.sh','.html','.js','.py','.yml','.css','.txt')):
+    if name.endswith(('.swift','.md','.sh','.html','.js','.py','.yml','.css','.txt','.zshrc')):
         for token in re.findall(rb'[A-Za-z0-9_+/=-]{36,}',data):
             if token.startswith(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'):
                 continue

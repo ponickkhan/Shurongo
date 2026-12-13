@@ -119,9 +119,7 @@ struct LoginProgress:View {
 struct TerminalActions:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var primary:Session
-    @AppStorage("terminalTheme") private var theme = "Workspace"
-    @AppStorage("terminalSize") private var size = 16
-    @State private var options = false
+    @Environment(\.openWindow) private var openWindow
     var body:some View {
         HStack(spacing:18) {
             Button { tabs.searching.toggle() } label: { Image(systemName:"magnifyingglass") }.help("Find in terminal").keyboardShortcut("f")
@@ -138,20 +136,11 @@ struct TerminalActions:View {
                     }
                 } label: { Image(systemName:"rectangle.split.2x1") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Split terminal")
             }
-            Button { options.toggle() } label: { Image(systemName:"ellipsis").frame(height:24) }.help("Terminal appearance")
-                .popover(isPresented:$options) {
-                    VStack(alignment:.leading,spacing:15) {
-                        Picker("Theme",selection:$theme) {
-                            ForEach(["Workspace","Clean","Graphite","Midnight","Forest","Paper"],id:\.self) { Text($0) }
-                        }
-                        Stepper("\(size) pt",value:$size,in:10...26)
-                    }.padding(18).frame(width:218)
-                }
+            Button { openWindow(id:"terminal-settings") } label: {
+                Image(systemName:"slider.horizontal.3").frame(width:26,height:26)
+            }.help("Terminal settings")
         }.font(.system(size:17)).foregroundStyle(Ink.quiet).buttonStyle(.plain)
-        .onChange(of:theme) { _,_ in update() }
-        .onChange(of:size) { _,_ in update() }
     }
-    func update() { tabs.sessions.forEach { $0.applyAppearance() } }
 }
 
 struct TerminalArea:View {

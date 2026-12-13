@@ -81,10 +81,14 @@ The bundled xterm.js renderer and FitAddon come from the locally cached Playwrig
 
 ## Terminal workspace
 
+- Click **+** in the tab bar or next to Sessions. Choose **Local zsh** for your usual login shell, **Studio** for the bundled profile or a saved SSH host for a new remote tab. Search by name, address or group. Favorites appear first. Use ↑ and ↓ to select a result and Return to open it. File-only S3 and SFTP hosts are in Files.
+- **⌘T** opens the default local profile. **⌥⌘T** always opens Studio. Studio is a separate interactive zsh profile that skips personal startup files. It keeps command history in memory for the current session. Use Tab to complete commands and paths. Inline hints come from a small built-in list. Press → at the end of a line to accept a hint without running it.
+- Studio’s two-line prompt shows the current folder, Git branch in ordinary checkouts, nonzero exit status and elapsed time for commands lasting at least two seconds. The compact option uses one line. Studio settings apply to new local shells. SSH hosts retain their own shell configuration.
+
 - Choose **Split** to add a local shell or pair the active terminal with an existing tab. **Rotate** switches between side-by-side and stacked layouts. **Unsplit** keeps both tabs running.
 - Use **Reconnect** on an ended session to start a fresh process with the latest saved host settings. **Recent** lists up to 30 launches per window, including unsuccessful attempts. It clears when the window closes. Reopening a host also reapplies its original forwarding settings.
 - Use **Snippets** to save and filter single-line commands. Return in the search field inserts the first match into the current pane. Check the prompt before inserting anything. Snippets are stored in plain text. Shell Tab completion is provided by the running shell.
-- Open the tab bar’s ellipsis menu to choose Workspace, Clean, Graphite, Forest, Midnight or Paper and adjust the font from 10 to 26 points. Settings apply across terminal tabs.
+- Open the sliders button or press **⌘,** for Terminal Settings. Choose a color theme, typeface, size, spacing, cursor style and scrollback. Appearance applies across local and SSH tabs. Reducing scrollback discards older output. Optional fonts must already be installed.
 - **New host** and **Edit** can reference an existing identity file. Other hosts can reuse the path. The private key stays on disk. The Keychain toggle opts in to OpenSSH's UseKeychain option. When off, the system SSH configuration applies.
 - Each host can also request one built-in local, remote or dynamic SOCKS forward. Local and dynamic modes request a listener on this Mac’s loopback interface. Remote mode requests loopback on the SSH server, whose configuration controls the final binding. The rule starts with SSH. A binding failure can prevent login. The forwarding label shows the requested configuration, not live tunnel health.
 

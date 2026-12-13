@@ -12,6 +12,10 @@ final class Shell {
         var alive = true
         var stopping = false
         init(_ pid:Int32) { self.pid = pid }
+        var isStopping:Bool {
+            lock.lock(); defer { lock.unlock() }
+            return stopping
+        }
         func status() -> Int32? {
             lock.lock(); defer { lock.unlock() }
             var value:Int32 = 0
@@ -36,7 +40,14 @@ final class Shell {
 
     func start(args:[String], directory:String, cols:Int32, rows:Int32,
                output:@escaping (Data)->Void, ended:@escaping (Int32)->Void) throws {
+        try start(args:args,directory:directory,cols:cols,rows:rows,environment:[:],
+                  deliver:{ bytes,ack in output(bytes); ack() },ended:ended)
+    }
+
+    func start(args:[String],directory:String,cols:Int32,rows:Int32,environment:[String:String],
+               deliver:@escaping (Data,@escaping ()->Void)->Void,ended:@escaping (Int32)->Void) throws {
         var env = ProcessInfo.processInfo.environment
+        env.merge(environment) { _,new in new }
         env["TERM"] = "xterm-256color"
         env["TERM_PROGRAM"] = "Shurongo"
         env["COLORTERM"] = "truecolor"
@@ -55,6 +66,9 @@ final class Shell {
             // A descendant can keep the slave open after the session leader exits.
             var status:Int32?
             var bytes = [UInt8](repeating:0,count:65536)
+            // Bound data queued for the renderer. Read immediately available bursts
+            // together, without adding a timer to interactive keystrokes.
+            let capacity = DispatchSemaphore(value:8)
             var drained = 0
             while true {
                 if status == nil { status = child.status() }
@@ -63,9 +77,20 @@ final class Shell {
                 if ready > 0 && event.revents & Int16(POLLIN) != 0 {
                     let n = read(handle.fileDescriptor,&bytes,bytes.count)
                     if n > 0 {
-                        let data = Data(bytes.prefix(n))
-                        DispatchQueue.main.async { output(data) }
-                        if status != nil { drained += n; if drained > 1024*1024 { break } }
+                        var batch = Data(bytes.prefix(n))
+                        while batch.count < 65536 && poll(&event,1,0) > 0 && event.revents & Int16(POLLIN) != 0 {
+                            let more = read(handle.fileDescriptor,&bytes,65536-batch.count)
+                            guard more > 0 else { break }
+                            batch.append(contentsOf:bytes.prefix(more))
+                        }
+                        let data = batch
+                        while capacity.wait(timeout:.now()+0.1) == .timedOut {
+                            if child.isStopping { break }
+                        }
+                        if !child.isStopping {
+                            DispatchQueue.main.async { deliver(data) { capacity.signal() } }
+                        }
+                        if status != nil { drained += data.count; if drained > 1024*1024 { break } }
                         continue
                     }
                 }

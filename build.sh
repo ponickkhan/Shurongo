@@ -19,6 +19,8 @@ app="$tmp/Shurongo.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/Terminal"
 cp -X Assets/Shurongo-Midnight.icns "$app/Resources/Shurongo.icns"
 cp -X Assets/Shurongo-Midnight.png "$app/Resources/Brand.png"
+mkdir -p "$app/Resources/Terminal/Studio"
+cp -X Terminal/Studio/.zshrc "$app/Resources/Terminal/Studio/.zshrc"
 for file in LICENSE index.html session.js xterm.css xterm.js; do
   cp -X "Terminal/$file" "$app/Resources/Terminal/$file"
 done

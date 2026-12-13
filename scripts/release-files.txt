@@ -20,6 +20,7 @@ Sources/Host.swift
 Sources/HostDirectory.swift
 Sources/HostEditor.swift
 Sources/Keychain.swift
+Sources/NewTab.swift
 Sources/PTY.c
 Sources/PTY.h
 Sources/S3Access.swift
@@ -31,6 +32,7 @@ Sources/Shell.swift
 Sources/Shurongo.swift
 Sources/Storage.swift
 Sources/SystemBadge.swift
+Sources/TerminalSettings.swift
 Sources/Transfers.swift
 Sources/Tunnels.swift
 Sources/Updates.swift
@@ -38,6 +40,7 @@ Sources/Vault.swift
 Sources/VaultKeychain.swift
 Sources/WorkspaceCommands.swift
 Terminal/LICENSE
+Terminal/Studio/.zshrc
 Terminal/index.html
 Terminal/session.js
 Terminal/xterm.css

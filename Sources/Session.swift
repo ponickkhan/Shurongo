@@ -20,6 +20,7 @@ enum SessionPhase:String {
     let web: WKWebView
     private let shell = Shell()
     private let args: [String]
+    private var shellEnvironment:[String:String] = [:]
     let directory: String
     let host: Host?
     private var probe:SystemProbe?
@@ -32,15 +33,25 @@ enum SessionPhase:String {
     var label:String { host == nil && phase == .connected ? "Local" : phase.rawValue }
     private var terminalError = false
 
-    init(host:Host?, path:String? = nil) throws {
+    init(host:Host?, path:String? = nil,studio:Bool? = nil) throws {
         self.host = host
-        title = host?.title ?? "Local"
+        let useStudio = studio ?? UserDefaults.standard.bool(forKey:"studioShell")
+        title = host?.title ?? (useStudio ? "Studio" : "Local")
         if let host {
             var launch = try host.terminalArguments()
             probe = SystemProbe(host)
             launch.insert(contentsOf:probe?.options ?? [],at:1)
             launch.insert(contentsOf:login.options,at:1)
             args = launch
+        } else if useStudio {
+            guard let resources = Bundle.main.resourceURL else { throw Failure("Missing Studio profile.") }
+            let folder = resources.appendingPathComponent("Terminal/Studio")
+            guard fm.isReadableFile(atPath:folder.appendingPathComponent(".zshrc").path) else { throw Failure("Missing Studio profile.") }
+            let prefs = UserDefaults.standard
+            shellEnvironment = ["ZDOTDIR":folder.path,
+                                "SHURONGO_PROMPT":prefs.bool(forKey:"compactPrompt") ? "compact" : "studio",
+                                "SHURONGO_SUGGEST":prefs.object(forKey:"terminalSuggestions") as? Bool == false ? "off" : "on"]
+            args = ["/bin/zsh","-i"]
         } else { args = ["/bin/zsh","-l"] }
         directory = path ?? fm.homeDirectoryForCurrentUser.path
         let config = WKWebViewConfiguration()
@@ -69,14 +80,16 @@ enum SessionPhase:String {
         terminalError = true
         stop()
     }
-    private func receive(_ bytes:Data) {
+    private func receive(_ bytes:Data,ack:@escaping ()->Void) {
         let visible = host == nil ? bytes : login.consume(bytes)
         if login.connected && phase == .connecting {
             phase = .connected
             if let host { ActivityLog.shared.record(.ssh,"Connected",host.logTarget,.success) }
             probe?.start()
         }
-        if !visible.isEmpty { if !hasOutput { hasOutput = true }; display(visible) }
+        guard !visible.isEmpty else { ack(); return }
+        if !hasOutput { hasOutput = true }
+        display(visible,ack:ack)
     }
     private func finish(_ status:Int32) {
         let pending = login.flush()
@@ -115,10 +128,12 @@ enum SessionPhase:String {
         if started { shell.resize(cols,rows); return }
         guard body["ready"] as? Bool == true else { return }
         started = true
+        NotificationCenter.default.addObserver(self,selector:#selector(applyAppearance),name:.terminalSettingsChanged,object:nil)
         applyAppearance()
         do {
-            try shell.start(args:args,directory:directory,cols:cols,rows:rows,output:{ [weak self] data in
-                self?.receive(data)
+            try shell.start(args:args,directory:directory,cols:cols,rows:rows,environment:shellEnvironment,deliver:{ [weak self] data,ack in
+                guard let self else { ack(); return }
+                self.receive(data,ack:ack)
             },ended:{ [weak self] status in self?.finish(status) })
             if host == nil { phase = .connected }
         } catch { display(Data(error.localizedDescription.utf8)); finish(-1) }
@@ -128,16 +143,24 @@ enum SessionPhase:String {
         web.window?.makeFirstResponder(web)
         web.callAsyncJavaScript("window.activate(); window.insertSnippet(command)",arguments:["command":text],in:nil,in:.page)
     }
-    func applyAppearance() {
+    @objc func applyAppearance() {
         guard started else { return }
         let prefs = UserDefaults.standard
         let size = prefs.integer(forKey:"terminalSize")
         let preference = prefs.string(forKey:"terminalTheme") ?? "Workspace"
-        let theme = preference == "Workspace" ? (Appearance.shared.theme == .clean ? "Clean" : "Midnight") : preference
-        web.callAsyncJavaScript("window.appearance(theme, size)",arguments:["theme":theme, "size":size == 0 ? 16 : size],in:nil,in:.page)
+        let theme = preference == "Workspace" ? Appearance.shared.theme.rawValue : preference
+        let options:[String:Any] = [
+            "theme":theme, "size":size == 0 ? 16 : size,
+            "font":prefs.string(forKey:"terminalFont") ?? "Automatic",
+            "height":prefs.object(forKey:"terminalHeight") as? Double ?? 1.25,
+            "cursor":prefs.string(forKey:"terminalCursor") ?? "block",
+            "blink":prefs.object(forKey:"terminalBlink") as? Bool ?? true,
+            "lines":prefs.object(forKey:"terminalLines") as? Int ?? 5000
+        ]
+        web.callAsyncJavaScript("window.appearance(options)",arguments:["options":options],in:nil,in:.page)
     }
-    func display(_ data:Data) {
-        web.evaluateJavaScript("window.display('\(data.base64EncodedString())')")
+    func display(_ data:Data,ack:@escaping ()->Void = {}) {
+        web.callAsyncJavaScript("return window.display(bytes)",arguments:["bytes":data.base64EncodedString()],in:nil,in:.page) { _ in ack() }
     }
     func stop() {
         guard !closed, phase != .disconnecting else { return }
@@ -249,10 +272,10 @@ struct TerminalView: NSViewRepresentable {
             issue = error.localizedDescription
         }
     }
-    func open(_ host:Host? = nil,path:String? = nil, beside:Session? = nil) {
+    func open(_ host:Host? = nil,path:String? = nil, beside:Session? = nil,studio:Bool? = nil) {
         do {
             if let host { ActivityLog.shared.record(.ssh,"Connecting",host.logTarget) }
-            let session = try Session(host:host,path:path)
+            let session = try Session(host:host,path:path,studio:studio)
             session.owner = self
             sessions.append(session)
             record(session)

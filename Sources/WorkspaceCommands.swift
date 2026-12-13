@@ -19,7 +19,15 @@ struct WorkspaceCommands:Commands {
                 Task { await UpdateCenter.shared.check(manual:true) }
             }
         }
+        CommandGroup(replacing:.appSettings) {
+            Button("Terminal Settings…") { openWindow(id:"terminal-settings") }.keyboardShortcut(",")
+        }
         CommandMenu("Workspace") {
+            Button("New Local Shell") { workspace?.open() }
+                .keyboardShortcut("t").disabled(workspace == nil)
+            Button("New Studio Shell") { workspace?.open(studio:true) }
+                .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
+            Divider()
             ForEach(Array(["Hosts","Keychain","Port forwarding","Files","Activity log"].enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
                     .keyboardShortcut(KeyEquivalent(Character(String(index+1))),modifiers:.command)

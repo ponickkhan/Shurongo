@@ -94,6 +94,43 @@ import Darwin
         let text = String(decoding:transcript,as:UTF8.self)
         precondition(finished && text.contains("32 94") && text.contains("shurongo-123"),text)
         print("PASS interactive PTY input, output, resize and exit")
+        let studio = Shell()
+        let profile = URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent("Terminal/Studio")
+        let git = local.appendingPathComponent(".git")
+        try fm.createDirectory(at:git,withIntermediateDirectories:true)
+        try Data("ref: refs/heads/sample-branch\n".utf8).write(to:git.appendingPathComponent("HEAD"))
+        try Data().write(to:local.appendingPathComponent("completion-example.txt"))
+        var output = Data(), studioExit:Int32?
+        try studio.start(args:["/bin/zsh","-i"],directory:local.path,cols:100,rows:30,
+                         environment:["HOME":local.path,"ZDOTDIR":profile.path,"LANG":"en_US.UTF-8"],
+                         deliver:{ data,ack in output.append(data); ack() },ended:{ studioExit = $0 })
+        func contains(_ needle:String) -> Bool { String(decoding:output,as:UTF8.self).contains(needle) }
+        waitFor { contains("git:sample-branch") }
+        studio.send("gi")
+        waitFor { contains("t status") }
+        // Accept a harmless command name and print the buffer without executing it.
+        studio.send("\u{1b}[C\u{1}print -r -- \r")
+        waitFor { contains("\r\ngit status\r\n") }
+        studio.send("print -r -- completion-ex\t\r")
+        waitFor { contains("\r\ncompletion-example.txt") }
+        studio.send("false\r")
+        waitFor { contains("exit 1") }
+        studio.send("exit 0\r")
+        waitFor { studioExit == 0 }
+        print("PASS Studio zsh branch, inline hint, right-arrow acceptance, Tab completion and exit status")
+
+        let burst = Shell()
+        var bytesReceived = 0, deliveries = 0, burstExit:Int32?
+        try burst.start(args:["/bin/sh","-c","/usr/bin/head -c 524288 /dev/zero"],directory:local.path,cols:80,rows:24,
+                        environment:[:],deliver:{ data,ack in
+            precondition(data.count <= 65536 && data.allSatisfy { $0 == 0 })
+            bytesReceived += data.count
+            deliveries += 1
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.003) { ack() }
+        },ended:{ burstExit = $0 })
+        waitFor { burstExit != nil }
+        precondition(bytesReceived == 524288 && burstExit == 0)
+        print("PASS bounded PTY burst · 512 KiB in \(deliveries) deliveries")
         let ssh = Shell()
         var login = LoginSignal()
         var result:Int32?

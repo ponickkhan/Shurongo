@@ -78,7 +78,7 @@ struct AppearancePicker:View {
                     }.buttonStyle(SidebarStyle())
                 }
                 Divider()
-                Text("Change terminal colors separately in the tab bar’s ••• menu.").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                Text("Press ⌘, to change terminal colors separately.").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             }.padding(18).frame(width:260).formSurface()
         }
     }
@@ -265,8 +265,7 @@ struct SiteRail:View {
                     HStack {
                         Text("Sessions").font(.system(size:12,weight:.semibold))
                         Spacer()
-                        Button { tabs.open() } label: { Image(systemName:"plus").font(.system(size:16)) }
-                            .buttonStyle(.plain).help("New local shell (⌘T)").keyboardShortcut("t")
+                        NewTabButton()
                     }.foregroundStyle(Ink.quiet).padding(.horizontal,12).padding(.top,16).padding(.bottom,7)
                     if tabs.sessions.isEmpty {
                         Button { tabs.open() } label: { HStack(spacing:13) { Image(systemName:"terminal").frame(width:20).foregroundStyle(Ink.quiet); Text("Local shell"); Spacer() }.font(.system(size:14)).padding(.horizontal,13).frame(height:36).contentShape(Rectangle()) }.buttonStyle(SidebarStyle())
