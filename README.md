@@ -6,7 +6,13 @@
 
 Save an SSH host once. Open a shell in your project directory, browse files in a separate pane or forward a database port without a terminal tab. Shurongo uses SwiftUI, system OpenSSH and a local terminal renderer. S3 works without the AWS CLI.
 
+[**Download the Mac disk image (.dmg)**](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.5/Shurongo-0.1.0-beta.5-macOS-universal.dmg) · [Verify the download](BETA.md)
+
 > **Beta preview** · Use a test account and disposable data. The preview is ad hoc signed and has not been notarized by Apple. macOS may block launch. See [Beta 5 notes](BETA.md) before installing.
+
+## Install on your Mac
+
+Open the DMG, drag Shurongo onto Applications and eject the disk image. Open Shurongo from Applications. Both Apple silicon and Intel Macs are supported on macOS 14 or later.
 
 ## Install with Homebrew
 
@@ -24,7 +30,7 @@ brew update && brew upgrade --cask ponickkhan/tap/shurongo
 
 From Beta 5 onward, use **Shurongo → Check for Updates → Download update**. When ready, choose **Install & Restart**. Homebrew manages cask updates in the background. Official ZIP builds verify a signed update before installation.
 
-### Install without Homebrew
+### Alternative ZIP download
 
 [Download the universal ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.5/Shurongo-0.1.0-beta.5-macOS-universal.zip), [verify its checksum](BETA.md), unzip and move **Shurongo.app** into Applications. Open it from Finder. The official app checks for updates on GitHub.
 

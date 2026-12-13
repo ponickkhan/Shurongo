@@ -3,213 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Shurongo for Mac brings SSH terminals, SFTP, Amazon S3 and background database tunnels into one native workspace. Try the interactive preview.">
-<meta name="theme-color" content="#071116">
-<title>Shurongo for Mac — SSH, SFTP &amp; S3</title>
+<title>Shurongo — SSH, SFTP and S3 for Mac</title>
+<meta name="description" content="An open-source Mac app for SSH terminals, two-pane SFTP and S3 transfers, live file sharing and database tunnels. Download Shurongo for Apple silicon and Intel.">
 <link rel="icon" href="../Assets/Shurongo-Midnight.png">
 <link rel="stylesheet" href="style.css">
-<script src="preview.js" defer></script>
 </head>
-<body id="top">
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.3 12.7c0-2.3 1.9-3.6 2-3.7-1.1-1.6-2.8-1.9-3.4-1.9-1.5-.2-2.9.9-3.7.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.5 3.2 2.5 1.2-.1 1.7-.8 3.2-.8 1.6 0 2 .8 3.3.8 1.4-.1 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.9-1.1-2.9-4.3ZM15.7 5.4c.7-.9 1.3-2.1 1.2-3.4-1.1 0-2.4.7-3.2 1.6-.7.8-1.3 2.1-1.2 3.3 1.2.1 2.4-.6 3.2-1.5Z"/></symbol>
-<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6"/></symbol>
-<symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
-<symbol id="folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></symbol>
-<symbol id="shell" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
-<symbol id="route" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
-<symbol id="activity" viewBox="0 0 24 24"><path d="M3 4v5h5m-4-1a9 9 0 1 1-.5 7M12 7v5l3 2"/></symbol>
-<symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
-<symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 0-10 6 6 0 0 1 11 2 4 4 0 0 1 0 8z"/></symbol>
-<symbol id="file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></symbol>
-<symbol id="archive" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></symbol>
-<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
-<symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></symbol>
-<symbol id="pause-mark" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
-<symbol id="play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z"/></symbol>
-<symbol id="replay" viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 0 7"/></symbol>
-<symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
-<symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
-<symbol id="transfer" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
-<symbol id="server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h1M6 17.5h1"/></symbol>
-<symbol id="key" viewBox="0 0 24 24"><path d="M13 12a6 6 0 1 0-2-2l-9 9v3h4v-3h3v-3z"/><circle cx="17" cy="7" r="1"/></symbol>
-</svg>
-<header class="wrap">
-<a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a>
-<nav aria-label="Main"><a href="#workspace">Preview</a><a href="#faq">FAQ</a><a class="github" href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></nav>
-<a class="nav-get" href="#download">Get Beta 5 <svg class="icon"><use href="#down"/></svg></a>
+<body>
+<header>
+<a href="#top" class="brand"><img src="../Assets/Shurongo-Midnight.png" width="38" height="38" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="#install">Install</a>
+<a href="BETA.md">Release notes</a>
+<a href="https://github.com/ponickkhan/Shurongo">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
 </header>
-<main>
-<div class="stage">
-<div class="art" aria-hidden="true">
-<svg viewBox="0 0 1600 880" preserveAspectRatio="none">
-<defs>
-<linearGradient id="swell" x1="0" x2="1" y1="0" y2=".36">
-<stop stop-color="#43b9fc"/><stop offset=".23" stop-color="#57ffe3"/><stop offset=".51" stop-color="#0876b4"/><stop offset=".78" stop-color="#42ffe0"/><stop offset="1" stop-color="#25bbf3"/>
-</linearGradient>
-<linearGradient id="tide" x1="0" x2="1" y1=".6" y2=".3">
-<stop stop-color="#40fcdc"/><stop offset=".28" stop-color="#158fc0"/><stop offset=".6" stop-color="#52adef"/><stop offset="1" stop-color="#58f3da"/>
-</linearGradient>
-</defs>
-<g id="stars"></g><g id="lines" fill="none"></g>
-</svg>
+<main id="top">
+<section class="intro" aria-labelledby="headline">
+<div class="lead">
+<h1 id="headline">SSH, SFTP<br>&amp; S3 for Mac.</h1>
+<p>Open a shell, edit a remote file or move a folder’s worth of files between your Mac and S3. Shurongo keeps them side by side.</p>
+<a class="download" download href="Shurongo-0.1.0-beta.5-macOS-universal.dmg">
+<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><use href="#apple"/></svg>Download for Mac
+</a>
+<div class="build">0.1.0 Beta 5 <span>·</span> macOS 14+ <span>·</span> DMG</div>
+<a class="under" href="#brew">Install with Homebrew</a>
 </div>
-<section class="hero wrap" aria-labelledby="headline">
-<img class="hero-mark" src="../Assets/Shurongo-Midnight.png" alt="Shurongo" width="92" height="92">
-<a class="badge" href="#release"><i></i>Introducing Shurongo Beta 5 <svg class="icon"><use href="#arrow"/></svg></a>
-<h1 id="headline">Your servers, <em>closer.</em></h1>
-<p>Open SSH terminals, browse SFTP and S3, and share files between computers with a private code.</p>
-<div class="actions">
-<a class="cta" download href="Shurongo-0.1.0-beta.5-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
-<a class="secondary" href="#workspace">See the app <svg class="icon"><use href="#down"/></svg></a>
-</div>
-<div class="brew-install"><code id="brew-command">brew install --cask ponickkhan/tap/shurongo</code><button type="button" id="brew-copy" aria-live="polite">Copy</button></div>
-<a class="repo-link" href="https://github.com/ponickkhan/Shurongo"><svg class="icon" aria-hidden="true"><use href="#shell"/></svg>Open source on GitHub ↗</a>
-<div class="meta">macOS 14+ <span>·</span> Apple silicon &amp; Intel <span>·</span> <a href="#release">Unnotarized beta</a></div>
-</section>
-<section id="workspace" class="showcase wrap" aria-label="Workspace preview">
-<div class="gallery">
-<input type="radio" id="shot-hosts" name="preview" checked><label for="shot-hosts">Hosts</label>
-<input type="radio" id="shot-share" name="preview"><label for="shot-share">Share</label>
-<input type="radio" id="shot-tab" name="preview"><label for="shot-tab">New tab</label>
-<input type="radio" id="shot-tunnels" name="preview"><label for="shot-tunnels">Port forwarding</label>
-<input type="radio" id="shot-demo" name="preview"><label for="shot-demo">Try demo</label>
-<figure class="capture hosts-shot"><a class="frame" href="hosts.png"><img src="hosts.png" alt="Shurongo Hosts in Midnight with six sample SSH, SFTP and S3 connections" width="2240" height="1520"></a><figcaption>Hosts · Midnight theme · Sample connections</figcaption></figure>
-<figure class="capture share-shot"><a class="frame" href="share.png"><img src="share.png" alt="Send and receive files side by side with a masked code" width="2240" height="1520"></a><figcaption>Share · Midnight theme · Sample transfers</figcaption></figure>
-<figure class="capture tab-shot"><div class="frame tab-story">
-<div><span class="eyebrow">New tab</span><h2>Where to next?</h2>
-<p>Click <kbd>+</kbd> to search saved SSH hosts by name, address or group. Favorites come first.</p>
-<p>For local work, keep your usual zsh setup or press <kbd>⌥⌘T</kbd> to try Studio with inline hints and a Git-aware prompt.</p></div>
-<a href="picker.png"><img src="picker.png" alt="New tab picker with local zsh, Studio and three sample SSH hosts" width="720" height="662"></a></div>
-<figcaption>New tab · Midnight theme · Sample connections</figcaption></figure>
-<figure class="capture tunnel-shot"><a class="frame" href="tunnels.png"><img src="tunnels.png" alt="Shurongo Port forwarding in Clean with three saved database and metrics tunnels" width="2240" height="1520"></a><figcaption>Port forwarding · Clean theme · Sample connections</figcaption></figure>
-<div class="simulation">
-<div class="frame">
-<div class="app" id="demo">
-<div class="bar">
-<span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>
-<button class="app-title" data-panel="terminal" aria-controls="terminal" aria-pressed="false"><svg class="icon"><use href="#shell"/></svg>Studio</button>
-<span class="sample">Sample workspace</span>
-</div>
-<div class="inside">
-<aside>
-<input id="find-host" placeholder="Search hosts" aria-label="Search sample hosts" type="search" autocomplete="off">
-<div id="views" aria-label="Preview a feature" role="group">
-<button data-panel="hosts" aria-controls="hosts" aria-pressed="false"><svg class="icon"><use href="#server"/></svg>Hosts</button>
-<button data-panel="keys" aria-controls="keys" aria-pressed="false"><svg class="icon"><use href="#key"/></svg>Keychain</button>
-<button data-panel="tunnels" aria-controls="tunnels" aria-pressed="false"><svg class="icon"><use href="#route"/></svg>Port forwarding</button>
-<button data-panel="files" aria-controls="files" aria-pressed="true"><svg class="icon"><use href="#folder"/></svg>Files</button>
-<button data-panel="history" aria-controls="history" aria-pressed="false"><svg class="icon"><use href="#activity"/></svg>Activity log</button>
-</div>
-<div class="side-end"><span class="kicker">Sessions</span><button data-panel="terminal" aria-controls="terminal" aria-pressed="false"><i></i>Studio</button></div>
-<label class="profile">Theme<select id="appearance" aria-label="Workspace theme"><option>Midnight</option><option>Lagoon</option><option>Graphite</option><option>Clean</option></select></label>
-</aside>
-<div class="screen">
-<section class="panel" id="hosts" hidden>
-<div class="panel-title"><h2>Hosts</h2><span class="sample">Sample workspace</span></div>
-<div class="filters" role="group" aria-label="Filter hosts"><button aria-pressed="true">All</button><button aria-pressed="false">SSH</button><button aria-pressed="false">S3</button><button aria-pressed="false">SFTP</button></div>
-<div class="host-list">
-<button data-service="SSH" data-open="terminal"><svg class="icon"><use href="#shell"/></svg>Studio<small>SSH · studio.example</small></button>
-<button data-service="S3" data-open="files"><svg class="icon"><use href="#cloud"/></svg>Studio assets<small>S3 · studio-assets</small></button>
-<button data-service="SFTP" data-open="sftp"><svg class="icon"><use href="#folder"/></svg>Design team<small>SFTP · files.example</small></button>
-</div>
-<p id="no-hosts" hidden>No matching sample hosts</p>
-</section>
-<section class="panel" id="keys" hidden>
-<div class="panel-title"><h2>Keychain</h2><span class="sample">Read-only sample</span></div>
-<p class="sample">Use one identity across SSH and SFTP. Choose it by name when you add a host.</p>
-<div class="host-list"><div><svg class="icon"><use href="#key"/></svg>Studio<small>Ed25519 · Linked key</small></div></div>
-<p class="tip">In Shurongo you can link a file, paste a key or generate a key pair. This demo never accepts keys.</p>
-</section>
-<section id="files" class="panel">
-<div class="panel-title"><h2>Files</h2><button class="control" id="saved">Saved hosts</button></div>
-<div class="panes">
-<div class="pane">
-<div class="path"><svg class="icon"><use href="#desktop"/></svg>This Mac <span>/</span> <strong>Downloads</strong></div>
-<div class="columns">Name <span>Size</span></div>
-<div class="file"><svg class="icon"><use href="#folder"/></svg>Design <small>—</small></div>
-<div class="file"><svg class="icon"><use href="#folder"/></svg>Projects <small>—</small></div>
-<div class="file"><svg class="icon"><use href="#file"/></svg>brief.pdf <small>2.1 MB</small></div>
-<div class="file"><svg class="icon"><use href="#file"/></svg>manifest.json <small>12 KB</small></div>
-<div class="file incoming"><svg class="icon"><use href="#archive"/></svg>studio.zip <small id="incoming">1.28 GB</small></div>
-</div>
-<div class="pane">
-<div class="path" id="provider"><svg class="icon"><use href="#cloud"/></svg><b id="provider-name">Amazon S3</b> <span>/</span> <strong>studio-assets</strong></div>
-<div class="columns">Name <span>Size</span></div>
-<div class="file"><svg class="icon"><use href="#folder"/></svg>Audio <small>—</small></div>
-<div class="file"><svg class="icon"><use href="#folder"/></svg>Renders <small>—</small></div>
-<div class="file"><svg class="icon"><use href="#file"/></svg>credits.txt <small>8 KB</small></div>
-<div class="file"><svg class="icon"><use href="#file"/></svg>preview.mov <small>125 MB</small></div>
-<div class="file selected" id="remote-archive"><svg class="icon"><use href="#archive"/></svg>studio.zip <small>2 GB</small></div>
-</div>
-</div>
-<div class="transfer">
-<svg class="icon"><use href="#transfer"/></svg>
-<div class="track-info"><div><strong id="state">Downloading studio.zip</strong><span id="percent">64%</span></div>
-<progress max="100" value="64" aria-label="Simulated download"></progress></div>
-<button id="pause" class="control" aria-label="Pause sample download" title="Pause"><svg class="icon"><use href="#pause-mark"/></svg></button>
+<div class="shots" role="group" aria-label="Screenshots of the Mac app">
+<input id="files" type="radio" name="screen" checked><label for="files">Files</label>
+<input id="hosts" type="radio" name="screen"><label for="hosts">Hosts</label>
+<input id="share" type="radio" name="screen"><label for="share">Share</label>
+<input id="tunnels" type="radio" name="screen"><label for="tunnels">Tunnels</label>
+<figure class="files"><a href="files.png"><img src="files.png" width="2240" height="1520" alt="Shurongo Files showing a local folder beside an Amazon S3 bucket"></a></figure>
+<figure class="hosts"><a href="hosts.png"><img src="hosts.png" width="2240" height="1520" loading="lazy" alt="SSH, SFTP and S3 connections organized by group and favorite"></a></figure>
+<figure class="share"><a href="share.png"><img src="share.png" width="2240" height="1520" loading="lazy" alt="Two simultaneous transfers in Share with the sender’s code masked"></a></figure>
+<figure class="tunnels"><a href="tunnels.png"><img src="tunnels.png" width="2240" height="1520" loading="lazy" alt="Saved database tunnels in the Clean theme"></a></figure>
 </div>
 </section>
-<section id="terminal" class="panel" hidden>
-<div class="panel-title"><h2>Studio</h2><span class="pill"><i></i> SSH connected</span></div>
-<div class="console">
-<div><b>studio</b> <span>~/project</span> $ pwd</div><div class="out">/srv/project</div>
-<div><b>studio</b> <span>~/project</span> $ ls -1</div>
-<div class="out">audio/<br>credits.txt<br>renders/<br>studio.zip</div>
-<div id="command"></div>
-<div><b>studio</b> <span>~/project</span> $ <i class="cursor"></i></div>
-</div>
-<div class="example-actions"><span>Try a command</span><button data-cmd="date">date -u</button><button data-cmd="disk">du -sh .</button><button data-cmd="system">uname -s</button></div>
+<section class="tools" aria-label="Working with Shurongo">
+<article><h2>One host, two ways in</h2><p>Save a host once. Open a terminal in your project directory, or browse over SFTP and press ⌘S to save an edit back to the server.</p></article>
+<article><h2>Transfers you can pause</h2><p>Browse S3 without the AWS CLI. Select several files, review name conflicts and let downloads run while you work in another tab.</p></article>
+<article><h2>Share by code</h2><p>Drop files into Share and send a private code. The other person picks a folder. Both Macs stay online, and each transfer has its own controls.</p></article>
 </section>
-<section id="tunnels" class="panel" hidden>
-<div class="panel-title"><h2>Port forwarding</h2><span class="sample">Sample workspace</span></div>
-<div class="tunnel">
-<div class="route"><svg class="icon"><use href="#database"/></svg><div><strong>Studio database</strong><small>PostgreSQL via Studio</small></div><span class="pill" id="tunnel-status"><i></i>Running</span></div>
-<div class="addresses"><span>127.0.0.1:15432</span><svg class="icon"><use href="#arrow"/></svg><span>db.internal:5432</span></div>
-<div class="route foot"><span>Background SSH tunnel</span><button id="tunnel-toggle" class="control">Stop tunnel</button></div>
+<section id="install">
+<div>
+<h2>Install Shurongo</h2>
+<p>For Apple silicon and Intel Macs running macOS Sonoma or later.</p>
+<p class="notice">This beta isn’t notarized by Apple. macOS may block it. <a href="https://support.apple.com/en-us/102445">Apple’s guidance ↗</a></p>
 </div>
-<p class="tip">Use the local address in your database app. Your terminal stays free for other work.</p>
-</section>
-<section id="history" class="panel" hidden>
-<div class="panel-title"><h2>Activity log</h2><button class="control" id="reset">Reset demo</button></div>
-<ol id="events" aria-label="Demo activity" aria-live="polite"></ol>
-</section>
-</div>
-</div>
-</div>
-</div>
-<div class="caption"><span id="caption" aria-live="polite">Pause a sample S3 download or switch to another workspace view.</span><span>Interactive demo · Sample data only</span></div>
-<noscript>The interactive demo needs JavaScript. The download and FAQ work without it.</noscript>
-</div></div>
-</section>
-</div>
-<section class="lower wrap" id="faq">
-<div><span class="eyebrow">Before you start</span><h2>Good to know.</h2></div>
-<div class="questions">
-<details open><summary>Do I need the AWS CLI?</summary><p>No. Choose Hosts → New host → Amazon S3 and enter access keys or select an existing static AWS profile. Temporary credentials work until they expire. Automatic role assumption and SSO are unavailable.</p></details>
-<details><summary>Can I browse files without a terminal?</summary><p>Yes. Choose Browse files on a saved SSH host. Shurongo opens a separate SFTP connection and handles sign-in inside Files. The server must allow SFTP.</p></details>
-<details><summary>Where are my keys and logs stored?</summary><p>Saved S3 credentials use macOS Keychain. Linked SSH keys stay in place. Imported and generated keys live in <code>~/.ssh/shurongo/</code>. The local log keeps up to 500 events, including host and bucket names. You can pause recording or clear it.</p></details>
-<details><summary>What happens when I close Shurongo?</summary><p>Open terminals and tunnels close. Keep the workspace open while transferring files. S3 downloads can pause and resume within a session. Queued work does not survive a restart.</p></details>
-</div>
-</section>
-<section class="release wrap" id="release">
-<div class="release-info">
-<span class="eyebrow">Release notes &nbsp; / &nbsp; 0.1.0-beta.5</span>
-<h2>Send files with a code.</h2>
-<p>Drop files into Share and give the code to someone you trust. They paste it into Receive and choose a folder. Both devices stay online. Start another transfer whenever you like.</p>
-<p>Already using Homebrew? Quit Shurongo and run <code>brew update &amp;&amp; brew upgrade --cask ponickkhan/tap/shurongo</code>. For future updates, open Check for Updates, download and choose Install &amp; Restart. <a href="BETA.md">Read the Beta 5 notes ↗</a></p>
-<p>This preview is ad hoc signed and has not been notarized by Apple. macOS may block it. Read <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and use test data with backups.</p>
-</div>
-<div class="package" id="download">
-<img src="../Assets/Shurongo-Midnight.png" alt="" width="74" height="74">
-<h3>Shurongo for macOS</h3>
-<p>Universal ZIP · macOS 14 or later</p>
-<a class="cta" download href="Shurongo-0.1.0-beta.5-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download Beta 5</a>
-<a class="checksum" download href="Shurongo-0.1.0-beta.5-macOS-universal.zip.sha256">Download SHA-256 checksum <svg class="icon"><use href="#transfer"/></svg></a>
+<div class="methods">
+<h3>Disk image</h3>
+<p><a download href="Shurongo-0.1.0-beta.5-macOS-universal.dmg">Download the DMG</a>, open it and drag Shurongo into Applications. Eject the disk image, then open the app from Applications.</p>
+<div class="alternatives"><a download href="Shurongo-0.1.0-beta.5-macOS-universal.dmg.sha256">DMG checksum</a> <a download href="Shurongo-0.1.0-beta.5-macOS-universal.zip">ZIP archive</a> <a download href="Shurongo-0.1.0-beta.5-macOS-universal.zip.sha256">ZIP checksum</a></div>
+<h3 id="brew">Homebrew</h3>
+<div class="command"><code>brew install --cask ponickkhan/tap/shurongo</code><button type="button" aria-live="polite">Copy</button></div>
+<details><summary>Upgrading from an earlier beta?</summary>
+<p>For an older Homebrew install, quit Shurongo and run</p>
+<div class="command"><code>brew update &amp;&amp; brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-live="polite">Copy</button></div>
+<p>From Beta 5 onward, choose Shurongo → Check for Updates, then Download Update. When your work is saved, choose Install &amp; Restart.</p>
+</details>
 </div>
 </section>
 </main>
-<footer class="wrap"><a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a><a href="../LICENSE">MIT license</a><a href="BETA.md">Beta notes</a><a href="SECURITY.md">Privacy</a><a href="#top">Back to top ↑</a></footer>
+<footer><span>Shurongo for macOS</span><a href="https://github.com/ponickkhan/Shurongo">Open source on GitHub ↗</a><a href="../LICENSE">MIT license</a><a href="SECURITY.md">Privacy</a></footer>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.3 12.7c0-2.3 1.9-3.6 2-3.7-1.1-1.6-2.8-1.9-3.4-1.9-1.5-.2-2.9.9-3.7.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.5 3.2 2.5 1.2-.1 1.7-.8 3.2-.8 1.6 0 2 .8 3.3.8 1.4-.1 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.9-1.1-2.9-4.3ZM15.7 5.4c.7-.9 1.3-2.1 1.2-3.4-1.1 0-2.4.7-3.2 1.6-.7.8-1.3 2.1-1.2 3.3 1.2.1 2.4-.6 3.2-1.5Z"/></symbol>
+</svg>
+<script src="install.js"></script>
 </body>
 </html>

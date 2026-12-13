@@ -9,6 +9,10 @@ This beta is ad hoc signed and has no Apple notarization. macOS may block launch
 - Share includes croc 11.5.4. Both devices must stay online. Additional simultaneous sends use the public relay. Accept codes only from trusted people.
 - Download future releases while you work. Install and restart from the app when transfers and sessions have finished.
 
+## First install
+
+[Download the universal disk image](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.5/Shurongo-0.1.0-beta.5-macOS-universal.dmg) and its matching .dmg.sha256 file. In their folder, run `shasum -a 256 -c Shurongo-0.1.0-beta.5-macOS-universal.dmg.sha256`. Open the DMG, drag Shurongo to Applications, eject the image and launch the app from Applications. Existing Homebrew users should use the upgrade command below.
+
 ## Install with Homebrew
 
 On macOS 14 or later, install the app from the [Shurongo tap](https://github.com/ponickkhan/homebrew-tap). If you installed manually, quit Shurongo and move the old copy out of Applications first.

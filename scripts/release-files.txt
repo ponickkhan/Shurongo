@@ -67,14 +67,15 @@ docs/Releasing.md
 publish.sh
 scripts/audit.py
 scripts/benchmark.sh
+scripts/dmg.sh
 scripts/release-files.txt
 scripts/release.sh
 scripts/share-helper.sh
 scripts/site.sh
 site/hosts.png
 site/index.html
-site/picker.png
-site/preview.js
+site/files.png
+site/install.js
 site/share.png
 site/style.css
 site/tunnels.png

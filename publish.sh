@@ -46,7 +46,8 @@ tag=re.search(r'ShurongoReleaseTag</key><string>(v[0-9]+\.[0-9]+\.[0-9]+(?:-beta
 version=tag[1:]
 filename=f'Shurongo-{version}-macOS-universal.zip'
 archive=Path('dist')/filename
-assets=[archive,Path(str(archive)+'.sha256'),Path(str(archive)+'.sig')]
+dmg=archive.with_suffix('.dmg')
+assets=[archive,Path(str(archive)+'.sha256'),Path(str(archive)+'.sig'),dmg,Path(str(dmg)+'.sha256')]
 stamp=Path('build')/(filename+'.json')
 commit=git('rev-parse','HEAD')
 step(1,'Checking '+tag+' and the reviewed source')
@@ -61,7 +62,7 @@ with tempfile.TemporaryDirectory() as work:
     tmp=Path(work)
     pages=tmp/'pages'; pages.mkdir()
     for path in Path('site').iterdir():
-        if path.name in ['style.css','preview.js','hosts.png','picker.png','share.png','tunnels.png']:
+        if path.name in ['style.css','install.js','hosts.png','files.png','share.png','tunnels.png']:
             shutil.copyfile(path,pages/path.name)
     shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
     (pages/'.nojekyll').touch()
@@ -71,7 +72,8 @@ with tempfile.TemporaryDirectory() as work:
         html=html.replace(f'href="{f}"',f'href="{base}/blob/main/{Path(f).name}"')
     for href in re.findall(r'(?:href|src)="([^"]+)"',html):
         require(href.startswith(('https://','#')) or (pages/href).is_file(),'Missing site file '+href)
-    require(html.count('/releases/download/'+tag+'/')==3,'Check landing page download URLs.')
+    downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"',html))
+    require(downloads=={a.name for a in assets if a.suffix!='.sig'},'Check landing page download URLs.')
     (pages/'index.html').write_text(html)
     if sys.argv[1:]: sys.exit(print('Local publisher checks passed. No network or Keychain access.'))
     print('Checking GitHub access…')
@@ -108,6 +110,16 @@ with tempfile.TemporaryDirectory() as work:
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp)
     signer('sign',tag,archive,key)
+    # Keep the exact public disk image on retries. The image embeds timestamps.
+    state=json.loads(stamp.read_text())
+    if dmg.exists() and state.get('dmg')==digest(dmg):
+        run('hdiutil','verify',dmg)
+    else:
+        require(not remote,'Recover the original disk image before retrying a tagged release.')
+        run('bash','scripts/dmg.sh',app,dmg)
+        state['dmg']=digest(dmg)
+        stamp.write_text(json.dumps(state))
+    run('shasum','-a','256','-c',assets[4].name,cwd=root/'dist')
     require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
     step(4,'Publishing and verifying the GitHub release')
     notes=Path('BETA.md').read_text()
@@ -141,6 +153,8 @@ with tempfile.TemporaryDirectory() as work:
     step(6,'Publishing the landing page')
     checkout=tmp/'web'
     run('git','clone','--quiet','--depth','1','-b','gh-pages',base+'.git',checkout)
+    for obsolete in ['picker.png','preview.js']:
+        if (checkout/obsolete).exists(): run('git','rm','--',obsolete,cwd=checkout)
     for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
     commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
     run('git','push','origin','HEAD:gh-pages',cwd=checkout)
