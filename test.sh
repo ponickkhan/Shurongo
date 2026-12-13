@@ -19,7 +19,41 @@ suite() {
     swiftc "$@" -o "$output"
     echo "$key" > "$output.key"
   fi
-  "$output"
+  # ssh-keygen prefers the controlling terminal even when stdin is a pipe.
+  # Give each suite a separate session so fixture prompts never reach the user.
+  echo "Testing $output (120s limit)"
+  python3 -u - "$output" <<'PYTHON'
+import os, signal, subprocess, sys, time
+suite = sys.argv[1]
+child = subprocess.Popen([suite], stdin=subprocess.DEVNULL, start_new_session=True)
+started = time.monotonic()
+try:
+    while True:
+        try:
+            status = child.wait(timeout=15)
+            if status:
+                sys.exit(f"{suite} failed (status {status})")
+            break
+        except subprocess.TimeoutExpired:
+            elapsed = int(time.monotonic() - started)
+            if elapsed >= 120:
+                print(f"{suite} exceeded 120 seconds. Stopping this test and its subprocesses.", file=sys.stderr)
+                sys.exit(124)
+            print(f"  Testing {suite} · {elapsed}s elapsed")
+except KeyboardInterrupt:
+    sys.exit(130)
+finally:
+    if child.poll() is None:
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+        except ProcessLookupError:
+            pass
+PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
 suite smoke -D TESTING "${common[@]}" Sources/HostDirectory.swift Sources/VaultKeychain.swift Tests/Smoke.swift

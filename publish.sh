@@ -18,10 +18,12 @@ def require(ok,msg):
     if not ok: sys.exit(msg)
 def run(*args,cwd=root,env=None,read=False):
     try:
+        command = str(args[1]) if args[0] in ('bash','python3','swift') and len(args)>1 else args[0]
+        began=time.monotonic()
         child=sp.Popen(args,cwd=cwd,env=env,stdout=sp.PIPE if read else None)
         while True:
             try: result=child.communicate(timeout=20)[0]; break
-            except sp.TimeoutExpired: print(f'  Still running {args[0]} · {int(time.monotonic()-start)}s elapsed')
+            except sp.TimeoutExpired: print(f'  {command} · {int(time.monotonic()-began)}s elapsed')
         require(child.returncode==0,f'{args[0]} failed. Fix the error above and rerun publish.sh.')
         if read: return result.decode().strip()
     except KeyboardInterrupt:

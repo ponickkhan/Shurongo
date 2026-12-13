@@ -190,6 +190,7 @@ func rejects(_ operation: () throws -> Void) {
         defer { try? fm.removeItem(at:root) }
         let keyRoot = root.appendingPathComponent("test keys")
         let phrase = "test-only-and-temporary"
+        print("Testing SSH key generation with a temporary fixture…")
         let identity = try SSHIdentity.generate(name:"Fixture",passphrase:phrase,useKeychain:true,root:keyRoot)
         precondition(identity.algorithm == "ssh-ed25519" && identity.fingerprint.hasPrefix("SHA256:"))
         let linked = try SSHIdentity.link(name:"Same",path:identity.path,passphrase:phrase,useKeychain:false)
