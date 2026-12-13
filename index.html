@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <title>Shurongo for Mac — SSH, SFTP and Amazon S3</title>
 <meta name="description" content="Open SSH terminals, edit remote files, transfer to Amazon S3 and run database tunnels in one native, open-source Mac app. No account required.">
+<link rel="canonical" href="https://ponickkhan.github.io/Shurongo/index.html">
+<meta property="og:url" content="https://ponickkhan.github.io/Shurongo/index.html">
 <meta property="og:title" content="Shurongo for Mac">
 <meta property="og:description" content="SSH, SFTP and Amazon S3 in one open-source Mac app.">
 <meta property="og:image" content="https://ponickkhan.github.io/Shurongo/files.png">
@@ -15,8 +17,125 @@ let savedTheme = 'auto';
 try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
 document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
 </script>
-<link rel="stylesheet" href="style.css">
-<script defer src="install.js"></script>
+<!-- Keep the page styled even if secondary requests return an empty response. -->
+<style>
+:root{color-scheme:light;--paper:#fafbfc;--surface:#fff;--ink:#161a22;--muted:#535f70;--quiet:#606c7d;--line:#dde2e9;--fill:#edf0f5;--blue:#215cc1;--button:#245cc2;--shadow:0 28px 58px -20px #172b511f,0 7px 22px -6px #1b32531c}
+:root[data-theme=dark]{color-scheme:dark;--paper:#14161a;--surface:#191c21;--ink:#f4f5f7;--muted:#b1b9c6;--quiet:#a4adbe;--line:#30353d;--fill:#242930;--blue:#94b9ff;--button:#3164ca;--shadow:0 26px 62px -22px #0009,0 5px 14px #0003}
+*{box-sizing:border-box}
+body{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;letter-spacing:-.015em;color:var(--ink);background:var(--paper);margin:0;-webkit-font-smoothing:antialiased}
+button{font:inherit;letter-spacing:inherit;border:0;color:inherit;background:none;cursor:pointer;padding:0}
+a{color:inherit;text-decoration:none}a:hover,button:hover{color:var(--blue)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+p,figure,h1,h2,h3{margin:0}
+p{color:var(--muted);text-wrap:pretty}
+.wrap{width:min(90%,1280px);margin-inline:auto}
+header,nav,.brand,.themes,.actions,.actions>*,.command,.links,footer,figcaption,.features b{display:flex;align-items:center}
+header{height:88px;gap:40px}
+.brand{font-size:21px;font-weight:660;gap:9px;letter-spacing:-.045em;margin-right:auto}
+nav{gap:32px;font-size:14px;font-weight:520}
+nav span{color:var(--quiet)}
+.themes{gap:1px;border-radius:10px;background:var(--fill);padding:3px}
+.themes button{border-radius:7px;display:grid;place-items:center;width:33px;height:28px;color:var(--quiet)}
+.themes [aria-pressed=true]{color:var(--ink);background:var(--surface);box-shadow:0 1px 4px #0002}
+svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;width:18px;height:18px}
+.themes svg{width:16px;height:16px}
+.intro{display:grid;grid-template-columns:40fr 60fr;gap:4%;align-items:center;padding:clamp(58px,6.5vw,108px) 0 clamp(76px,8vw,132px)}
+.release{color:var(--blue);font-size:14px;font-weight:600;display:inline-flex;gap:12px;align-items:center}
+.release span{color:var(--muted);font-weight:450;display:inline-flex;align-items:center;gap:12px}
+.release span:before{content:"";height:14px;width:1px;background:var(--line)}
+h1{font-size:clamp(42px,4.39vw,66px);line-height:1.03;letter-spacing:-.047em;margin:19px 0 23px;font-weight:670}
+.lead p{max-width:425px;font-size:clamp(17px,1.34vw,20px);line-height:1.52}
+.actions{gap:23px;margin:31px 0 16px;flex-wrap:wrap}
+.actions>*{gap:8px;font-size:15px;font-weight:590;min-height:46px}
+.download{color:white;background:var(--button);border-radius:11px;padding:0 19px;box-shadow:0 1px 2px #0017451a,inset 0 1px 1px #ffffff40}
+.download:hover{color:white;filter:brightness(1.12)}
+#watch svg{width:20px;height:20px}
+small{display:block;font-size:13px;line-height:1.8;color:var(--quiet)}
+small a,.install a{color:var(--blue);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--blue),transparent 65%)}
+.window{display:block;border-radius:15px;overflow:hidden;box-shadow:var(--shadow);position:relative;cursor:zoom-in;outline:1px solid color-mix(in srgb,var(--ink) 12%,transparent);background:var(--surface)}
+.window img{width:100%;height:auto;display:block}
+.window:before{content:"";position:absolute;top:3%;left:1.65%;width:1.05%;aspect-ratio:1;border-radius:50%;background:#ff5f57;box-shadow:1.69cqw 0 #febc2e,3.38cqw 0 #28c840}
+.hero-art,figure{container-type:inline-size;min-width:0}
+.band{background:var(--surface);border-block:1px solid var(--line)}
+.principles{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;padding:43px 0 48px}
+.principles h2{font-size:18px;letter-spacing:-.03em;font-weight:620;margin-bottom:9px}
+.principles p,.install p{font-size:15px;line-height:1.6}
+.showcase{padding-block:95px 112px}
+.showcase h2,.install h2{font-size:clamp(33px,3vw,46px);letter-spacing:-.04em;line-height:1.15;font-weight:640}
+.gallery{display:grid;grid-template-columns:27fr 73fr;align-items:center;gap:6%;margin-top:42px}
+.features{display:grid}
+.features button{padding:16px 0;text-align:left;border-bottom:1px solid var(--line);color:var(--muted)}
+.features button:first-child{padding-top:0}
+.features b{font-weight:580;letter-spacing:-.025em;font-size:17px;gap:10px}
+.features b:after{content:"+";margin-left:auto;font-size:19px;font-weight:400}
+.features button[aria-expanded=true] b:after{content:"−"}
+.features span{display:none;font-size:15px;line-height:1.53;padding:8px 12px 6px 0}
+.features button[aria-expanded=true] span{display:block}
+.features button[aria-expanded=true] b,.features button:hover b{color:var(--blue)}
+kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;border:1px solid var(--line);border-radius:5px;padding:3px 6px;background:var(--surface)}
+figcaption{justify-content:space-between;gap:10px;color:var(--quiet);font-size:13px;padding-top:19px}
+.install{padding-block:80px;display:grid;grid-template-columns:1.12fr 1fr;gap:34px 7%}
+.install>div,.lead{min-width:0}
+.install-heading,.install-note{grid-column:1/-1}
+.install-heading p{max-width:720px;margin-top:12px}
+.install .install-note{border-top:1px solid var(--line);padding-top:19px;margin-top:0;font-size:14px}
+.install [id],#safety{scroll-margin-top:30px}
+details{margin-top:13px;font-size:14px;text-align:left}
+summary{color:var(--blue);cursor:pointer;font-weight:540;width:fit-content}
+summary:hover{text-decoration:underline}
+.install ol{font-size:15px;color:var(--muted);line-height:1.6;padding-left:20px;margin:17px 0 0}
+.install li+li{margin-top:10px}
+.install li::marker{color:var(--ink);font-weight:600}
+.install-heading p{max-width:850px}
+.install .install-note p{font-size:14px;margin:0}
+
+.install details p{font-size:14px;line-height:1.55;margin:10px 0 0}
+.install .command code{white-space:pre-wrap;overflow-wrap:anywhere}
+.install .command{flex-wrap:wrap;gap:8px}
+.install .command code{flex:1 0 min(100%,425px)}
+.install .command button{margin-left:auto}
+.install .two-lines code{flex-basis:100%}
+.install .two-lines button+button{margin-left:0}
+details .command{margin-top:11px}
+.command code{min-width:0;word-break:normal}
+.command button{flex:none}
+.command button:hover{color:var(--ink)}
+.install h3{font-size:23px;letter-spacing:-.035em;font-weight:610}
+.install p,.command,.links{margin-top:17px}
+.links{font-size:14px;flex-wrap:wrap;gap:8px 18px}
+
+.command{justify-content:space-between;gap:10px;border-radius:10px;background:var(--paper);border:1px solid var(--line);padding:12px 14px}
+code{font:13px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.command button{font-size:13px;font-weight:600;color:var(--blue);padding:5px 9px;border-radius:6px;background:var(--fill)}
+footer{padding:36px 0 46px;gap:14px 27px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+footer span{margin-right:auto;color:var(--ink);font-weight:600}
+dialog{border:none;color:var(--ink);background:var(--paper);border-radius:18px;max-width:min(95vw,135vh,1550px);width:100%;padding:42px 14px 14px}
+dialog::backdrop{background:#060912bd;backdrop-filter:blur(9px)}
+dialog img,video{width:100%;height:auto;display:block;border-radius:9px}
+[hidden]{display:none!important}
+dialog .close{position:absolute;right:6px;top:0;width:44px;height:42px;font-size:24px}
+dialog p{font-size:14px;padding:12px 4px 0;text-align:center}
+body:has(dialog[open]){overflow:hidden}
+@media(max-width:1020px){
+.intro{grid-template-columns:1fr;gap:46px;text-align:center;padding-top:44px}.lead p{margin:auto;max-width:530px}.actions{justify-content:center}
+h1{font-size:clamp(46px,8.4vw,73px)}.hero-art{width:min(100%,850px);margin:auto}
+.gallery{grid-template-columns:1fr;gap:26px}.features{display:flex;flex-wrap:wrap;gap:8px;position:relative;padding-bottom:72px}
+.features button,.features button:first-child{padding:7px 12px;border-radius:10px;border:1px solid var(--line)}
+.features button[aria-expanded=true]{background:var(--fill)}.features b{font-size:14px}.features b:after,.features kbd{display:none}
+.features span{position:absolute;bottom:0;left:0;right:0;padding:0;min-height:48px}
+.install{grid-template-columns:1fr 1fr;column-gap:5%}
+}
+@media(max-width:740px){
+header{height:70px;gap:15px}.brand{font-size:18px;gap:6px}.brand img{width:35px;height:35px}nav a:not(.github){display:none}nav{font-size:13px}.themes button{width:28px}
+.intro{padding:42px 0 60px;gap:34px}.intro h1{font-size:clamp(38px,10.3vw,58px);margin:14px 0 19px}.lead p{font-size:16px}.actions{gap:16px;margin:23px 0 12px}
+.actions>*{font-size:14px}.download{padding:0 14px}.window{border-radius:9px}
+.principles,.install{grid-template-columns:1fr;gap:26px;padding:38px 0}.install{gap:28px}.showcase{padding:56px 0}.gallery{margin-top:24px}
+.features{padding-bottom:104px}.features span{min-height:88px;font-size:14px;padding:0;pointer-events:none}
+.features button,.features button:first-child{padding:6px 10px}.features b{font-size:13px}
+figcaption{font-size:12px}.links{font-size:13px}footer{padding:28px 0;gap:10px 17px;font-size:13px}footer span{width:100%}
+}
+@media(max-width:374px){.command code{font-size:12px}.command{padding-inline:9px;gap:6px}.brand{font-size:15px}.brand img{width:32px;height:32px}.actions{gap:10px}small{font-size:12px}}
+</style>
 </head>
 <body>
 <header class="wrap">
@@ -119,5 +238,90 @@ xattr -dr com.apple.quarantine /Applications/Shurongo.app</code><button type="bu
 <img id="large" alt="" hidden>
 <video controls playsinline muted preload="none" aria-label="Shurongo workspace tour with sample connections" hidden></video>
 <p id="description"></p></dialog>
+<script>
+for (const button of document.querySelectorAll('.command button')) {
+  const label = button.getAttribute('aria-label');
+  const original = button.textContent;
+  let reset;
+  button.addEventListener('click', async () => {
+    const command = button.closest('.command').querySelector(button.hasAttribute('data-install-only') ? 'code span' : 'code');
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      button.textContent = 'Copied';
+    } catch {
+      window.getSelection().selectAllChildren(command);
+      button.textContent = '⌘C';
+    }
+    button.setAttribute('aria-label',button.textContent === 'Copied' ? 'Copied' : 'Selection ready. Press Command C');
+    clearTimeout(reset);
+    reset = setTimeout(() => {
+      button.textContent = original;
+      button.setAttribute('aria-label',label);
+    }, 2000);
+  });
+}
+
+const root = document.documentElement;
+document.querySelector('.brand img').decode().catch(() => {});
+const system = matchMedia('(prefers-color-scheme: dark)');
+const controls = document.querySelectorAll('[data-mode]');
+const features = document.querySelectorAll('[data-feature]');
+const preview = document.querySelector('#preview');
+const modal = document.querySelector('dialog');
+const video = modal.querySelector('video');
+const enlarged = modal.querySelector('img');
+const description = modal.querySelector('p');
+let preference = ['light','dark'].includes(savedTheme) ? savedTheme : 'auto';
+function asset(name,extension) {
+  return name + (root.dataset.theme === 'light' ? '-light' : '') + '.' + extension;
+}
+function paint(image) {
+  const url = asset(image.dataset.shot,'png');
+  if (image.getAttribute('src') !== url) image.src = url;
+  image.decode().catch(() => {});
+  image.parentElement.href = image.src;
+}
+function appearance() {
+  root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
+  controls.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.mode === preference)));
+  document.querySelectorAll('[data-shot]').forEach(paint);
+}
+controls.forEach(b => b.addEventListener('click',() => {
+  preference = b.dataset.mode;
+  try { localStorage.setItem('appearance',preference); } catch {}
+  appearance();
+}));
+system.addEventListener('change',appearance);
+appearance();
+features.forEach(b => b.addEventListener('click',() => {
+  features.forEach(other => other.setAttribute('aria-expanded',String(other === b)));
+  const title = b.querySelector('b').firstChild.textContent.trim();
+  document.querySelector('#caption').textContent = title;
+  preview.alt = title + ' in Shurongo. ' + b.querySelector('span').textContent;
+  preview.dataset.shot = b.dataset.feature;
+  paint(preview);
+}));
+document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('click',event => {
+  if (event.metaKey || event.ctrlKey || !modal.showModal) return;
+  event.preventDefault();
+  enlarged.src = link.href;
+  enlarged.alt = link.querySelector('img').alt;
+  enlarged.hidden = false;
+  video.hidden = true;
+  description.textContent = enlarged.alt;
+  modal.showModal();
+}));
+document.querySelector('#watch').addEventListener('click',() => {
+  video.src = asset('tour','mp4');
+  video.hidden = false;
+  enlarged.hidden = true;
+  description.textContent = 'Search and select connections, use ⌘K to find Port forwarding, see a MySQL greeting check, then explore Files, Share and Account. Sample data.';
+  modal.showModal();
+  video.play().catch(() => {});
+});
+modal.querySelector('.close').addEventListener('click',() => modal.close());
+modal.addEventListener('click',e => { if (e.target === modal) modal.close(); });
+modal.addEventListener('close',() => { video.pause(); });
+</script>
 </body>
 </html>
