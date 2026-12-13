@@ -12,6 +12,13 @@ struct WorkspaceCommands:Commands {
     @FocusedValue(\.shurongoWorkspace) private var workspace
     @Environment(\.openWindow) private var openWindow
     var body:some Commands {
+        CommandGroup(replacing:.appInfo) {
+            Button("About Shurongo") { openWindow(id:"about") }
+            Button("Check for Updates…") {
+                openWindow(id:"updates")
+                Task { await UpdateCenter.shared.check(manual:true) }
+            }
+        }
         CommandMenu("Workspace") {
             ForEach(Array(["Hosts","Keychain","Port forwarding","Files","Activity log"].enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
@@ -28,6 +35,7 @@ struct WorkspaceCommands:Commands {
             }
         }
         CommandGroup(replacing:.help) {
+            Button("About Shurongo") { openWindow(id:"about") }
             Button("Shurongo Guide") { openWindow(id:"guide") }
                 .keyboardShortcut("/",modifiers:[.command,.shift])
         }
@@ -56,6 +64,7 @@ struct QuickGuide:View {
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
                 topic("Browse and transfer files   ⌘4","folder","Choose Saved hosts in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
                 topic("Review activity   ⌘5","clock.arrow.circlepath","The local log includes host and bucket names. Use the sliders button to pause recording or clear events. Review exported data before sharing.")
+                topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates to review releases on GitHub or turn off daily checks. Downloads and installation are manual.")
                 topic("Before you close","exclamationmark.triangle","Closing the workspace ends sessions and tunnels. Wait for transfers to finish before quitting. The queue is cleared on restart.")
             }.padding(24)
         }.frame(minWidth:490,minHeight:400).background(Ink.canvas).foregroundStyle(Ink.white)
@@ -66,6 +75,20 @@ struct QuickGuide:View {
 // Track active work without retaining closed windows.
 @MainActor final class AppDelegate:NSObject,NSApplicationDelegate {
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
+    private var updateTimer:Timer?
+    func applicationDidBecomeActive(_ notification:Notification) {
+        Task { await UpdateCenter.shared.check() }
+        updateTimer?.invalidate()
+        updateTimer = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { _ in
+            Task { @MainActor in
+                if NSApp.isActive { await UpdateCenter.shared.check() }
+            }
+        }
+    }
+    func applicationWillResignActive(_ notification:Notification) {
+        updateTimer?.invalidate()
+        updateTimer = nil
+    }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         let work = Self.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
         let transferring = work.contains { Self.workspaces.object(forKey:$0)?.busy == true }
@@ -81,5 +104,98 @@ struct QuickGuide:View {
         alert.addButton(withTitle:"Keep Working")
         alert.addButton(withTitle:"Quit")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+struct UpdateNotice:View {
+    @ObservedObject private var updates = UpdateCenter.shared
+    @Environment(\.openWindow) private var openWindow
+    var body:some View {
+        if let version = updates.notice {
+            Button { openWindow(id:"updates") } label: {
+                HStack(spacing:10) {
+                    Image(systemName:"arrow.down.circle").font(.system(size:16)).frame(width:20)
+                    Text("Update available").font(.system(size:13,weight:.medium))
+                    Spacer()
+                    Image(systemName:"chevron.right").font(.caption)
+                }.padding(.horizontal,12).frame(height:34).foregroundStyle(Ink.mint).contentShape(Rectangle())
+            }.buttonStyle(SidebarStyle()).padding(.top,6).help("Review "+version.label)
+        }
+    }
+}
+
+struct UpdatePanel:View {
+    @ObservedObject private var updates = UpdateCenter.shared
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            VStack(alignment:.leading,spacing:4) {
+                Text("Software Update").pageTitle()
+                Text(updates.installed.map { "Installed · "+$0.label } ?? "Unknown build").foregroundStyle(Ink.quiet)
+            }
+            VStack(alignment:.leading,spacing:10) {
+                if updates.checking {
+                    HStack { ProgressView().controlSize(.small); Text("Checking GitHub for updates…") }
+                } else if updates.installed == nil {
+                    Text("This build has no release version.").foregroundStyle(Ink.warning)
+                } else if updates.failed {
+                    Text("Couldn’t check GitHub. Try again later.").foregroundStyle(Ink.warning)
+                } else if let latest = updates.latest {
+                    Text("Shurongo "+latest.label+" is available").font(.headline)
+                    Text("Review the release notes and download the Mac ZIP on GitHub. Finish transfers and quit Shurongo before replacing the app.")
+                    HStack {
+                        Link("View on GitHub ↗",destination:latest.page).buttonStyle(ActionStyle())
+                        if updates.notice != nil {
+                            Button("Skip this version") { updates.skip() }.buttonStyle(ActionStyle(primary:false))
+                        } else { Text("Notice skipped").foregroundStyle(Ink.quiet) }
+                    }
+                } else if updates.checked != nil {
+                    Label("You’re up to date",systemImage:"checkmark.circle.fill").foregroundStyle(Ink.mint).font(.headline)
+                } else { Text("Check for a newer version on GitHub.") }
+                if let date = updates.checked {
+                    Text("Last successful check · "+date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(Ink.quiet)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface()
+            Toggle("Automatically check for updates",isOn:$updates.automatic).toggleStyle(.switch)
+            Text("Checks GitHub daily while Shurongo is active. "+(updates.installed?.beta == nil ? "Stable releases only." : "Includes betas and stable releases.")+" Nothing is installed automatically.")
+                .foregroundStyle(Ink.quiet)
+            HStack {
+                Link("All releases ↗",destination:URL(string:"https://github.com/ponickkhan/Shurongo/releases")!)
+                Spacer()
+                Button("Check now") { Task { await updates.check(manual:true) } }.buttonStyle(ActionStyle(primary:false))
+                    .disabled(updates.checking || updates.installed == nil)
+            }
+        }.fixedSize(horizontal:false,vertical:true).padding(24).frame(width:480)
+            .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.mint)
+            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+    }
+}
+
+struct AboutPanel:View {
+    @Environment(\.openWindow) private var openWindow
+    var body:some View {
+        VStack(spacing:12) {
+            Image(nsImage:NSApplication.shared.applicationIconImage).resizable().interpolation(.high)
+                .frame(width:88,height:88).accessibilityHidden(true)
+            VStack(spacing:4) {
+                Text("Shurongo").pageTitle()
+                if let version = ReleaseVersion.installed {
+                    Text("Version "+version.label).foregroundStyle(Ink.quiet).textSelection(.enabled)
+                }
+            }
+            Text("SSH, SFTP, Amazon S3 and port forwarding for Mac.").font(.system(size:14))
+            Text("Named after সুড়ঙ্গ, the Bangla word for tunnel.").foregroundStyle(Ink.quiet)
+            Button("Check for Updates…") {
+                openWindow(id:"updates")
+                Task { await UpdateCenter.shared.check(manual:true) }
+            }.buttonStyle(ActionStyle(primary:false)).padding(.vertical,6)
+            Divider()
+            HStack(spacing:20) {
+                Link("GitHub ↗",destination:URL(string:"https://github.com/ponickkhan/Shurongo")!)
+                Link("MIT license ↗",destination:URL(string:"https://github.com/ponickkhan/Shurongo/blob/main/LICENSE")!)
+                Button("User guide") { openWindow(id:"guide") }.buttonStyle(.plain)
+            }.foregroundStyle(Ink.mint)
+        }.multilineTextAlignment(.center).padding(28).frame(width:440)
+            .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.mint)
+            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
     }
 }

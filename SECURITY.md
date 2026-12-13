@@ -11,6 +11,10 @@ This is a beta. Use disposable test data, restricted credentials and a trusted M
 - OpenSSH can read your SSH configuration and update known hosts. Confirm fingerprints before trusting new servers. Saved SSH hosts can query the remote operating system on first login. Disable that option under Advanced settings if needed.
 - Use only trusted HTTPS endpoints for S3-compatible storage. Keep credentials scoped to the intended service.
 
+## Update checks
+
+By default, the active app checks the public Shurongo releases feed on api.github.com once a day. GitHub receives normal network metadata such as your IP address. The app compares versions locally and sends no host list, activity history, keys or account credentials. Check times, the available version and any skipped version stay in local preferences. Disable automatic requests in **Shurongo → Check for Updates**. Download and installation are manual.
+
 ## Reporting issues
 
 For a suspected security issue, use GitHub private vulnerability reporting if enabled or contact the maintainer privately. Do not post credentials, private keys, raw logs or real server details in public. Revoke exposed credentials at their issuer. Removing a local reference does not revoke access.

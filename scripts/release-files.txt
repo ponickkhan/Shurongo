@@ -32,6 +32,7 @@ Sources/Storage.swift
 Sources/SystemBadge.swift
 Sources/Transfers.swift
 Sources/Tunnels.swift
+Sources/Updates.swift
 Sources/Vault.swift
 Sources/WorkspaceCommands.swift
 Terminal/LICENSE
@@ -44,6 +45,7 @@ Tests/DownloadBenchmark.swift
 Tests/ShellSmoke.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
+Tests/UpdateSmoke.swift
 build.sh
 docs/Guide.md
 docs/Releasing.md

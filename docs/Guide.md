@@ -85,3 +85,9 @@ Choose **Hosts → New host → Amazon S3** or **SFTP**. Name and save the conne
 For S3, paste a folder address like `s3://example-bucket/Team/Reports/`. You can also paste a simple `aws s3 ls` command. Shurongo parses the address without executing the pasted command. Choose an existing AWS profile or enter access keys. **Check identity** contacts AWS STS to show the account number. It does not validate bucket permissions. **Save** alone makes no remote request.
 
 Connection names, profile names, addresses and regions are local preferences. AWS keys supplied in Hosts are stored separately in macOS Keychain. **Files → location menu → Amazon S3** supports one-time use without saving keys to Keychain. Pasting export lines is optional and leaves the clipboard unchanged. Temporary credentials must be replaced when expired. Removing a shortcut deletes its saved key entry but does not revoke AWS access or clear already open panes. Switch those panes to a local folder or quit Shurongo to end use.
+
+## About and updates
+
+Open **Help → About Shurongo** for the installed version, project and license. Use **Shurongo → Check for Updates** to check GitHub immediately or turn off daily checks. A sidebar notice opens the update window without interrupting your work. **Skip this version** hides that notice until a newer release appears. Manual checks still show the skipped release.
+
+Beta builds include newer betas and stable versions. Stable builds only suggest stable versions. Open the GitHub release, check its installation notes and verify the ZIP before installing. Wait for transfers to finish and close active connections before replacing the app.

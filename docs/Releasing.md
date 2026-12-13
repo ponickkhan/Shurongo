@@ -9,4 +9,4 @@ Run from a clean checkout on macOS with Apple Command Line Tools and Python 3. R
 5. Create a GitHub **prerelease** for tag `v0.1.0-beta.1` using the reviewed commit and `BETA.md`. Attach only the verified ZIP and its matching checksum. Avoid the rolling latest-release link for betas.
 6. Run `bash scripts/site.sh` to assemble a portable site in `dist/pages/`. The download and checksum use local relative links. The directory can be used as a GitHub Pages deployment artifact. Review the page and test both downloads before announcing it.
 
-For the next version update the bundle version, scripts, in-app guide, release notes and landing page together.
+For the next version update the bundle version and the exact ShurongoReleaseTag in build.sh (vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N), scripts, in-app guide, release notes and landing page together.

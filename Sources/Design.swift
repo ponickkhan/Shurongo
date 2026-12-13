@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreImage
 
 private extension Color {
     init(rgb:Int) {
@@ -49,8 +48,15 @@ struct AppearancePicker:View {
     @State private var visible = false
     var body:some View {
         Button { visible.toggle() } label: {
-            Image(systemName:"paintpalette").font(.system(size:17)).frame(width:32,height:32).foregroundStyle(Ink.quiet)
-        }.buttonStyle(.plain).help("Workspace theme")
+            HStack(spacing:10) {
+                Image(systemName:"paintpalette").frame(width:20)
+                Text("Theme").foregroundStyle(Ink.white)
+                Spacer()
+                Text(Appearance.shared.theme.rawValue).font(.system(size:12))
+                Image(systemName:"chevron.up.chevron.down").font(.caption2)
+            }.font(.system(size:14)).foregroundStyle(Ink.quiet).padding(.horizontal,12)
+                .frame(height:36).contentShape(Rectangle())
+        }.buttonStyle(SidebarStyle()).help("Workspace theme")
         .popover(isPresented:$visible,arrowEdge:.trailing) {
             VStack(alignment:.leading,spacing:12) {
                 Text("Workspace theme").font(.headline)
@@ -148,34 +154,89 @@ struct SessionLink:View {
     }
 }
 
-struct SiteRail:View {
-    // Filter once at each backing scale so each pixel in the rendered logo maps to a screen pixel.
-    private static let brand:NSImage? = {
-        guard let url = Bundle.main.url(forResource:"Brand",withExtension:"png"),let input = CIImage(contentsOf:url) else { return nil }
-        let size = NSSize(width:40,height:40)
-        let image = NSImage(size:size)
-        let context = CIContext()
-        for pixels in [40,80] {
-            let scale = CGFloat(pixels)/input.extent.width
-            let filtered = input.applyingFilter("CILanczosScaleTransform",parameters:[kCIInputScaleKey:scale,kCIInputAspectRatioKey:1])
-            guard let cg = context.createCGImage(filtered,from:CGRect(x:0,y:0,width:pixels,height:pixels)) else { continue }
-            let rep = NSBitmapImageRep(cgImage:cg)
-            rep.size = size
-            image.addRepresentation(rep)
+// Each drawing uses a 20-point grid. Keep the small highlights at least one point wide.
+struct WorkspaceGlyph:View {
+    enum Kind { case hosts, keychain, tunnel, files, activity }
+    let kind:Kind
+    let selected:Bool
+    private var tint:Color {
+        if selected || Appearance.shared.theme == .graphite { return Ink.mint }
+        let light = Appearance.shared.theme == .clean
+        switch kind {
+        case .hosts: return Ink.mint
+        case .keychain: return Color(rgb:light ? 0xa65f10 : 0xf1c380)
+        case .tunnel: return Color(rgb:light ? 0x027c86 : 0x71d4df)
+        case .files: return Color(rgb:light ? 0x176dba : 0x82bafa)
+        case .activity: return Color(rgb:light ? 0xb95139 : 0xf3a892)
         }
-        return image
-    }()
+    }
+    var body:some View {
+        let face = tint
+        let shadow = selected ? Ink.highlight : Ink.rail
+        Canvas { context,_ in
+            func fill(_ path:Path,_ opacity:Double = 1) {
+                context.fill(path,with:.linearGradient(Gradient(colors:[face.opacity(opacity),face.opacity(opacity*0.72)]),
+                    startPoint:CGPoint(x:6,y:3),endPoint:CGPoint(x:14,y:18)))
+            }
+            func line(_ points:[CGPoint],_ color:Color,_ weight:CGFloat = 1.5) {
+                var stroke = Path()
+                stroke.addLines(points)
+                context.stroke(stroke,with:.color(color),style:StrokeStyle(lineWidth:weight,lineCap:.round,lineJoin:.round))
+            }
+            func dot(_ x:CGFloat,_ y:CGFloat,_ radius:CGFloat,_ color:Color) {
+                context.fill(Path(ellipseIn:CGRect(x:x-radius,y:y-radius,width:2*radius,height:2*radius)),with:.color(color))
+            }
+            switch kind {
+            case .hosts:
+                for y:CGFloat in [2,11] {
+                    fill(Path(roundedRect:CGRect(x:1,y:y,width:18,height:7),cornerRadius:2.5),y == 2 ? 1 : 0.78)
+                    dot(4.5,y+3.5,1.25,shadow)
+                    line([CGPoint(x:12,y:y+3.5),CGPoint(x:15.5,y:y+3.5)],shadow)
+                }
+            case .keychain:
+                var key = Path()
+                key.addEllipse(in:CGRect(x:8,y:1,width:11,height:11))
+                key.move(to:CGPoint(x:9,y:7))
+                for point in [CGPoint(x:1.5,y:14.5),CGPoint(x:1.5,y:18.5),CGPoint(x:6,y:18.5),
+                              CGPoint(x:6,y:16),CGPoint(x:8.5,y:16),CGPoint(x:8.5,y:13.5),CGPoint(x:12,y:10)] {
+                    key.addLine(to:point)
+                }
+                key.closeSubpath()
+                fill(key)
+                dot(14.5,5.5,1.9,shadow)
+                line([CGPoint(x:4,y:15),CGPoint(x:8,y:11)],shadow.opacity(0.55),1)
+            case .tunnel:
+                var arch = Path()
+                arch.move(to:CGPoint(x:2,y:16))
+                arch.addLine(to:CGPoint(x:2,y:10))
+                arch.addCurve(to:CGPoint(x:18,y:10),control1:CGPoint(x:2,y:-0.5),control2:CGPoint(x:18,y:-0.5))
+                arch.addLine(to:CGPoint(x:18,y:16))
+                context.stroke(arch,with:.color(face),style:StrokeStyle(lineWidth:2.5,lineCap:.round))
+                line([CGPoint(x:6,y:12),CGPoint(x:14,y:12)],face,1.8)
+                line([CGPoint(x:11,y:9),CGPoint(x:14,y:12),CGPoint(x:11,y:15)],face,1.8)
+            case .files:
+                fill(Path(roundedRect:CGRect(x:1,y:3,width:9,height:9),cornerRadius:2),0.72)
+                fill(Path(roundedRect:CGRect(x:1,y:5,width:18,height:12),cornerRadius:2.5),0.62)
+                line([CGPoint(x:4,y:7),CGPoint(x:16,y:7)],shadow.opacity(0.85),1.5)
+                fill(Path(roundedRect:CGRect(x:1,y:8,width:18,height:10),cornerRadius:2.5))
+            case .activity:
+                fill(Path(roundedRect:CGRect(x:1,y:2,width:18,height:16),cornerRadius:4),0.22)
+                line([CGPoint(x:2,y:11),CGPoint(x:6,y:11),CGPoint(x:9,y:5),CGPoint(x:12,y:15),
+                      CGPoint(x:14.5,y:9),CGPoint(x:18,y:9)],face,1.8)
+            }
+        }.frame(width:20,height:20).accessibilityHidden(true)
+    }
+}
+
+struct SiteRail:View {
     @EnvironmentObject var tabs:Tabs
     @FocusState private var focused:Bool
-    var initials:String {
-        NSFullUserName().split(separator:" ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-    }
-    func link(_ title:String,_ icon:String) -> some View {
+    func link(_ title:String,_ icon:WorkspaceGlyph.Kind) -> some View {
         let on = tabs.selected == title
         return Button { tabs.selected = title } label: {
             HStack(spacing:13) {
-                Image(systemName:icon).rotationEffect(.degrees(icon == "key" ? 42 : 0)).font(.system(size:17,weight:.regular)).foregroundStyle(on ? Ink.mint : Ink.quiet).frame(width:20)
-                Text(title).font(.system(size:15,weight:.regular))
+                WorkspaceGlyph(kind:icon,selected:on)
+                Text(title).font(.system(size:14,weight:on ? .medium : .regular))
                 Spacer()
                 if title == "Port forwarding" {
                     let active = tabs.tunnels.values.filter { $0.phase.active }
@@ -193,15 +254,9 @@ struct SiteRail:View {
         VStack(alignment:.leading,spacing:0) {
             HStack {
                 Spacer()
-                Button { tabs.railVisible = false } label: { Image(systemName:"sidebar.left").font(.system(size:17)) }
+                Button { tabs.railVisible = false } label: { Image(systemName:"sidebar.left").font(.system(size:16)).frame(width:30,height:30).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(Ink.quiet).help("Hide sidebar")
-            }.padding(.trailing,10).frame(height:50)
-            HStack(spacing:8) {
-                if let image = Self.brand {
-                    Image(nsImage:image).interpolation(.high).frame(width:40,height:40)
-                }
-                Text("Shurongo").font(.system(size:22,weight:.medium)).tracking(-0.6)
-            }.padding(.leading,6).padding(.vertical,11)
+            }.padding(.trailing,4).frame(height:54)
             HStack(spacing:9) {
                 Image(systemName:"magnifyingglass")
                 TextField("Search hosts",text:$tabs.hostSearch).textFieldStyle(.plain).focused($focused)
@@ -213,32 +268,28 @@ struct SiteRail:View {
                 .surface(10,color:Ink.field).padding(.horizontal,2).padding(.bottom,15)
             ScrollView(showsIndicators:false) {
                 VStack(alignment:.leading,spacing:2) {
-                    link("Hosts","server.rack")
-                    link("Keychain","key")
-                    link("Port forwarding","arrow.left.arrow.right")
-                    link("Files","folder")
-                    link("Activity log","clock.arrow.circlepath")
+                    link("Hosts",.hosts)
+                    link("Keychain",.keychain)
+                    link("Port forwarding",.tunnel)
+                    link("Files",.files)
+                    link("Activity log",.activity)
                     TransferShortcut()
                     HStack {
-                        Text("Sessions").font(.system(size:14,weight:.medium))
+                        Text("Sessions").font(.system(size:12,weight:.semibold))
                         Spacer()
                         Button { tabs.open() } label: { Image(systemName:"plus").font(.system(size:16)) }
                             .buttonStyle(.plain).help("New local shell (⌘T)").keyboardShortcut("t")
                     }.foregroundStyle(Ink.quiet).padding(.horizontal,12).padding(.top,16).padding(.bottom,7)
                     if tabs.sessions.isEmpty {
-                        Button { tabs.open() } label: { Label("Local shell",systemImage:"terminal").padding(.horizontal,12).frame(height:32) }.buttonStyle(.plain)
+                        Button { tabs.open() } label: { HStack(spacing:13) { Image(systemName:"terminal").frame(width:20).foregroundStyle(Ink.quiet); Text("Local shell"); Spacer() }.font(.system(size:14)).padding(.horizontal,13).frame(height:36).contentShape(Rectangle()) }.buttonStyle(SidebarStyle())
                     }
                     ForEach(tabs.sessions) { session in SessionLink(session:session) }
                     if !tabs.recent.isEmpty { HistoryMenu().padding(.horizontal,12).padding(.top,9) }
                 }
             }
+            UpdateNotice()
             Divider().padding(.horizontal,5).padding(.vertical,12)
-            HStack(spacing:11) {
-                Text(initials).font(.system(size:12,weight:.medium)).frame(width:30,height:30).background(Ink.subtle,in:Circle())
-                Text("Personal").font(.system(size:15,weight:.regular))
-                Spacer()
-                AppearancePicker()
-            }.padding(.horizontal,10).padding(.bottom,14)
+            AppearancePicker().padding(.bottom,10)
         }.padding(.horizontal,13).frame(width:236).background(LinearGradient(colors:[Ink.rail,Ink.bar],startPoint:.topLeading,endPoint:.bottomTrailing))
     }
 }

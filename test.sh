@@ -11,3 +11,5 @@ swiftc -D TESTING "${common[@]}" Sources/{Browser,Activity}.swift Tests/{ShellSm
 build/shell-smoke
 swiftc "${common[@]}" Tests/StorageSmoke.swift -o build/storage-smoke
 build/storage-smoke
+swiftc -parse-as-library Sources/Updates.swift Tests/UpdateSmoke.swift -o build/update-smoke
+build/update-smoke

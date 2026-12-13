@@ -9,6 +9,10 @@ import Darwin
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width:1200,height:740)
             .commands { WorkspaceCommands() }
+        Window("About Shurongo",id:"about") { AboutPanel() }
+            .windowResizability(.contentSize)
+        Window("Software Update",id:"updates") { UpdatePanel() }
+            .windowResizability(.contentSize)
         Window("Shurongo Guide",id:"guide") { QuickGuide() }
             .defaultSize(width:560,height:650)
     }
