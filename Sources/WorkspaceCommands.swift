@@ -66,10 +66,11 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Beta 2   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                Text("Beta 3   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connect to a host   ⌘1","server.rack","Choose New host or paste user@host:port into Quick connect. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
+                topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Press ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
                 topic("Browse and transfer files   ⌘4","folder","Choose Saved hosts in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
                 topic("Review activity   ⌘5","clock.arrow.circlepath","The local log includes host and bucket names. Use the sliders button to pause recording or clear events. Review exported data before sharing.")
                 topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates to review releases on GitHub or turn off daily checks. Downloads and installation are manual.")
@@ -98,6 +99,7 @@ struct QuickGuide:View {
         updateTimer = nil
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        guard DraftEditor.allowQuit() else { return .terminateCancel }
         let work = Self.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
         let transferring = work.contains { Self.workspaces.object(forKey:$0)?.busy == true }
         let connected = work.contains { tabs in

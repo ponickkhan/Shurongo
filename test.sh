@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 mkdir -p build
 export CLANG_MODULE_CACHE_PATH="$PWD/build/modules"
 clang -c Sources/PTY.c -o build/PTY-test.o
-common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun}.swift)
+common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,TextFile,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun}.swift)
 swiftc -D TESTING "${common[@]}" Sources/HostDirectory.swift Sources/VaultKeychain.swift Tests/Smoke.swift -o build/smoke
 build/smoke
 swiftc -D TESTING "${common[@]}" Sources/{Browser,Activity}.swift Tests/{ShellSmoke,ActivitySmoke}.swift -o build/shell-smoke

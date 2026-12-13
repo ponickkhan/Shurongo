@@ -2,6 +2,10 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Editing files
+
+The built-in editor keeps unsaved text in memory. Local and SFTP saves stage a temporary file beside the original. A crash or lost connection can leave a staged file. **Open With** writes a temporary copy on this Mac and shares it with the app you select. That app may sync or retain the contents. Use the built-in editor for sensitive files. Review [editing limits](docs/Guide.md) before working on shared servers.
+
 ## What stays on this Mac
 
 - Hostnames, usernames, ports, paths, profile names, key references and snippets are saved in local preferences. Snippets are plain text. Never put credentials in a snippet or connection label.

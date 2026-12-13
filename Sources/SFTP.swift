@@ -49,6 +49,7 @@ private extension UInt64 { var exactSize: Int64? { Int64(exactly: self) } }
 final class SFTP {
     private let process = Process(), input = Pipe(), output = Pipe()
     private var id: UInt32 = 0
+    private var atomicReplace = false
     convenience init(_ location:Location,listing:ListingControl? = nil) throws {
         try self.init(location.account,identityID:location.identityID,port:location.sftpPort,listing:listing,socket:location.fileLink?.socket)
     }
@@ -77,6 +78,10 @@ final class SFTP {
             try send(Data([1]) + number(UInt32(3)))
             var reply = try receive()
             guard try reply.take(1) == Data([2]), try reply.uint() == 3 else { throw Failure("Expected SFTP v3") }
+            while !reply.data.isEmpty {
+                let ext = try reply.text(), value = try reply.bytes()
+                if ext == "posix-rename@openssh.com", value == Data("1".utf8) { atomicReplace = true }
+            }
         } catch {
             stop()
             if socket != nil { throw Failure("Couldn’t open SFTP. Check whether this server allows file access, then reconnect.") }
@@ -159,5 +164,77 @@ final class SFTP {
             }
         }
         _ = try request(4,handle,101)
+    }
+}
+
+extension SFTP {
+    private struct Attributes:Equatable {
+        let size:UInt64,owner:UInt64
+        let mode:UInt32
+        let modified:UInt32?
+    }
+    private func inspect(_ type:UInt8,_ path:Data) throws -> Attributes {
+        var packet = try request(type,path,105)!
+        let flags = try packet.uint()
+        guard flags & 7 == 7 else { throw Failure("Server didn’t report file size, owner and permissions.") }
+        let size = UInt64(try packet.uint()) << 32 | UInt64(try packet.uint())
+        let owner = UInt64(try packet.uint()) << 32 | UInt64(try packet.uint())
+        let mode = try packet.uint()
+        guard size <= TextFile.limit,mode & 0xf000 == 0x8000,mode & 0o7000 == 0 else { throw TextFile.unsupported }
+        if flags & 8 != 0 { _ = try packet.uint() }
+        return Attributes(size:size,owner:owner,mode:mode & 0o777,modified:flags & 8 != 0 ? try packet.uint() : nil)
+    }
+
+    func readText(_ path:String) throws -> TextFile {
+        let attrs = try inspect(7,string(path)) // LSTAT excludes links
+        let handle = try openHandle(3,string(path)+number(UInt32(1))+number(UInt32(0)))
+        defer { _ = try? request(4,handle,101) }
+        guard try inspect(8,handle) == attrs else { throw TextFile.conflict }
+        var bytes = Data()
+        while bytes.count < attrs.size {
+            let count = min(65536,Int(attrs.size)-bytes.count)
+            guard var reply = try request(5,handle+number(UInt64(bytes.count))+number(UInt32(count)),103) else { throw TextFile.conflict }
+            let chunk = try reply.bytes()
+            guard !chunk.isEmpty,chunk.count <= count else { throw TextFile.conflict }
+            bytes.append(chunk)
+        }
+        guard try inspect(7,string(path)) == attrs else { throw TextFile.conflict }
+        try TextFile.check(bytes)
+        return TextFile(bytes:bytes,mode:attrs.mode,owner:attrs.owner)
+    }
+
+    func saveText(_ path:String,bytes:Data,original:TextFile?) throws -> TextFile {
+        guard original == nil || atomicReplace else { throw Failure("This server doesn’t support atomic replacement. Save a new file instead.") }
+        let temp = (path.lastIndex(of:"/").map { String(path[...$0]) } ?? "")+".shurongo-"+UUID().uuidString
+        let handle = try openHandle(3,string(temp)+number(UInt32(42))+number(UInt32(4))+number(UInt32(0o600)))
+        var committed = false,closed = false
+        defer {
+            if !closed { _ = try? request(4,handle,101) }
+            if !committed { _ = try? request(13,string(temp),101) }
+        }
+        let staged = try inspect(8,handle)
+        guard staged.mode == 0o600 else { throw Failure("Server couldn’t create a private file.") }
+        if let original {
+            guard staged.owner == original.owner,original.mode & 0o200 != 0 else {
+                throw Failure("Can’t preserve ownership or write permissions on this server.")
+            }
+        }
+        for start in stride(from:0,to:bytes.count,by:32768) {
+            let chunk = bytes.subdata(in:start..<min(start+32768,bytes.count))
+            _ = try request(6,handle+number(UInt64(start))+field(chunk),101)
+        }
+        if let original {
+            guard try readText(path) == original else { throw TextFile.conflict }
+            _ = try request(10,handle+number(UInt32(4))+number(original.mode),101)
+        }
+        _ = try request(4,handle,101)
+        closed = true
+        let result = try inspect(7,string(temp))
+        guard result.mode == (original?.mode ?? 0o600), result.owner == staged.owner, result.size == bytes.count else { throw TextFile.conflict }
+        let paths = string(temp)+string(path)
+        if original != nil { _ = try request(200,string("posix-rename@openssh.com")+paths,101) }
+        else { _ = try request(18,paths,101) }
+        committed = true
+        return TextFile(bytes:bytes,mode:result.mode,owner:result.owner)
     }
 }

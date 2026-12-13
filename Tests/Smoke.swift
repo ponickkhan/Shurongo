@@ -248,6 +248,31 @@ func rejects(_ operation: () throws -> Void) {
         var remote = try folder("remote")
         remote.provider = .sftp
         remote.account = "fixture.invalid"
+        for location in [try folder("edit-local"), Location(provider:.sftp,account:"fixture.invalid",path:try folder("edit-remote").path)] {
+            let path = location.child(".env")
+            let input = Data("EXAMPLE=test\r\n".utf8)
+            let created = try location.saveText(".env",bytes:input,original:nil)
+            let loaded = try location.readText(".env")
+            precondition(created == loaded && created.mode == 0o600)
+            rejects { _ = try location.saveText(".env",bytes:Data(),original:nil) }
+            chmod(path,0o750)
+            let script = try location.readText(".env")
+            let updated = try location.saveText(".env",bytes:Data("updated".utf8),original:script)
+            precondition(updated.mode == 0o750)
+            try input.write(to:URL(fileURLWithPath:path))
+            rejects { _ = try location.saveText(".env",bytes:Data(),original:updated) }
+            let after = try location.readText(".env")
+            precondition(after.bytes == input)
+            try fm.createSymbolicLink(atPath:location.child("link"),withDestinationPath:path)
+            rejects { _ = try location.readText("link") }
+            rejects { try location.checkFileName("../\u{301}bad") }
+            rejects { _ = try location.saveText("../bad",bytes:input,original:nil) }
+            rejects { _ = try location.saveText("binary",bytes:Data([0]),original:nil) }
+            rejects { _ = try location.saveText("large",bytes:Data(repeating:65,count:TextFile.limit+1),original:nil) }
+            let files = try fm.contentsOfDirectory(atPath:location.path)
+            precondition(files.sorted() == [".env","link"])
+        }
+        print("PASS local and OpenSSH text creation, conflicts, private mode, scripts, links, limits and cleanup")
         for location in [source,remote] {
             try location.makeFolder("Week 01")
             let rows = try location.list()

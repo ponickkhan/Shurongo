@@ -179,10 +179,18 @@ struct Pane:View {
                 } label: { Image(systemName:"terminal").frame(width:22,height:28) }.help("Open terminal tab")
             }
             Button { pane.load(here,reset:false) } label: { Image(systemName:"arrow.clockwise").frame(width:22,height:28) }.help("Refresh folder")
-            Button { pane.newFolder = true } label: {
-                HStack(spacing:6) { Image(systemName:"folder.badge.plus"); Text("New folder").font(.system(size:12,weight:.semibold)) }
+            if pane.chosen.count == 1, let file = pane.chosen.first, !file.folder, here.provider != .s3 {
+                Button { DraftEditor.open(pane,file) } label: {
+                    Image(systemName:"square.and.pencil").frame(width:22,height:28)
+                }.help("Edit as text")
+            }
+            Menu {
+                Button { DraftEditor.open(pane) } label: { Label("New file…",systemImage:"doc.badge.plus") }
+                Button { pane.newFolder = true } label: { Label("New folder…",systemImage:"folder.badge.plus") }
+            } label: {
+                Label("New",systemImage:"plus").font(.system(size:12,weight:.semibold))
                     .padding(.horizontal,9).frame(height:30).surface(8,color:Ink.mint.opacity(0.09)).foregroundStyle(Ink.mint)
-            }.fixedSize().disabled(!canCreate).help(here.acceptsFiles ? "Create a folder here" : "Open a bucket to create a folder")
+            }.menuStyle(.borderlessButton).fixedSize().disabled(!canCreate).help("New file or folder")
         }.buttonStyle(.plain).padding(.horizontal,14).frame(height:56).disabled(pane.loading)
     }
     private var pathBar:some View {
@@ -215,11 +223,16 @@ struct Pane:View {
                 Button { pane.filter = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
             }
             Menu {
+                if here.provider == .local {
+                    Toggle("Show hidden files",isOn:$pane.showHidden).disabled(pane.loading)
+                    Divider()
+                }
                 Picker("Sort by",selection:$pane.ordering) {
                     ForEach(FileOrder.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
             } label: { Label(pane.ordering.rawValue,systemImage:"arrow.up.arrow.down") }.menuStyle(.borderlessButton).tint(Ink.quiet).fixedSize()
         }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,16).frame(height:40)
+        .onChange(of:pane.showHidden) { _,_ in pane.load(here,reset:false) }
         .onChange(of:pane.filter) { _,_ in pane.selection.removeAll() }
     }
     private var contents:some View {

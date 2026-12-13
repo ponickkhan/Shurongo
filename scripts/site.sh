@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name=Shurongo-0.1.0-beta.2-macOS-universal.zip
+name=Shurongo-0.1.0-beta.3-macOS-universal.zip
 (cd dist && shasum -a 256 -c "$name.sha256")
 python3 scripts/audit.py --zip "dist/$name"
 staging=$(mktemp -d "$PWD/build/pages.XXXXXXXX")

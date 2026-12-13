@@ -16,7 +16,7 @@ struct Entry: Identifiable, Equatable {
     }
 }
 func validateName(_ name: String) throws {
-    guard !["",".",".."].contains(name), !name.contains("/"), !name.contains("\0") else {
+    guard !["",".",".."].contains(name), !name.utf8.contains(47), !name.utf8.contains(0) else {
         throw Failure("Cannot map this name to a file.")
     }
 }
@@ -87,13 +87,13 @@ struct Location: Codable, Equatable {
         return next
     }
 
-    func list(control:ListingControl? = nil) throws -> [Entry] {
+    func list(control:ListingControl? = nil,hidden:Bool = false) throws -> [Entry] {
         try control?.network.checkpoint()
         var items = [Entry]()
         switch provider {
         case .local:
             guard path.hasPrefix("/") else { throw Failure("Use an absolute folder path.") }
-            let urls = try fm.contentsOfDirectory(at: URL(fileURLWithPath:path), includingPropertiesForKeys: [.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey], options:.skipsHiddenFiles)
+            let urls = try fm.contentsOfDirectory(at: URL(fileURLWithPath:path), includingPropertiesForKeys: [.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey], options:hidden ? [] : .skipsHiddenFiles)
             for url in urls {
                 guard let meta = try? url.resourceValues(forKeys:[.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
                       meta.isSymbolicLink != true, meta.isDirectory == true || meta.isRegularFile == true else { continue }

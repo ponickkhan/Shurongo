@@ -208,6 +208,17 @@ final class RangeFixture:URLProtocol {
             }
         }
         print("PASS Stop cancels all four stalled URLSession requests within one second, running and paused")
+        let sample = Data("example".utf8)
+        var created = false
+        let textClient = try S3Client(location) { req,_ in
+            precondition(req.httpMethod == "PUT" && req.url!.absoluteString.hasSuffix("/Team/script.sh"))
+            precondition(req.value(forHTTPHeaderField:"If-None-Match") == "*" && req.httpBody == sample)
+            defer { created = true }
+            return AWSReply(status:created ? 412 : 200,data:Data(),region:nil,tag:nil)
+        }
+        try textClient.createText("Team/script.sh",bytes:sample)
+        do { try textClient.createText("Team/script.sh",bytes:sample); fatalError() } catch {}
+        print("PASS S3 new text file body and overwrite protection")
         var made = false
         let folderClient = try S3Client(location) { req,_ in
             precondition(req.httpMethod == "PUT" && req.url!.absoluteString.hasSuffix("/Team/Year%20%231/"))

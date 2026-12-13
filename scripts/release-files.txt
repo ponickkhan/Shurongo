@@ -14,6 +14,7 @@ Sources/Browser.swift
 Sources/Controls.swift
 Sources/Design.swift
 Sources/Desktop.swift
+Sources/DraftEditor.swift
 Sources/FileTable.swift
 Sources/Files.swift
 Sources/Host.swift
@@ -33,6 +34,7 @@ Sources/Shurongo.swift
 Sources/Storage.swift
 Sources/SystemBadge.swift
 Sources/TerminalSettings.swift
+Sources/TextFile.swift
 Sources/Transfers.swift
 Sources/Tunnels.swift
 Sources/Updates.swift

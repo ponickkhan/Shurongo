@@ -58,10 +58,20 @@ Under **Hosts → … → Edit → Starting folders**, set separate absolute pat
 Use **Disconnect** beside the path in either SFTP or S3 pane to cancel its listing and return to its previous local folder. This clears pane navigation history. Saved hosts, active SSH tabs, tunnels, and queued or running transfers are separate. Use **Transfers** to stop a copy.
 
 1. Use the location menu at the top of each pane to choose a local folder, an SFTP server or an S3 bucket. The separate terminal button opens a shell tab or focuses the host’s existing session.
-2. Choose **New folder** on the destination side. The dialog shows where the folder will be created. Leave **Open after creating** on to go straight into it. For S3, open a bucket first. Creating a folder writes an empty object whose key ends in a slash.
+2. Choose **New → New folder** on the destination side. The dialog shows where the folder will be created. Leave **Open after creating** on to go straight into it. For S3, open a bucket first. Creating a folder writes an empty object whose key ends in a slash.
 3. Check individual files, Command-click to toggle them, or Shift-click to select a range. Choose **Select all files** or press **⌘A** with the file list focused to select every file matching the current filter. Folders and their contents are excluded. Use the bottom transfer button or drag the selection to the other pane. You can also drag files from one Finder folder onto either file list. The open folder is the destination, even when you drop on a folder row. Open an S3 bucket first. Review the names and destination before confirming. Drops copy the files and leave the originals in place. Folders and symbolic links are excluded from Finder drops, and a mixed batch is rejected in full.
 4. Review the filenames and destination. For downloads, use **Change save folder** to choose or create a local folder. **Keep both** suggests a unique name. **Skip existing** skips conflicts in a batch. **Replace** requires confirmation and is available for existing regular local files. Shurongo checks the original file’s identity and metadata again before renaming the finished download into place.
 5. Browse Files, use Hosts or switch to a shell while the queue runs. Use the sidebar progress indicator to return to Files. Select more files and use **Queue** to add another batch. Each batch keeps its own destination. **Show in Finder** reveals the last successful local copy.
+
+### Create and edit text files
+
+Choose **New → New file** in the destination pane. Enter a name, type or paste plain text, and press **⌘S**. Local and SFTP files start with owner-only access (0600). New S3 objects use the bucket’s access rules. To edit an existing S3 object, download a local copy.
+
+Double-click a local or SFTP file to edit UTF-8 text up to 1 MB. For local dotfiles like `.env`, enable **Show hidden files** in the sort menu. The built-in editor keeps unsaved text in memory. Close the window to discard your draft. The transfer arrows still open copy review.
+
+For **Open With**, right-click the file and choose a trusted editor. This creates a private temporary copy on your Mac. Save and close that copy in the other app, then click **Review changes** in Shurongo. Check the contents and press **⌘S** to save back. Shurongo removes its working copy on import or discard. A crash may leave temporary files and other apps may keep backups. Use the built-in editor for secrets.
+
+Saving checks the original again and stages a replacement beside it. If the original changed, keep your draft open and reopen the original separately to compare. Avoid simultaneous writers. Another write can still race the final rename. SFTP replacement requires the OpenSSH atomic rename extension and matching ownership. It preserves ordinary Unix permission bits, including execute bits. SFTP v3 cannot preserve special ACLs, extended attributes or hard-link relationships. Use server-specific tools for files that depend on them.
 
 ### S3 downloads to this Mac
 

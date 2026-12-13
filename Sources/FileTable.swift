@@ -105,10 +105,10 @@ struct FileTable:NSViewRepresentable {
         table.dataSource = controller
         table.delegate = controller
         table.target = controller
-        table.doubleAction = #selector(Controller.activate)
+        table.doubleAction = #selector(Controller.openEntry)
         table.paneID = pane.dragID
         table.allFiles = { [weak controller] in controller?.owner.pane.selectFiles() }
-        table.openItem = { [weak controller] in controller?.activate() }
+        table.openItem = { [weak controller] in controller?.openEntry() }
         table.context = { [weak controller] index in controller?.menu(index) }
         table.registerForDraggedTypes([transferType,.fileURL])
         table.setDraggingSourceOperationMask(.copy,forLocal:true)
@@ -214,6 +214,16 @@ struct FileTable:NSViewRepresentable {
             }
             activate()
         }
+        @objc func openEntry() {
+            let files = owner.pane.chosen
+            if files.count == 1,let file = files.first,!file.folder,owner.pane.location.provider != .s3 {
+                DraftEditor.open(owner.pane,file)
+            } else { activate() }
+        }
+        @objc func external() {
+            if let file = owner.pane.chosen.first { DraftEditor.open(owner.pane,file,external:true) }
+        }
+        @objc func newFile() { DraftEditor.open(owner.pane) }
         @objc func activate() {
             let entries = owner.pane.chosen
             if entries.count == 1, let item = entries.first, item.folder {
@@ -227,10 +237,21 @@ struct FileTable:NSViewRepresentable {
             }
             if index >= 0 {
                 if owner.entries[index].folder { option("Open folder",#selector(activate)) }
-                else if owner.canTransfer { option(actionTitle+"…",#selector(activate)) }
+                else {
+                    if owner.pane.chosen.count == 1, owner.pane.location.provider != .s3 {
+                        option("Edit as text",#selector(openEntry))
+                        option("Open With…",#selector(external))
+                        menu.addItem(.separator())
+                    }
+                    if owner.canTransfer { option(actionTitle+"…",#selector(activate)) }
+                }
                 option("Copy path",#selector(copyPath))
             }
-            if owner.canCreate { option("New folder…",#selector(create)) }
+            if owner.canCreate {
+                if index >= 0 { menu.addItem(.separator()) }
+                option("New file…",#selector(newFile))
+                option("New folder…",#selector(create))
+            }
             return menu
         }
         @objc func create() { owner.pane.newFolder = true }

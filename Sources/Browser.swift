@@ -7,6 +7,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     @Published var location: Location
     @Published var rows: [Entry] = []
     @Published var selection = Set<Data>()
+    @Published var showHidden = false
     @Published var newFolder = false
     @Published var ordering = FileOrder.name
     @Published var reveal:Data?
@@ -103,8 +104,9 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     func refreshAfterTransfer(_ destination:Location,highlight:Data?) {
         guard !loading,location == destination else { return }
         let control = beginListing()
+        let hidden = showHidden
         Task {
-            guard let entries = try? await Task.detached(operation:{ try destination.list(control:control) }).value,
+            guard let entries = try? await Task.detached(operation:{ try destination.list(control:control,hidden:hidden) }).value,
                   listing === control, !loading, location == destination else { return }
             listing = nil
             rows = entries
@@ -115,6 +117,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil) {
         guard !loading else { return }
         let control = beginListing()
+        let hidden = showHidden
         if location.provider == .local && error.isEmpty { localPath = location.path }
         if reset { previous.removeAll(); nextLocations.removeAll() }
         location = next
@@ -126,7 +129,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         error = ""
         loading = true
         Task {
-            let result = await Task.detached { try next.list(control:control) }.result
+            let result = await Task.detached { try next.list(control:control,hidden:hidden) }.result
             guard listing === control else { return }
             listing = nil
             do {
