@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check the release allowlist, staged Git objects and extracted release data. Never print matched values."""
 import argparse
+import plistlib
+from firebase_config import configuration
 import math
 from pathlib import Path
 import re
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
 APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
-             'Resources/Brand.png', 'Resources/Shurongo.icns'} | {
+             'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
@@ -30,6 +32,16 @@ def require(condition, reason):
 
 def check(name, data):
     require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
+    if name == BUNDLE+'Info.plist':
+        # Only the Firebase Apple API key supplied to this build is a public client identifier.
+        # Never exempt source files, unrelated Google keys, or other plist fields.
+        info = plistlib.loads(data)
+        if 'ShurongoFirebaseKey' in info:
+            expected = configuration()
+            require(expected and all(info.get(k) == v for k,v in expected.items()), 'unrecognized Firebase client')
+            key = expected['ShurongoFirebaseKey'].encode()
+            require(data.count(key) == 1, 'unexpected Firebase key count')
+            data = data.replace(key,b'',1)
     for rule, pattern in RULES.items():
         inspected = data
         if name == BUNDLE+'Helpers/croc' and rule == 'service token':

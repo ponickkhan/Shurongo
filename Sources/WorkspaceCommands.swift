@@ -23,12 +23,14 @@ struct WorkspaceCommands:Commands {
             Button("Terminal Settings…") { openWindow(id:"terminal-settings") }.keyboardShortcut(",")
         }
         CommandMenu("Workspace") {
+            Button("Command Palette…") { workspace?.palette = true }
+                .keyboardShortcut("k").disabled(workspace == nil)
             Button("New Local Shell") { workspace?.open() }
                 .keyboardShortcut("t").disabled(workspace == nil)
             Button("New Studio Shell") { workspace?.open(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
             Divider()
-            ForEach(Array(["Hosts","Keychain","Port forwarding","Files","Activity log","Share"].enumerated()),id:\.offset) { index,title in
+            ForEach(Array(["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"].enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
                     .keyboardShortcut(KeyEquivalent(Character(String(index+1))),modifiers:.command)
                     .disabled(workspace == nil)
@@ -37,8 +39,14 @@ struct WorkspaceCommands:Commands {
             Button("Toggle Sidebar") { workspace?.railVisible.toggle() }
                 .keyboardShortcut("s",modifiers:[.control,.command]).disabled(workspace == nil)
             Menu("Appearance") {
+                Picker("Mode",selection:Binding(get:{ Appearance.shared.mode },set:{ Appearance.shared.setMode($0) })) {
+                    ForEach(Appearance.Mode.allCases,id:\.self) { mode in
+                        Text(mode == .automatic ? "Auto (Follow macOS)" : mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.inline)
+                Divider()
                 ForEach(WorkspaceTheme.allCases,id:\.self) { theme in
-                    Button(theme.rawValue) { Appearance.shared.theme = theme }
+                    Button(theme.rawValue) { Appearance.shared.select(theme) }
                 }
             }
         }
@@ -67,13 +75,15 @@ struct QuickGuide:View {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
                 Text("Beta 5   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
-                topic("Connect to a host   ⌘1","server.rack","Choose New host or paste user@host:port into Quick connect. Confirm a new server’s fingerprint with its administrator before trusting it.")
+                topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
+                topic("Activity log   ⌘5","clock.arrow.circlepath","Choose Failed to find errors. Expand a row for the full target and timestamp. Export saves just the visible events. Use the sliders button to pause recording or clear the log.")
                 topic("Share files   ⌘6","arrow.left.arrow.right","Create a code for each send. In Receive, paste a trusted code and click Download. Start more transfers while others run. Keep both apps open until they finish.")
-                topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Press ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
-                topic("Browse and transfer files   ⌘4","folder","Choose Saved hosts in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
-                topic("Review activity   ⌘5","clock.arrow.circlepath","The local log includes host and bucket names. Use the sliders button to pause recording or clear events. Review exported data before sharing.")
+                topic("SFTP with a password","lock","Choose Connections → New connection → SFTP → Password. Enter your server address, username and password, then choose Save & Connect. Verify new fingerprints with your server administrator.")
+                topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Use ⌘F to find text and ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
+                topic("Browse and transfer files   ⌘4","folder","Choose Saved connections in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
+                topic("Appearance","circle.lefthalf.filled","Choose Auto at the bottom of the sidebar to follow macOS. Use the sun or moon for a fixed appearance. The Theme menu lets you choose your dark palette.")
                 topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates to review releases on GitHub or turn off daily checks. Downloads and installation are manual.")
                 topic("Before you close","exclamationmark.triangle","Closing the workspace ends sessions and tunnels. Wait for transfers to finish before quitting. The queue is cleared on restart.")
             }.padding(24)
@@ -87,7 +97,20 @@ struct QuickGuide:View {
     static var upgradeOnQuit = false
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
     private var updateTimer:Timer?
+    private var systemAppearance:NSKeyValueObservation?
+    func applicationWillFinishLaunching(_ notification:Notification) {
+        // Observe the app, not a window whose color scheme the workspace can override.
+        followSystemAppearance()
+        systemAppearance = NSApp.observe(\.effectiveAppearance,options:[.new]) { [weak self] _,_ in
+            Task { @MainActor in self?.followSystemAppearance() }
+        }
+    }
+    private func followSystemAppearance() {
+        let dark = NSApp.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
+        Appearance.shared.systemChanged(dark:dark)
+    }
     func applicationDidBecomeActive(_ notification:Notification) {
+        followSystemAppearance()
         Task { await UpdateCenter.shared.check() }
         updateTimer?.invalidate()
         updateTimer = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { _ in

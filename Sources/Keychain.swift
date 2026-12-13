@@ -174,13 +174,7 @@ private struct KeyEditor:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:15) {
-            HStack(spacing:13) {
-                Image(systemName:"key").font(.title2).rotationEffect(.degrees(42)).foregroundStyle(Ink.mint).frame(width:42,height:42).surface(12,color:Ink.highlight)
-                VStack(alignment:.leading,spacing:3) {
-                    Text("KEYCHAIN").overline()
-                    Text(action.existing == nil ? "Add SSH key" : "Edit SSH key").font(.system(size:21,weight:.semibold))
-                }
-            }
+            Text(action.existing == nil ? "Add SSH key" : "Edit SSH key").font(.system(size:21,weight:.semibold))
             if action.existing == nil {
                 ChoiceStrip("Source",$mode,KeyMode.allCases) { $0.rawValue }
                     .onChange(of:mode) { _,_ in encrypt = true; pasted = nil; phrase = ""; confirmation = ""; issue = ""; path = ""; clearClipboard = false }
@@ -278,130 +272,137 @@ struct KeychainView:View {
     @AppStorage("vault.connections.v1") private var saved = Data()
     @State private var action:KeyAction?
     @State private var removal:SSHIdentity?
-    @State private var copied:UUID?
     @State private var query = ""
-    private var keys:[SSHIdentity] { SSHIdentity.decode(data).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
-    func uses(_ id:UUID) -> [String] {
-        let servers = (try? JSONDecoder().decode([Host].self,from:hosts)) ?? []
-        let connections = (try? JSONDecoder().decode([SavedConnection].self,from:saved)) ?? []
-        let direct = Tunnel.decode(tunnelData).filter { $0.server?.identityID == id }.map(\.title)
-        return direct + servers.filter { $0.identityID == id }.map(\.title) + connections.filter { $0.location.identityID == id }.map(\.name)
-    }
     @State private var inspect:UUID?
     @State private var pasteFocus = false
-    private func shortcut(_ label:String,_ message:String,_ icon:String,_ mode:KeyAction) -> some View {
-        Button { action = mode } label: {
-            HStack(spacing:14) {
-                Image(systemName:icon).font(.system(size:20)).frame(width:40,height:40).foregroundStyle(Ink.mint).surface(11,color:Ink.highlight)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(label).font(.system(size:15,weight:.medium))
-                    Text(message).font(.system(size:13)).foregroundStyle(Ink.quiet)
-                }
-                Spacer()
-                Image(systemName:"chevron.right").foregroundStyle(Ink.quiet)
-            }.padding(18).surface()
-        }.buttonStyle(SidebarStyle())
-    }
-    func pasteNow() { action = .clipboard(PasteResult()) }
-    var welcome:some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:18) {
-                Text("Use one identity across SSH and SFTP. Choose it by name when you add a host.").foregroundStyle(Ink.quiet).font(.system(size:14))
-                VStack(spacing:13) {
-                    VStack(spacing:10) {
-                        Image(systemName:"doc.on.clipboard").font(.system(size:25)).foregroundStyle(Ink.mint)
-                        Text("Paste your private key here").font(.system(size:19,weight:.medium))
-                        Text("Copy the full OpenSSH or PEM block, including the BEGIN and END lines.").foregroundStyle(Ink.quiet)
-                        Text("⌘ V").font(.system(size:13,weight:.medium,design:.monospaced)).padding(.horizontal,10).padding(.vertical,5).surface(6,color:Ink.rail)
-                    }.frame(maxWidth:.infinity).padding(.top,20).overlay(PasteSurface(focused:$pasteFocus,receive:pasteNow))
-                    Button(action:pasteNow) { Label("Paste from clipboard",systemImage:"clipboard") }.buttonStyle(ActionStyle()).padding(.bottom,20)
-                }.frame(maxWidth:.infinity).background(Ink.bar,in:RoundedRectangle(cornerRadius:16))
-                    .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(pasteFocus ? Ink.mint.opacity(0.8) : Ink.quiet.opacity(0.46),style:StrokeStyle(lineWidth:1,dash:[6,5])).allowsHitTesting(false))
-                HStack(spacing:16) {
-                    shortcut("Choose a key file","Link a file on this Mac","folder",.link)
-                    shortcut("Generate a key","Create an Ed25519 pair","key.horizontal",.generate)
-                }
-                Label("Pasted keys stay on this Mac. You can clear the clipboard after saving.",systemImage:"lock").font(.callout).foregroundStyle(Ink.quiet)
-            }.padding(1)
+    private enum Scope { case all, used, unused }
+    @State private var scope:Scope = .all
+
+    private var keys:[SSHIdentity] { SSHIdentity.decode(data).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    private var usage:[UUID:[String]] {
+        var result = [UUID:[String]]()
+        for host in (try? JSONDecoder().decode([Host].self,from:hosts)) ?? [] {
+            if let id = host.identityID { result[id,default:[]].append(host.title) }
         }
+        for item in (try? JSONDecoder().decode([SavedConnection].self,from:saved)) ?? [] {
+            if let id = item.location.identityID { result[id,default:[]].append(item.name) }
+        }
+        for item in Tunnel.decode(tunnelData) {
+            if let id = item.server?.identityID { result[id,default:[]].append(item.title) }
+        }
+        return result
+    }
+    private func pasteNow() { action = .clipboard(PasteResult()) }
+    private var welcome:some View {
+        VStack(spacing:18) {
+            VStack(spacing:12) {
+                Image(systemName:"key.horizontal").font(.system(size:30)).foregroundStyle(Ink.symbol)
+                Text("Add your first SSH key").font(.system(size:20,weight:.semibold))
+                Text("Paste the entire OpenSSH or PEM key here with ⌘V.\nInclude the BEGIN and END lines.")
+                    .multilineTextAlignment(.center).foregroundStyle(Ink.quiet).lineSpacing(3)
+            }.frame(maxWidth:.infinity).padding(14)
+                .overlay(PasteSurface(focused:$pasteFocus,receive:pasteNow))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(pasteFocus ? Ink.mint : Ink.line).allowsHitTesting(false))
+            Button(action:pasteNow) { Label("Paste private key",systemImage:"doc.on.clipboard") }.buttonStyle(ActionStyle())
+            HStack(spacing:12) {
+                Button("Choose file…") { action = .link }
+                Button("Generate key…") { action = .generate }
+            }.buttonStyle(ActionStyle(primary:false))
+            Text("Pasted keys stay on this Mac.").font(.callout).foregroundStyle(Ink.quiet)
+        }.frame(maxWidth:440).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:20) {
+        let all = keys
+        VStack(alignment:.leading,spacing:16) {
             HStack {
                 Text("Keychain").pageTitle()
                 Spacer()
-                if !keys.isEmpty { SearchBox(text:$query,hint:"Find a key") }
-                Button { action = .paste } label: { Label("Add key",systemImage:"plus") }.buttonStyle(ActionStyle())
-            }
-            if keys.isEmpty {
-                welcome
-            } else {
-                let matches = keys.filter { query.isEmpty || ($0.name+" "+$0.fingerprint+" "+$0.algorithm).localizedCaseInsensitiveContains(query) }
-                Text("SSH IDENTITIES  ·  \(matches.count)").overline()
-                if matches.isEmpty {
-                    ContentUnavailableView("No matching keys",systemImage:"magnifyingglass").centeredPlaceholder()
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing:12) { ForEach(matches) { key in row(key) } }
-                    }
+                if !all.isEmpty {
+                    SearchBox(text:$query,hint:"Find key or connection")
+                    Button { action = .paste } label: { Label("Add key",systemImage:"plus") }.buttonStyle(ActionStyle())
                 }
             }
+            if all.isEmpty { welcome } else { directory(all,usage) }
         }.padding(32).background(Ink.canvas)
         .sheet(item:$action) { choice in
-            KeyEditor(action:choice,onSave:{ key in inspect = key.id; query = "" })
+            KeyEditor(action:choice,onSave:{ key in inspect = key.id; query = ""; scope = .all })
         }
         .alert("Unlink key?",isPresented:Binding(get:{removal != nil},set:{if !$0 { removal = nil }}),presenting:removal) { key in
             Button("Cancel",role:.cancel) {}
             Button("Unlink",role:.destructive) {
-                if uses(key.id).isEmpty,let encoded = try? JSONEncoder().encode(keys.filter { $0.id != key.id }) {
+                if usage[key.id] == nil,let encoded = try? JSONEncoder().encode(keys.filter { $0.id != key.id }) {
                     data = encoded
                     ActivityLog.shared.record(.keys,"Unlinked key","SSH identity",.success)
                 }
             }
         } message: { key in Text("Remove \(key.name) from Shurongo? Both key files and any macOS Keychain passphrase will remain on this Mac.") }
     }
-    func row(_ key:SSHIdentity) -> some View {
-        let linked = uses(key.id)
-        return VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:12) {
-                Image(systemName:"key.fill").foregroundStyle(Ink.mint).frame(width:40,height:40).surface(10,color:Ink.mint.opacity(0.1))
-                VStack(alignment:.leading,spacing:4) {
-                    Text(key.name).font(.headline)
-                    Text(key.algorithm).font(.caption.monospaced()).foregroundStyle(Ink.quiet)
-                }
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(key.publicKey,forType:.string)
-                    copied = key.id
-                } label: { Label(copied == key.id ? "Copied" : "Copy public key",systemImage:copied == key.id ? "checkmark" : "doc.on.doc") }
+    @ViewBuilder private func directory(_ all:[SSHIdentity],_ links:[UUID:[String]]) -> some View {
+        let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        let matches = all.filter { key in
+            term.isEmpty || ([key.name,key.algorithm,key.fingerprint] + (links[key.id] ?? []))
+                .contains { $0.localizedCaseInsensitiveContains(term) }
+        }
+        let used = matches.filter { links[$0.id] != nil }
+        let rows = scope == .all ? matches : scope == .used ? used : matches.filter { links[$0.id] == nil }
+        HStack(spacing:5) {
+            ScopeButton("All keys",matches.count,selected:scope == .all) { scope = .all }
+            ScopeButton("In use",used.count,selected:scope == .used) { scope = .used }
+            ScopeButton("Unused",matches.count-used.count,selected:scope == .unused) { scope = .unused }
+        }
+        if rows.isEmpty {
+            EmptyResults(title:"No matching keys") { scope = .all; query = "" }
+        } else {
+            ScrollView {
+                LazyVStack(spacing:0) {
+                    ForEach(rows) { key in
+                        if key.id != rows.first?.id { DirectoryDivider() }
+                        row(key,links[key.id] ?? [])
+                    }
+                }.directoryPanel()
+            }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+    private func row(_ key:SSHIdentity,_ linked:[String]) -> some View {
+        let open = inspect == key.id
+        let summary = linked.isEmpty ? "Unused" : linked.count == 1 ? linked[0] : "\(linked.count) connections"
+        return VStack(spacing:0) {
+            HStack(spacing:10) {
+                Button { inspect = open ? nil : key.id } label: {
+                    HStack(spacing:14) {
+                        Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption).frame(width:10).foregroundStyle(Ink.quiet)
+                        Image(systemName:"key.horizontal").font(.system(size:19)).foregroundStyle(Ink.symbol)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(key.name).font(.system(size:14,weight:.medium))
+                            HStack(spacing:10) {
+                                Text(key.algorithm).fixedSize()
+                                Text(key.fingerprint).truncationMode(.middle)
+                            }.font(.system(size:12,design:.monospaced)).foregroundStyle(Ink.quiet)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                        Text(summary).foregroundStyle(Ink.quiet).frame(width:126,alignment:.leading).help(linked.joined(separator:", "))
+                    }.lineLimit(1).frame(height:70).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(open ? "Hide key details" : "Show key details")
+                CopyValueButton(value:key.publicKey,label:"Copy public key").fixedSize()
                 Menu {
-                    Button("Edit") { action = .edit(key) }
+                    Button("Edit key…") { action = .edit(key) }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:key.path)]) }
-                    Button("Unlink",role:.destructive) { removal = key }.disabled(!linked.isEmpty)
-                } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+                    Divider()
+                    Button("Unlink key…",role:.destructive) { removal = key }.disabled(!linked.isEmpty)
+                } label: { Image(systemName:"ellipsis") }.rowOptions(key.name)
+            }.padding(.horizontal,16).modifier(DirectoryHover())
+            if open {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        DetailLine(label:"Fingerprint",value:key.fingerprint,monospaced:true)
+                        CopyValueButton(value:key.fingerprint,label:"Copy fingerprint",iconOnly:true)
+                    }
+                    DetailLine(label:"Public key",value:key.publicKey,monospaced:true)
+                    DetailLine(label:"Key file",value:key.path,monospaced:true)
+                    DetailLine(label:"Passphrase",value:key.useKeychain ? "Use macOS Keychain" : "Follow SSH configuration")
+                    DetailLine(label:"Used by",value:linked.isEmpty ? "No saved connections" : linked.joined(separator:", "))
+                    if !linked.isEmpty { Text("Choose another key in these connections before unlinking.").font(.callout).foregroundStyle(Ink.quiet) }
+                }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(Ink.field)
             }
-            Button {
-                inspect = inspect == key.id ? nil : key.id
-            } label: {
-                HStack {
-                    Text(key.fingerprint).font(.system(.callout,design:.monospaced))
-                    Spacer()
-                    Label("Details",systemImage:inspect == key.id ? "chevron.up" : "chevron.down").foregroundStyle(Ink.mint)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if inspect == key.id {
-                VStack(alignment:.leading,spacing:9) {
-                    Text("PUBLIC KEY").overline()
-                    Text(key.publicKey).font(.system(.callout,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                    Text("PRIVATE KEY LOCATION").overline().padding(.top,6)
-                    Text(key.path).textSelection(.enabled)
-                    Label(key.useKeychain ? "macOS Keychain enabled for passphrases" : "Passphrases follow SSH configuration",systemImage:"lock")
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(14).surface(10,color:Ink.canvas)
-            }
-            Divider()
-            Text(linked.isEmpty ? "No saved connections" : "Used by "+linked.joined(separator:", ")).foregroundStyle(Ink.quiet)
-                .help("Choose another identity on linked connections before unlinking.")
-        }.padding(18).surface()
+        }
     }
 }

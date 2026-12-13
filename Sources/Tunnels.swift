@@ -6,6 +6,8 @@ struct TunnelEditor:View {
     let hosts:[Host]
     let usedPorts:Set<UInt16>
     let existing:Bool
+    let copying:Bool
+    @FocusState private var nameFocused:Bool
     let save:(Tunnel,Bool)throws->Void
     @State private var issue = ""
     @State private var manual = false
@@ -21,15 +23,18 @@ struct TunnelEditor:View {
         })
     }
     private func preset(_ title:String,_ port:String) -> some View {
-        Button(title) {
+        Button {
             if draft.rule.listen.isEmpty || draft.rule.listen == Tunnel.suggestedPort(for:draft.rule.port,excluding:usedPorts) {
                 draft.rule.listen = Tunnel.suggestedPort(for:port,excluding:usedPorts)
             }
             draft.rule.port = port
-        }.buttonStyle(.plain).font(.system(size:12,weight:.medium))
-            .padding(.horizontal,10).frame(height:28)
-            .foregroundStyle(draft.rule.port == port ? Ink.mint : Ink.quiet)
-            .surface(8,color:draft.rule.port == port ? Ink.highlight : Ink.field)
+        } label: {
+            Text(title).font(.system(size:12,weight:.medium))
+                .padding(.horizontal,10).frame(height:28)
+                .foregroundStyle(draft.rule.port == port ? Ink.mint : Ink.quiet)
+                .background(draft.rule.port == port ? Ink.highlight : Ink.subtle,in:RoundedRectangle(cornerRadius:7))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(draft.rule.port == port ? .isSelected : [])
     }
     private var database:some View {
         VStack(alignment:.leading,spacing:12) {
@@ -41,6 +46,11 @@ struct TunnelEditor:View {
             }
             HStack(spacing:12) {
                 VStack(alignment:.leading,spacing:6) {
+                    Text("Mac port")
+                    TextField("15432",text:$draft.rule.listen)
+                }.frame(width:85)
+                Image(systemName:"arrow.right").foregroundStyle(Ink.quiet).padding(.top,21)
+                VStack(alignment:.leading,spacing:6) {
                     Text("Database host")
                     TextField("db.internal",text:$draft.rule.destination)
                 }
@@ -49,16 +59,9 @@ struct TunnelEditor:View {
                     TextField("5432",text:$draft.rule.port)
                 }.frame(width:112)
             }
-            Text("Use localhost if the database runs on the SSH host. Otherwise, enter its private address as seen from that host.")
+            Text("Use localhost for a database on the SSH server, or enter its private address.")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-            Divider()
-            HStack {
-                Text("Port on this Mac")
-                Spacer()
-                TextField("15432",text:$draft.rule.listen).frame(width:112)
-            }
-            Label("In your database app, connect to "+draft.endpoint,systemImage:"laptopcomputer")
-                .font(.callout).foregroundStyle(Ink.mint).textSelection(.enabled)
+
         }
     }
     private var serverForm:some View {
@@ -72,12 +75,12 @@ struct TunnelEditor:View {
             }
             if manual {
                 HStack(spacing:10) {
-                    TextField("Hostname, IP or SSH alias",text:$address)
-                    TextField("User",text:$user).frame(width:112)
-                    TextField("Port",text:$port).frame(width:72)
+                    TextField("Hostname, IP or SSH alias",text:$address).accessibilityLabel("SSH server address")
+                    TextField("User",text:$user).accessibilityLabel("SSH username").frame(width:112)
+                    TextField("Port",text:$port).accessibilityLabel("SSH server port").frame(width:72)
                 }
                 IdentityPicker(selected:$identity,fallback:"Use SSH configuration or password")
-                Text("Saved with this tunnel only. Leave user and port blank for SSH defaults.")
+                Text("Only saved with this tunnel. Blank user and port use your SSH defaults.")
                     .font(.callout).foregroundStyle(Ink.quiet)
             } else {
                 Picker("SSH host",selection:$draft.hostID) {
@@ -85,38 +88,42 @@ struct TunnelEditor:View {
                     ForEach(hosts) { host in
                         Text(host.name.isEmpty ? host.address : host.title+" · "+host.address).tag(host.id)
                     }
-                }.labelsHidden().controlSize(.large)
+                }.labelsHidden().controlSize(.large).frame(maxWidth:.infinity,alignment:.leading)
             }
         }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text(existing ? "Edit tunnel" : "New tunnel").font(.system(size:21,weight:.semibold))
+                Text(copying ? "Duplicate tunnel" : existing ? "Edit tunnel" : "New tunnel").font(.system(size:21,weight:.semibold))
                 Spacer()
                 ChoiceStrip("Tunnel type",service,["Database","Custom"]) { $0 }.frame(width:192)
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
-                    TextField("Tunnel name (optional)",text:$draft.name)
+                    TextField("Tunnel name (optional)",text:$draft.name).accessibilityLabel("Tunnel name").focused($nameFocused)
                     serverForm
-                    Group {
-                        if draft.database { database }
-                        else { ForwardEditor(rule:$draft.rule) }
-                    }.padding(16).frame(maxWidth:.infinity,alignment:.leading).surface()
-                    Text("Runs in the background while this window is open. Manage it in Port forwarding.")
-                        .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                    Divider()
+                    if draft.database { database }
+                    else { ForwardEditor(rule:$draft.rule) }
                 }.padding(2)
-            }.frame(height:manual ? 455 : 400)
+            }.frame(maxHeight:manual ? 416 : 338).scrollBounceBehavior(.basedOnSize)
+            PortAdvice(rule:$draft.rule,used:usedPorts)
+            TunnelRoute(tunnel:draft,preview:true).padding(12).surface(9,color:Ink.field)
             if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Save") { commit(false) }.buttonStyle(ActionStyle(primary:false))
-                Button("Save & Start") { commit(true) }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                if copying {
+                    SaveCopyActions(startTitle:"Save & Start",commit:commit)
+                } else {
+                    Button("Save") { commit(false) }.buttonStyle(ActionStyle(primary:false))
+                    Button("Save & Start") { commit(true) }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                }
             }
-        }.padding(24).frame(width:550).formSurface()
+        }.padding(24).frame(width:568).formSurface()
         .onAppear {
+            if copying { nameFocused = true }
             manual = draft.server != nil || hosts.isEmpty
             if let server = draft.server {
                 address = server.hostname
@@ -143,75 +150,164 @@ struct TunnelEditor:View {
     }
 }
 
+struct TunnelWelcome:View {
+    let database:()->Void
+    let custom:()->Void
+    var body:some View {
+        VStack(spacing:16) {
+            HStack(spacing:14) {
+                Image(systemName:"laptopcomputer")
+                Image(systemName:"arrow.right").font(.callout).foregroundStyle(Ink.quiet)
+                Image(systemName:"server.rack")
+                Image(systemName:"arrow.right").font(.callout).foregroundStyle(Ink.quiet)
+                Image(systemName:"cylinder.split.1x2")
+            }.font(.system(size:23)).foregroundStyle(Ink.symbol).accessibilityHidden(true)
+            Text("Create your first tunnel").font(.system(size:20,weight:.semibold))
+            Text("Reach a database or private service through SSH. Choose a saved connection or enter a server address.")
+                .foregroundStyle(Ink.quiet).lineSpacing(3).frame(maxWidth:380).fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:10) {
+                Button("Database tunnel",action:database).buttonStyle(ActionStyle())
+                Button("Custom tunnel",action:custom).buttonStyle(ActionStyle(primary:false))
+            }.padding(.top,4)
+        }.centeredPlaceholder()
+    }
+}
+
+private struct TunnelRoute:View {
+    let tunnel:Tunnel
+    var preview = false
+    var body:some View {
+        ViewThatFits(in:.horizontal) {
+            horizontal.frame(minWidth:356)
+            Grid(alignment:.leading,horizontalSpacing:10,verticalSpacing:4) {
+                GridRow {
+                    Text(tunnel.rule.kind == .remote ? "Server" : "Mac").foregroundStyle(Ink.quiet)
+                    HStack(spacing:4) {
+                        Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
+                        if !preview && tunnel.rule.kind != .remote {
+                            CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
+                        }
+                    }.frame(height:20)
+                }
+                GridRow {
+                    Text(tunnel.rule.kind == .remote ? "Local" : "Target").foregroundStyle(Ink.quiet)
+                    Text(tunnel.destinationLabel).monospaced().lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled).help(tunnel.destinationLabel)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).font(.system(size:12.5))
+        }
+    }
+    private var horizontal:some View {
+        HStack(spacing:10) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(tunnel.rule.kind == .remote ? "On server" : "On this Mac").foregroundStyle(Ink.quiet)
+                HStack(spacing:3) {
+                    Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
+                    if !preview && tunnel.rule.kind != .remote {
+                        CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
+                    }
+                }.frame(height:20)
+            }.fixedSize(horizontal:true,vertical:false)
+            Image(systemName:"arrow.right").font(.system(size:12,weight:.medium)).foregroundStyle(Ink.quiet)
+            VStack(alignment:.leading,spacing:4) {
+                Text(tunnel.rule.kind == .remote ? "From this Mac" : tunnel.rule.kind == .dynamic ? "Proxy" : "Destination")
+                    .foregroundStyle(Ink.quiet)
+                Text(tunnel.destinationLabel).monospaced().lineLimit(2).truncationMode(.middle)
+                    .frame(minHeight:20).textSelection(.enabled).help(tunnel.destinationLabel)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.font(.system(size:12.5))
+    }
+}
+
 struct TunnelRow:View {
     let tunnel:Tunnel
     let host:Host?
     let edit:()->Void
+    let duplicate:()->Void
     let remove:()->Void
     @EnvironmentObject private var tabs:Tabs
-    @State private var copied = false
     private var run:SSHRun? { tabs.tunnels[tunnel.id] }
-    var body:some View {
-        VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:12) {
-                Image(systemName:tunnel.database ? "cylinder.split.1x2" : "arrow.left.arrow.right")
-                    .foregroundStyle(Ink.mint).font(.title2).frame(width:40,height:40).surface(10,color:Ink.highlight)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(tunnel.title).font(.headline)
-                    Text(host.map { "Via "+$0.title } ?? "Choose another SSH host").foregroundStyle(host == nil ? Ink.warning : Ink.quiet)
-                }.lineLimit(1)
-                Spacer()
-                if let run,run.phase.active {
-                    Button(run.phase == .starting ? "Cancel" : run.phase == .stopping ? "Stopping…" : "Stop") {
-                        run.stop()
-                    }.buttonStyle(ActionStyle(primary:false)).disabled(run.phase == .stopping)
-                } else {
-                    Button(run?.phase == .failed ? "Retry" : "Start") {
-                        tabs.startTunnel(tunnel)
-                    }.buttonStyle(ActionStyle()).disabled(host == nil)
-                }
-                Menu {
-                    Button("Edit tunnel",action:edit).disabled(run?.phase.active == true)
-                    Button("Remove tunnel",role:.destructive,action:remove).disabled(run?.phase.active == true)
-                } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:30)
+    private var status:String {
+        if run?.needsReply == true { return "Sign in" }
+        if host == nil && run?.phase.active != true { return "Missing host" }
+        return run?.phase.rawValue ?? "Stopped"
+    }
+    private var stateColor:Color {
+        if run?.needsReply == true || run?.phase == .failed || host == nil { return Ink.warning }
+        return run?.phase == .running ? Ink.live : Ink.quiet
+    }
+    @ViewBuilder private var actions:some View {
+        Button("Edit tunnel…",action:edit).disabled(run?.phase.active == true)
+        Button("Duplicate tunnel…",action:duplicate)
+        Button("Remove tunnel",role:.destructive,action:remove).disabled(run?.phase.active == true)
+    }
+    private var control:some View {
+        HStack(spacing:8) {
+            if let run,run.phase.active {
+                Button(run.phase == .starting ? "Cancel" : run.phase == .stopping ? "Stopping…" : "Stop") {
+                    run.stop()
+                }.disabled(run.phase == .stopping)
+            } else if host == nil {
+                Button("Edit",action:edit)
+            } else {
+                Button(run?.phase == .failed ? "Retry" : "Start") { tabs.startTunnel(tunnel) }
             }
-            HStack(spacing:10) {
-                Text(tunnel.rule.kind == .remote ? "Server port "+tunnel.rule.listen : tunnel.endpoint)
-                if tunnel.rule.kind != .remote {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(tunnel.endpoint,forType:.string)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { copied = false }
-                    } label: { Image(systemName:copied ? "checkmark" : "doc.on.doc") }.buttonStyle(.plain).foregroundStyle(Ink.mint).help("Copy local address")
-                }
-                Image(systemName:"arrow.right").foregroundStyle(Ink.quiet)
-                Text(tunnel.target).lineLimit(1).truncationMode(.middle)
-                Spacer()
-            }.font(.system(size:13,design:.monospaced)).padding(12).surface(9,color:Ink.field)
-            if let run { SSHStatus(run:run).id(run.id) }
-        }.padding(18).surface()
+            Menu { actions } label: { Image(systemName:"ellipsis").frame(width:26,height:26) }
+                .rowOptions(tunnel.title)
+        }.buttonStyle(ActionStyle(primary:false)).fixedSize()
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:12) {
+                HStack(spacing:12) {
+                    Image(systemName:tunnel.database ? "cylinder.split.1x2" : tunnel.rule.kind == .dynamic ? "network" : "arrow.left.arrow.right")
+                        .font(.system(size:17)).frame(width:23).foregroundStyle(Ink.symbol)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(tunnel.title).font(.system(size:14,weight:.semibold)).help(tunnel.title)
+                        Text(host.map { "Via "+$0.title } ?? "Choose an SSH host")
+                            .font(.system(size:12.5)).foregroundStyle(host == nil ? Ink.warning : Ink.quiet)
+                            .help(host?.address ?? "Edit the tunnel to choose a server.")
+                    }.lineLimit(1).truncationMode(.middle)
+                }.frame(minWidth:135,maxWidth:.infinity,alignment:.leading)
+                TunnelRoute(tunnel:tunnel).frame(minWidth:258,maxWidth:.infinity,alignment:.leading)
+                HStack(spacing:6) {
+                    Circle().fill(stateColor).frame(width:6,height:6)
+                    Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor)
+                }.frame(width:82,alignment:.leading).lineLimit(1)
+                control
+            }.frame(minHeight:48).contentShape(Rectangle()).contextMenu { actions }
+            if let run,run.phase == .starting || run.phase == .failed {
+                SSHStatus(run:run,compact:true).id(run.id).padding(.leading,35)
+            }
+        }.padding(.horizontal,16).padding(.vertical,14).modifier(DirectoryHover())
     }
 }
 
 struct SSHStatus:View {
     let run:SSHRun
+    var compact = false
     @State private var response = ""
+    @State private var updateSaved = false
     private var color:Color {
         if run.needsReply || run.phase == .failed { return Ink.warning }
         return run.phase == .running ? Ink.mint : Ink.quiet
     }
     private func submit() {
-        run.reply(response)
+        run.reply(response,updateSaved:updateSaved)
+        updateSaved = false
         response = ""
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:8) {
-                Circle().fill(color).frame(width:7,height:7)
-                Text(run.needsReply ? "SSH needs your response" : run.phase.rawValue).foregroundStyle(color)
-                if run.phase == .starting && !run.needsReply { ConnectionBar().frame(maxWidth:200) }
-            }.font(.system(size:13,weight:.medium))
+            if !compact {
+                HStack(spacing:8) {
+                    Circle().fill(color).frame(width:7,height:7)
+                    Text(run.needsReply ? "SSH needs your response" : run.phase.rawValue).foregroundStyle(color)
+                    if run.phase == .starting && !run.needsReply { ConnectionBar().frame(maxWidth:200) }
+                }.font(.system(size:13,weight:.medium))
+            } else if run.phase == .starting && !run.needsReply {
+                ConnectionBar().frame(maxWidth:220)
+            }
             if !run.message.isEmpty && (run.phase == .starting || run.phase == .failed) {
                 Text(run.message.trimmingCharacters(in:.whitespacesAndNewlines)).font(.system(size:12,design:.monospaced))
                     .textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
@@ -223,11 +319,54 @@ struct SSHStatus:View {
                     Button("Trust host") { run.reply("yes") }
                 }
             } else if run.secretPrompt {
+                if !run.passwordIssue.isEmpty { Text(run.passwordIssue).foregroundStyle(Ink.warning).font(.callout) }
                 HStack {
-                    SecureField("SSH response",text:$response).onSubmit(submit).textFieldStyle(FormInput())
+                    SecureField(run.passwordPrompt ? "Password" : "SSH response",text:$response).onSubmit(submit).textFieldStyle(FormInput())
                     Button("Continue",action:submit).buttonStyle(ActionStyle())
                 }
+                if run.canReplacePassword {
+                    Toggle("Update saved password after sign-in",isOn:$updateSaved)
+                        .font(.callout)
+                }
             }
-        }.onChange(of:run.secretPrompt) { _,_ in response = "" }
+        }.onChange(of:run.secretPrompt) { _,_ in response = ""; updateSaved = false }
+    }
+}
+
+struct PortAdvice:View {
+    @Binding var rule:Forward
+    let used:Set<UInt16>
+    @State private var message = ""
+    @State private var suggestion:UInt16?
+    @Environment(\.scenePhase) private var scene
+    var body:some View {
+        VStack(spacing:0) {
+            if !message.isEmpty {
+                HStack(spacing:8) {
+                    Image(systemName:"exclamationmark.circle").foregroundStyle(Ink.warning)
+                    Text(message).foregroundStyle(Ink.quiet)
+                    Spacer(minLength:0)
+                    if let suggestion {
+                        Button("Use "+String(suggestion)) { rule.listen = String(suggestion) }
+                            .buttonStyle(.plain).foregroundStyle(Ink.mint).fixedSize()
+                    }
+                }.font(.callout)
+            } else { Color.clear.frame(height:0) }
+        }.task(id:rule.kind.rawValue+rule.listen) {
+            message = ""
+            suggestion = nil
+            guard rule.kind != .remote, let port = UInt16(rule.listen),port > 0 else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
+                if scene != .background {
+                    let state = LocalPort.status(port)
+                    message = state == .busy ? "Port \(port) is in use on this Mac." :
+                        used.contains(port) ? "Another saved rule uses port \(port)." :
+                        state == .unknown ? "Couldn’t verify port \(port) on this Mac." : ""
+                    suggestion = message.isEmpty ? nil : LocalPort.suggestion(after:port,excluding:used)
+                }
+                do { try await Task.sleep(for:.seconds(2)) } catch { return }
+            }
+        }
     }
 }

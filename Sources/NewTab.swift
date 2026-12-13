@@ -18,7 +18,7 @@ struct NewTabButton:View {
                     tabs.hostGroup = nil
                     tabs.favoritesOnly = false
                     tabs.hostService = "SSH"
-                    tabs.selected = "Hosts"
+                    tabs.selected = "Connections"
                 }
             }
     }
@@ -53,7 +53,7 @@ struct TabPicker:View {
             HStack {
                 Text("New tab").font(.system(size:17,weight:.semibold))
                 Spacer()
-                Button("Manage hosts",action:manage).buttonStyle(.plain).foregroundStyle(Ink.mint)
+                Button("Manage connections",action:manage).buttonStyle(.plain).foregroundStyle(Ink.mint)
             }
             HStack(spacing:9) { local(false); local(true) }
             Divider()
@@ -64,7 +64,7 @@ struct TabPicker:View {
                 .onKeyPress(.downArrow) { index = min(index+1,max(0,items.count-1)); return .handled }
                 .onKeyPress(.upArrow) { index = max(0,index-1); return .handled }
             if items.isEmpty {
-                Text(query.isEmpty ? "Add an SSH host in Hosts to open it here." : "No matching SSH hosts.")
+                Text(query.isEmpty ? "Add an SSH host in Connections to open it here." : "No matching SSH hosts.")
                     .foregroundStyle(Ink.quiet).padding(.vertical,10)
             } else {
                 ScrollViewReader { proxy in
@@ -80,7 +80,7 @@ struct TabPicker:View {
                                                 .font(.system(size:12)).foregroundStyle(Ink.quiet).truncationMode(.middle)
                                         }.lineLimit(1)
                                         Spacer(minLength:4)
-                                        if host.favorite { Image(systemName:"star.fill").font(.caption).foregroundStyle(Ink.mint) }
+                                        if host.favorite { Image(systemName:"star.fill").font(.caption).foregroundStyle(Ink.symbol) }
                                         if offset == index { Image(systemName:"return").foregroundStyle(Ink.quiet) }
                                     }.padding(.horizontal,10).frame(height:50).contentShape(Rectangle())
                                 }.buttonStyle(SidebarStyle()).id(offset)

@@ -324,7 +324,7 @@ struct ReviewCopy:View {
 
 struct Workspace:View {
     @EnvironmentObject var tabs:Tabs
-    @StateObject private var left = Browser(fm.homeDirectoryForCurrentUser.path)
+    @ObservedObject var left:Browser
     @ObservedObject var right:Browser
     @EnvironmentObject var transfers:Transfers
     @State private var pending:TransferPlan?

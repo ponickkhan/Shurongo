@@ -30,17 +30,25 @@ struct Packet {
         guard let value = String(data: try bytes(), encoding: .utf8) else { throw Failure("Invalid UTF-8 filename") }
         return value
     }
-    mutating func attributes() throws -> (Int64?, UInt32) {
+    mutating func attributes() throws -> (Int64?, UInt32, Entry.Metadata) {
         let flags = try uint()
         let size: Int64? = flags & 1 != 0 ? try take(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }.exactSize : nil
-        if flags & 2 != 0 { _ = try take(8) }
+        var metadata = Entry.Metadata()
+        if flags & 2 != 0 {
+            metadata.userID = try uint()
+            metadata.groupID = try uint()
+        }
         let mode = flags & 4 != 0 ? try uint() : 0
-        if flags & 8 != 0 { _ = try take(8) }
+        if flags & 4 != 0 { metadata.permissions = mode & 0o7777 }
+        if flags & 8 != 0 {
+            _ = try uint() // SFTP v3 sends access time first.
+            metadata.modified = Date(timeIntervalSince1970:Double(try uint()))
+        }
         if flags & 0x80000000 != 0 {
             let count = try uint()
             for _ in 0..<count { _ = try bytes(); _ = try bytes() }
         }
-        return (size,mode)
+        return (size,mode,metadata)
     }
 }
 private extension UInt64 { var exactSize: Int64? { Int64(exactly: self) } }
@@ -65,7 +73,7 @@ final class SFTP {
         process.arguments = options + ["-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oConnectTimeout=10",
                              "-oClearAllForwardings=yes","-oForwardAgent=no","-s",host,"sftp"]
         #if TESTING
-        if host == "fixture.invalid" {
+        if host == "fixture.invalid" || host == "demo@fixture.invalid" {
             process.executableURL = URL(fileURLWithPath: "/usr/libexec/sftp-server")
             process.arguments = []
         }
@@ -119,6 +127,10 @@ final class SFTP {
         var reply = try request(type,body,102)!
         return try field(reply.bytes())
     }
+    func checkFolder(_ path:String) throws {
+        let handle = try openHandle(11,string(path))
+        _ = try request(4,handle,101)
+    }
     func list(_ path: String) throws -> [Entry] {
         let handle = try openHandle(11,string(path))
         var rows = [Entry]()
@@ -128,11 +140,15 @@ final class SFTP {
             for _ in 0..<count {
                 let name = try packet.text()
                 _ = try packet.bytes()
-                let (size,mode) = try packet.attributes()
+                let (size,mode,metadata) = try packet.attributes()
                 if name == "." || name == ".." { continue }
                 try validateName(name)
                 let kind = mode & 0xf000
-                if kind == 0x4000 || kind == 0x8000 { rows.append(Entry(name,kind == 0x4000,size)) }
+                if kind == 0x4000 || kind == 0x8000 {
+                    var item = Entry(name,kind == 0x4000,size)
+                    item.metadata = metadata
+                    rows.append(item)
+                }
             }
         }
         _ = try request(4,handle,101)

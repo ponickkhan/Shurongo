@@ -63,3 +63,9 @@ secrets.*
 *.pcap*
 *.dmp
 *.ips
+
+# Firebase client configuration is supplied only at build time.
+GoogleService-Info*.plist
+*firebase-adminsdk*.json
+client_secret*.json
+__pycache__/

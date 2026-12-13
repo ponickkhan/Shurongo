@@ -19,6 +19,7 @@ app="$tmp/Shurongo.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/Terminal"
 cp -X Assets/Shurongo-Midnight.icns "$app/Resources/Shurongo.icns"
 cp -X Assets/Shurongo-Midnight.png "$app/Resources/Brand.png"
+cp -X Assets/GoogleSignIn{,Dark}@2x.png "$app/Resources/"
 mkdir -p "$app/Resources/Terminal/Studio"
 cp -X Terminal/Studio/.zshrc "$app/Resources/Terminal/Studio/.zshrc"
 for file in LICENSE index.html session.js xterm.css xterm.js; do
@@ -84,13 +85,14 @@ cat > "$app/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.shurongo.workspace</string>
 <key>CFBundleIconFile</key><string>Shurongo.icns</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleName</key><string>Shurongo</string>
 <key>CFBundleDisplayName</key><string>Shurongo</string>
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>ShurongoReleaseTag</key><string>v0.1.0-beta.5</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>ShurongoReleaseTag</key><string>v0.1.0-beta.6</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -102,6 +104,9 @@ PLIST
 if [[ -n ${SHURONGO_UPDATE_PUBLIC_KEY:-} ]]; then
   plutil -insert ShurongoUpdateKey -string "$SHURONGO_UPDATE_PUBLIC_KEY" "$app/Info.plist"
 fi
+mkdir -p "$app/Resources/en.lproj"
+printf '%s\n' '"CFBundleDisplayName" = "Shurongo";' '"CFBundleName" = "Shurongo";' > "$app/Resources/en.lproj/InfoPlist.strings"
+python3 scripts/firebase_config.py "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
   codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$tmp/Shurongo.app"

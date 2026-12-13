@@ -2,6 +2,12 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Optional accounts and backups
+
+Shurongo sends no account requests on launch. Google sign-in uses a regular system browser session, a random state and PKCE. The browser can reuse its Google login. Signing out of Shurongo leaves the browser session intact. Email sign-in sends credentials to Firebase Authentication over HTTPS. Firebase processes account identity, email and login metadata. By default, session tokens stay in memory until sign-out or quit. If you opt into **Stay signed in on this Mac**, the Firebase refresh token is stored in this Mac’s login Keychain. Opening Account uses it to renew the session. Sign out to remove it. Connection templates are local preferences and can contain server details and SSH key references. They exclude passwords and S3 access keys. There is no analytics SDK. The Firebase Apple client configuration is public and cannot replace server-side access controls.
+
+Manual backups use AES-256-GCM with a random nonce and a key derived locally from a separate password using PBKDF2-HMAC-SHA256, 600,000 iterations and a random 16-byte salt. Online backups authenticate the Firebase user ID as additional data. Firestore stores an encrypted blob under the account ID and can observe timestamps and size. The supplied rules require verified ownership. Account compromise can still result in deletion, replacement or offline password guessing. Use strong unique passwords and keep a separate copy. Encryption does not protect an unlocked Mac, local preferences or secrets typed into metadata fields. See [configuration and verification](docs/Accounts.md).
+
 ## Live file sharing
 
 Starting a share launches the bundled croc helper. It may use LAN discovery and public croc relays. Treat transfer codes as secrets. Shurongo passes them in the child environment, never as command arguments, and discards the helper’s raw output. Copying a code puts it on the system clipboard where other apps and clipboard history may retain it. The Share page keeps up to 20 recent transfers in memory for the current window. Clear them with **Clear recent**. Codes are removed from the transfer list when each transfer ends.
@@ -16,6 +22,7 @@ The built-in editor keeps unsaved text in memory. Local and SFTP saves stage a t
 
 - Hostnames, usernames, ports, paths, profile names, key references and snippets are saved in local preferences. Snippets are plain text. Never put credentials in a snippet or connection label.
 - Linked SSH private keys stay at their original paths. Generated and imported keys use `~/.ssh/shurongo/`. Passphrase protection defaults to on. Anyone with a readable unencrypted key can use it. Unlinking an identity does not delete its files or saved passphrase.
+- SFTP password mode uses a direct OpenSSH connection and asks before trusting new host keys. Verify the fingerprint with the server administrator. Only opt in to **Remember password** on a trusted Mac. The Keychain entry is bound to the username, server and port. Turning off Remember password and saving, or removing the host, removes the saved password.
 - Saved S3 keys use macOS Keychain. Existing AWS profiles can be read from local configuration. One-time credentials stay with the open pane and any transfers using them.
 - Activity recording starts enabled. The local JSON history includes host and bucket names. It excludes terminal content, raw errors, credentials, filenames and paths. Disable or clear it from **Activity log**. Exported copies are separate.
 - OpenSSH can read your SSH configuration and update known hosts. Confirm fingerprints before trusting new servers. Saved SSH hosts can query the remote operating system on first login. Disable that option under Advanced settings if needed.

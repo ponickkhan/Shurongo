@@ -59,3 +59,52 @@ enum VaultKeychain {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("Couldn’t remove the saved keys. The connection was kept.") }
     }
 }
+
+// Distinct service and endpoint binding prevent credential reuse after an address change.
+enum SFTPKeychain {
+    private static func query(_ id:UUID) -> [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"local.shurongo.workspace.sftp",
+         kSecAttrAccount as String:id.uuidString]
+    }
+    static func save(_ password:String,id:UUID,host:Host) throws {
+        try FileLogin.validatePassword(password)
+        let data = try JSONEncoder().encode([host.endpointID,password])
+        var request = query(id)
+        request[kSecValueData as String] = data
+        request[kSecAttrLabel as String] = "Shurongo • SFTP"
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        var status = SecItemAdd(request as CFDictionary,nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query(id) as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        }
+        guard status == errSecSuccess else { throw Failure("Couldn’t save the SFTP password. Unlock Keychain or turn off Remember password.") }
+    }
+    // A host may have been removed or edited while the pane was connecting.
+    // A successful retry must not recreate a removed item or rebind another account.
+    static func replace(_ password:String,id:UUID,host:Host) throws {
+        try FileLogin.validatePassword(password)
+        _ = try read(id,host:host)
+        let data = try JSONEncoder().encode([host.endpointID,password])
+        let status = SecItemUpdate(query(id) as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        guard status == errSecSuccess else { throw Failure("Couldn’t update the saved SFTP password.") }
+    }
+    static func read(_ id:UUID,host:Host) throws -> String {
+        var request = query(id)
+        request[kSecReturnData as String] = true
+        var result:CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary,&result)
+        guard status == errSecSuccess else { throw Failure("Couldn’t read the SFTP password.") }
+        return try decode(result as? Data,host:host)
+    }
+    static func decode(_ data:Data?,host:Host) throws -> String {
+        guard let data,let values = try? JSONDecoder().decode([String].self,from:data),
+              values.count == 2,values[0] == host.endpointID else { throw Failure("Enter the password for this SFTP account.") }
+        try FileLogin.validatePassword(values[1])
+        return values[1]
+    }
+    static func remove(_ id:UUID) throws {
+        let status = SecItemDelete(query(id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("Couldn’t remove the saved SFTP password. Unlock Keychain and try again.") }
+    }
+}

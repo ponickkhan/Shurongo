@@ -104,6 +104,9 @@ struct Pane:View {
     @EnvironmentObject private var tabs:Tabs
     @EnvironmentObject private var transfers:Transfers
     @State private var confirmDisconnect = false
+    @AppStorage("files.showDates") private var showDates = true
+    @State private var properties:FileDetails?
+    private func inspect(_ entry:Entry) { properties = FileDetails(entry,in:here) }
     private func disconnect() {
         if transfers.busy { confirmDisconnect = true }
         else { pane.disconnect() }
@@ -115,6 +118,13 @@ struct Pane:View {
     var body:some View {
         VStack(spacing:0) {
             toolbar
+            if let run = here.fileLink?.run,run.phase == .running,!run.passwordIssue.isEmpty {
+                HStack {
+                    Text(run.passwordIssue).font(.callout).foregroundStyle(Ink.warning)
+                    Button { run.dismissPasswordIssue() } label: { Image(systemName:"xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                }.padding(.horizontal,14).padding(.bottom,8)
+            }
             HStack(spacing:8) {
                 pathBar
                 if here.provider != .local {
@@ -140,6 +150,7 @@ struct Pane:View {
             Text("Active and queued transfers will continue. To stop them, use the transfer manager.")
         }
         .sheet(isPresented:$pane.configure) { Connect(pane:pane,draft:pane.initialDraft ?? here) }
+        .sheet(item:$properties) { details in FileProperties(details:details) }
         .sheet(isPresented:$pane.newFolder) { FolderSheet(pane:pane) }
         .onAppear { if !pane.loading && pane.rows.isEmpty && pane.error.isEmpty { pane.load(here) } }
     }
@@ -223,10 +234,11 @@ struct Pane:View {
                 Button { pane.filter = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
             }
             Menu {
+                Toggle("Show dates",isOn:$showDates)
                 if here.provider == .local {
                     Toggle("Show hidden files",isOn:$pane.showHidden).disabled(pane.loading)
-                    Divider()
                 }
+                Divider()
                 Picker("Sort by",selection:$pane.ordering) {
                     ForEach(FileOrder.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
@@ -237,7 +249,7 @@ struct Pane:View {
     }
     private var contents:some View {
         FileTable(pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
-                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,shareFiles:{ urls in
+                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,showDates:showDates,inspect:inspect,shareFiles:{ urls in
                       tabs.sharing.choose(urls)
                       tabs.selected = "Share"
                   })
@@ -246,7 +258,7 @@ struct Pane:View {
                     ScrollView {
                         VStack(alignment:.leading,spacing:14) {
                             Label("Connecting to "+link.host.address,systemImage:"server.rack").font(.headline)
-                            SSHStatus(run:link.run)
+                            SSHStatus(run:link.run).id(link.run.id)
                         }.padding(18).frame(maxWidth:450).surface().padding(12)
                     }
                 } else if pane.loading { ProgressView("Loading…").controlSize(.small) }
@@ -256,7 +268,7 @@ struct Pane:View {
                         Text(pane.error).multilineTextAlignment(.center).textSelection(.enabled)
                         if let link = here.fileLink {
                             Button("Reconnect") {
-                                do { try pane.browse(link.host,folder:here.path) }
+                                do { try pane.browse(link.host,folder:here.path,auth:link.auth) }
                                 catch { tabs.issue = error.localizedDescription }
                             }
                             if here.path != "." && link.run.phase == .running {
@@ -277,6 +289,11 @@ struct Pane:View {
         HStack {
             Text(pane.selection.isEmpty ? "\(pane.shown.count) items" : "\(pane.selection.count) selected")
             Spacer()
+            if pane.selection.count == 1 {
+                Button { if let entry = pane.chosen.first { inspect(entry) } } label: {
+                    Image(systemName:"info.circle").font(.system(size:14)).frame(width:24,height:24)
+                }.buttonStyle(.plain).help("Properties (⌘I)").accessibilityLabel("Properties")
+            }
             if !pane.selection.isEmpty {
                 Button("Clear") { pane.selection.removeAll() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
                 Divider().frame(height:12)
@@ -323,7 +340,60 @@ struct SavedHostMenu:View {
                 }
             }
             Divider()
-            Button("Manage hosts…") { tabs.hostSearch = ""; tabs.selected = "Hosts" }
-        } label: { Label("Saved hosts",systemImage:"server.rack") }
+            Button("Manage connections…") { tabs.hostSearch = ""; tabs.selected = "Connections" }
+        } label: { Label("Saved connections",systemImage:"server.rack") }
+    }
+}
+
+
+private struct FileProperties:View {
+    let details:FileDetails
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    private var entry:Entry { details.entry }
+    private func row(_ label:String,_ value:String) -> some View {
+        GridRow(alignment:.firstTextBaseline) {
+            Text(label).foregroundStyle(Ink.quiet)
+            Text(verbatim:value).textSelection(.enabled).lineLimit(4).truncationMode(.middle)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+    private func date(_ value:Date) -> String {
+        value.formatted(date:.long,time:.standard) + " " + (TimeZone.current.abbreviation(for:value) ?? "")
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack(spacing:14) {
+                Image(systemName:entry.artwork.0).font(.system(size:24)).foregroundStyle(Ink.mint)
+                    .frame(width:48,height:48).surface(12,color:Ink.highlight)
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Properties").overline()
+                    Text(verbatim:entry.name).font(.title3.bold()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                }
+            }
+            Grid(alignment:.leading,horizontalSpacing:20,verticalSpacing:11) {
+                row("Kind",details.kind)
+                row("Location",details.origin)
+                row("Path",details.path)
+                if let size = entry.size { row("Size",formattedBytes(size)+"  ("+size.formatted()+" bytes)") }
+                Divider()
+                row("Modified",entry.metadata.modified.map(date) ?? "Unavailable")
+                if let created = entry.metadata.created { row("Created",date(created)) }
+                if let value = entry.metadata.permissions { row("Permissions",String(format:"%04o",value)) }
+                if let uid = entry.metadata.userID,let gid = entry.metadata.groupID { row("Owner / group","UID "+String(uid)+"   ·   GID "+String(gid)) }
+                if let value = entry.metadata.storageClass { row("Storage class",value) }
+                if let tag = entry.tag { row("ETag",tag) }
+            }.font(.system(size:13)).padding(16).surface()
+            HStack {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.setString(details.path,forType:.string)
+                } label: {
+                    Label(copied ? "Copied" : "Copy path",systemImage:copied ? "checkmark" : "doc.on.doc")
+                }.buttonStyle(ActionStyle(primary:false))
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width:490).formSurface().onExitCommand { dismiss() }
     }
 }

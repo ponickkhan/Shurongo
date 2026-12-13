@@ -68,10 +68,14 @@ struct S3Form: View {
 }
 
 struct ConnectionEditor: View {
+    @EnvironmentObject private var tabs:Tabs
     @Environment(\.dismiss) private var dismiss
     @State var item:SavedConnection
     @State private var login = FileLogin()
     let existing:Bool
+    let copying:Bool
+    let useProfile:Bool
+    @FocusState private var nameFocused:Bool
     let groups:[String]
     let save:(SavedConnection)->Void
     @State private var address = ""
@@ -80,51 +84,71 @@ struct ConnectionEditor: View {
     @State private var issue = ""
     @State private var checking = false
     var body:some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:item.location.provider == .sftp ? 12 : 16) {
             HStack(spacing:12) {
-                Image(systemName:item.location.provider == .s3 ? "cloud.fill" : "server.rack").foregroundStyle(Ink.mint).font(.system(size:22)).frame(width:44,height:44).surface(12,color:Ink.accent.opacity(0.17))
-                VStack(alignment:.leading,spacing:4) {
-                    Text("HOSTS").overline()
-                    Text((existing ? "Edit " : "New ")+item.location.providerTitle+" host").font(.title2.bold())
-                }
+                ConnectionMark(kind:item.location.provider == .s3 ? .s3 : .sftp)
+                Text((copying ? "Duplicate " : existing ? "Edit " : "New ")+item.location.providerTitle+" connection")
+                    .font(.system(size:20,weight:.semibold)).tracking(-0.4)
             }
-            Text("CONNECTION NAME").overline()
-            TextField("Connection name, e.g. Work files",text:$item.name)
-            if !existing {
-                ChoiceStrip("Service",$item.location.provider,[.s3,.sftp]) { $0 == .s3 ? "Amazon S3" : "SFTP" }
-                    .onChange(of:item.location.provider) { _, type in
-                    item.location = Location(provider:type,path:type == .sftp ? "." : "")
-                    issue = ""
-                }
+            VStack(alignment:.leading,spacing:6) {
+                Text("Connection name").font(.system(size:13,weight:.medium)).foregroundStyle(Ink.quiet)
+                TextField(item.location.provider == .sftp ? "Use server name" : "Work files",text:$item.name)
+                    .accessibilityLabel("Connection name").focused($nameFocused)
             }
             if item.location.provider == .s3 {
                 S3Form(address:$address,profile:$item.location.account,region:$item.location.region,mode:$mode,keys:$keys,endpoint:$item.location.endpoint,stored:item.hasKeys)
-                if mode == .keys { Text("Save stores these keys in macOS Keychain on this Mac. Temporary keys still expire.").font(.caption).foregroundStyle(Ink.quiet) }
+                if mode == .keys { Text(copying ? "Enter new keys for this copy or choose an AWS profile." : "Save stores these keys in macOS Keychain on this Mac. Temporary keys still expire.").font(.caption).foregroundStyle(Ink.quiet) }
                 if item.hasKeys && mode == .profile { Text("Saving a profile removes this connection’s Keychain entry.").foregroundStyle(Ink.warning) }
             } else {
-                FileLoginForm(login:$login,location:$item.location)
+                FileLoginForm(login:$login,location:$item.location,saving:true,stored:item.hasPassword == true,copying:copying)
             }
             HStack(spacing:14) {
                 Text("Group").foregroundStyle(Ink.quiet)
                 HostGroupField(name:Binding(get:{ item.group ?? "" },set:{ item.group = $0 }),groups:groups)
                 Toggle("Favorite",isOn:$item.favorite)
             }
-            if !issue.isEmpty { Text(issue).lineLimit(4).textSelection(.enabled) }
+            if !issue.isEmpty { Text(issue).lineLimit(4).foregroundStyle(item.location.provider == .sftp ? Ink.warning : Ink.white).textSelection(.enabled) }
             HStack {
+                TestConnectionButton {
+                    let location = try resolved()
+                    if location.provider == .sftp {
+                        let saved = login.usePassword && login.password.isEmpty && login.remember && item.hasPassword == true
+                        if saved && (item.location.account != location.account || item.location.sftpPort != location.sftpPort) {
+                            throw Failure("Enter the password for the new account or turn off Remember password.")
+                        }
+                        return .files(location,password:login.password,savedID:saved ? item.id : nil)
+                    }
+                    return .files(location,password:"",savedID:mode == .existing ? item.id : nil)
+                }
                 if item.location.provider == .s3 && (mode == .profile || (item.location.endpoint ?? "").isEmpty) {
                     Button(checking ? "Checking…" : "Check identity") { check() }
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
-                Button("Save") { commit() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
-                    .disabled(item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                if item.location.provider == .sftp {
+                    if copying {
+                        SaveCopyActions(commit:commit)
+                    } else {
+                        Button("Save") { commit() }.buttonStyle(ActionStyle(primary:false))
+                        Button("Save & Connect") { commit(connect:true) }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                    }
+                } else {
+                    Button(copying ? "Save copy" : "Save") { commit() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                        .disabled(item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
             }
-        }.padding(26).frame(width:504).formSurface().disabled(checking).interactiveDismissDisabled(checking)
+        }.padding(26).frame(width:item.location.provider == .sftp ? 548 : 504).formSurface().disabled(checking).interactiveDismissDisabled(checking)
         .onAppear {
-            if item.location.provider == .sftp { login.load(item.location) }
+            if item.location.provider == .sftp {
+                login.load(item.location)
+                login.remember = item.hasPassword == true
+                login.localFolder = item.localFolder ?? ""
+                if item.location.path == "." { item.location.path = "" }
+            }
             originalEndpoint = item.location.endpoint
             address = item.location.bucket.isEmpty ? "" : item.location.label
-            mode = item.hasKeys ? .existing : existing ? .profile : .keys
+            mode = item.hasKeys ? .existing : (existing || useProfile) && !item.usesAccessKeys ? .profile : .keys
+            if copying { nameFocused = true }
         }
         .onChange(of:item.location) { _,_ in issue = "" }
         .onChange(of:keys) { _,_ in issue = "" }
@@ -169,18 +193,40 @@ struct ConnectionEditor: View {
             }
         } catch { issue = error.localizedDescription }
     }
-    func commit() {
+    func commit(connect:Bool = false) {
         do {
             var location = try resolved()
+            if location.provider == .sftp {
+                let local = try login.localPath()
+                let remember = login.usePassword && login.remember
+                let host = Host(address:location.account,port:location.sftpPort.map(String.init) ?? "")
+                if remember {
+                    if !login.password.isEmpty {
+                        try SFTPKeychain.save(login.password,id:item.id,host:host)
+                    } else if item.hasPassword != true || item.location.account != location.account || item.location.sftpPort != location.sftpPort {
+                        throw Failure("Enter the password for this account or turn off Remember password.")
+                    }
+                } else if item.hasPassword == true {
+                    try SFTPKeychain.remove(item.id)
+                }
+                item.hasPassword = remember ? true : nil
+                item.localFolder = local
+                if item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { item.name = host.hostname }
+            }
             let keepKeys = location.provider == .s3 && mode != .profile
             if let credentials = location.credentials { try VaultKeychain.save(credentials,id:item.id) }
             if item.hasKeys && !keepKeys { try VaultKeychain.remove(item.id) }
             location.credentials = nil
             item.group = HostDirectory.groupName(item.group ?? "",among:groups)
             item.location = location
+            item.askForKeys = nil
             item.hasKeys = keepKeys
-            save(item)
+            let entry = item
+            let password = login.usePassword && connect ? login.password : ""
+            login.password = ""
+            save(entry)
             dismiss()
+            if connect { DispatchQueue.main.async { tabs.openFiles(entry,in:tabs.right,password:password) } }
         } catch { issue = error.localizedDescription }
     }
 }
@@ -192,12 +238,21 @@ struct S3UnlockRequest:Identifiable {
 }
 
 extension Tabs {
-    func openFiles(_ item:SavedConnection,in pane:Browser) {
+    func openFiles(_ item:SavedConnection,in pane:Browser,password:String = "") {
         guard !pane.loading else {
             issue = "Wait for the current folder to load or disconnect first."
             return
         }
-        if item.hasKeys {
+        if item.location.provider == .sftp {
+            do {
+                try pane.browseSFTP(item.location,name:item.name,savedID:item.hasPassword == true ? item.id : nil,password:password)
+                let other = pane === right ? left : right
+                if let path = item.localFolder,other.location.provider == .local,!other.loading {
+                    other.load(Location(path:path))
+                }
+                selected = "Files"
+            } catch { issue = error.localizedDescription }
+        } else if item.usesAccessKeys {
             guard item.location.provider == .s3 else { issue = "Check the saved connection type."; return }
             unlock = S3UnlockRequest(entry:item,pane:pane)
         } else {
@@ -209,6 +264,7 @@ extension Tabs {
 
 struct S3UnlockSheet:View {
     let request:S3UnlockRequest
+    @AppStorage("vault.connections.v1") private var stored = Data()
     @EnvironmentObject private var tabs:Tabs
     @State private var issue = ""
     @State private var entering = false
@@ -239,8 +295,8 @@ struct S3UnlockSheet:View {
                 }
                 SecureField("Secret access key",text:$keys.secret)
                 SecureField("Session token, if temporary",text:$keys.token)
-                Toggle("Save replacement keys in macOS Keychain",isOn:$remember)
-                Text(remember ? "This replaces the saved keys for this host." : "Use these keys for this session only. Saved keys stay unchanged.")
+                Toggle(entry.hasKeys ? "Save replacement keys in macOS Keychain" : "Save keys in macOS Keychain",isOn:$remember)
+                Text(!entry.hasKeys ? "This copy needs its own access keys." : remember ? "This replaces the saved keys for this host." : "Use these keys for this session only. Saved keys stay unchanged.")
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
             if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true).textSelection(.enabled) }
@@ -249,7 +305,7 @@ struct S3UnlockSheet:View {
                 Spacer()
                 if !busy {
                     if entering {
-                        Button("Back") { entering = false; remember = false; keys = SessionKeys(); issue = "" }
+                        if entry.hasKeys { Button("Back") { entering = false; remember = false; keys = SessionKeys(); issue = "" } }
                         Button(remember ? "Save and connect" : "Connect once") { Task { await connect(read:false) } }
                             .buttonStyle(ActionStyle()).disabled(keys.access.isEmpty || keys.secret.isEmpty)
                     } else {
@@ -259,7 +315,10 @@ struct S3UnlockSheet:View {
                 }
             }
         }.padding(24).frame(width:480).formSurface().interactiveDismissDisabled(busy)
-            .task { await connect(read:true) }
+            .task {
+                if entry.askForKeys == true { entering = true; busy = false }
+                else { await connect(read:true) }
+            }
     }
 
     @MainActor private func connect(read:Bool) async {
@@ -277,6 +336,16 @@ struct S3UnlockSheet:View {
                 try credentials.validate()
                 if remember {
                     try await Task.detached(priority:.userInitiated) { try VaultKeychain.save(credentials,id:id) }.value
+                    if entry.askForKeys == true {
+                        var entries = try JSONDecoder().decode([SavedConnection].self,from:stored)
+                        guard let index = entries.firstIndex(where:{ $0.id == id && $0.location == entry.location && $0.askForKeys == true }) else {
+                            try VaultKeychain.remove(id)
+                            throw Failure("The connection changed. Reopen it to save your keys.")
+                        }
+                        entries[index].askForKeys = nil
+                        entries[index].hasKeys = true
+                        stored = try JSONEncoder().encode(entries)
+                    }
                 }
             }
             guard tabs.unlock?.id == request.id,!Task.isCancelled else { return }

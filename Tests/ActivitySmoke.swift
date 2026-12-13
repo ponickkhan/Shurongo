@@ -21,6 +21,14 @@ import Foundation
     precondition(!restored.enabled && restored.events.count == 2 && restored.events.last?.target == "fixture.invalid:2222")
     let filtered = restored.events.filter { $0.matches("BUCKET",area:.files,outcome:.failed,since:.distantPast) }
     precondition(filtered.count == 1 && !filtered[0].matches("",area:nil,outcome:nil,since:.distantFuture))
+    let previous = ActivityEvent(id:UUID(),date:.distantPast,area:.hosts,action:"Added",target:"example.invalid",outcome:.success)
+    for term in ["hosts","CONNECTIONS"] {
+        precondition(previous.matches(term,area:.hosts,outcome:.success,since:nil))
+    }
+    let sections = ActivityDay.sections([previous,filtered[0],filtered[0]])
+    precondition(sections.count == 2 && sections[0].events.count == 2 && sections[1].events[0].id == previous.id)
+    precondition(ActivityDay.sections([]).isEmpty)
+    print("PASS activity sections and search across current and legacy area labels")
     let exported = try ActivityLog.export(filtered)
     let disk = try Data(contentsOf:file)
     for data in [disk,exported] {

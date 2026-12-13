@@ -5,12 +5,16 @@ private let transferType = NSPasteboard.PasteboardType("local.shurongo.file-tran
 
 final class FileListTable:NSTableView {
     var openItem:(()->Void)?
+    var showInfo:(()->Void)?
     var allFiles:(()->Void)?
     var paneID = ""
     override func selectAll(_ sender:Any?) { allFiles?() }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "a" { allFiles?(); return true }
+           let key = event.charactersIgnoringModifiers {
+            if key == "a" { allFiles?(); return true }
+            if key == "i",numberOfSelectedRows == 1 { showInfo?(); return true }
+        }
         return super.performKeyEquivalent(with:event)
     }
     var context:((Int)->NSMenu?)?
@@ -39,11 +43,13 @@ private final class FileCell:NSTableCellView {
     let check = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     let icon = NSImageView()
     let title = NSTextField(labelWithString:"")
+    let timestamp = NSTextField(labelWithString:"")
+    lazy var titleCenter = title.centerYAnchor.constraint(equalTo:centerYAnchor)
     let size = NSTextField(labelWithString:"")
     let action = NSButton()
     override init(frame:NSRect) {
         super.init(frame:frame)
-        for view in [check,icon,title,size,action] {
+        for view in [check,icon,title,timestamp,size,action] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -51,6 +57,10 @@ private final class FileCell:NSTableCellView {
         title.lineBreakMode = .byTruncatingMiddle
         title.maximumNumberOfLines = 1
         title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        timestamp.font = .monospacedDigitSystemFont(ofSize:11.5,weight:.regular)
+        timestamp.lineBreakMode = .byTruncatingTail
+        timestamp.maximumNumberOfLines = 1
+        timestamp.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         size.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
         size.textColor = NSColor(Ink.quiet)
         size.setContentCompressionResistancePriority(.required,for:.horizontal)
@@ -65,7 +75,10 @@ private final class FileCell:NSTableCellView {
             check.widthAnchor.constraint(equalToConstant:18),
             icon.centerYAnchor.constraint(equalTo:centerYAnchor),icon.leadingAnchor.constraint(equalTo:check.trailingAnchor,constant:7),
             icon.widthAnchor.constraint(equalToConstant:18),icon.heightAnchor.constraint(equalToConstant:18),
-            title.leadingAnchor.constraint(equalTo:icon.trailingAnchor,constant:10),title.centerYAnchor.constraint(equalTo:centerYAnchor),
+            title.leadingAnchor.constraint(equalTo:icon.trailingAnchor,constant:10),titleCenter,
+            timestamp.leadingAnchor.constraint(equalTo:title.leadingAnchor),
+            timestamp.centerYAnchor.constraint(equalTo:centerYAnchor,constant:10),
+            timestamp.trailingAnchor.constraint(lessThanOrEqualTo:action.leadingAnchor,constant:-4),
             title.trailingAnchor.constraint(lessThanOrEqualTo:size.leadingAnchor,constant:-7),
             size.centerYAnchor.constraint(equalTo:centerYAnchor),size.trailingAnchor.constraint(equalTo:action.leadingAnchor,constant:-6),
             action.centerYAnchor.constraint(equalTo:centerYAnchor),action.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-5),
@@ -88,6 +101,8 @@ struct FileTable:NSViewRepresentable {
     let review:([Entry])->Void
     let drop:()->Void
     let finderDrop:([URL])->Void
+    let showDates:Bool
+    let inspect:(Entry)->Void
     let shareFiles:([URL])->Void
 
     func makeCoordinator() -> Controller { Controller(self) }
@@ -100,7 +115,7 @@ struct FileTable:NSViewRepresentable {
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
         table.style = .inset
-        table.rowHeight = 36
+        table.rowHeight = showDates ? 46 : 36
         table.backgroundColor = .clear
         table.focusRingType = .none
         table.dataSource = controller
@@ -110,6 +125,7 @@ struct FileTable:NSViewRepresentable {
         table.paneID = pane.dragID
         table.allFiles = { [weak controller] in controller?.owner.pane.selectFiles() }
         table.openItem = { [weak controller] in controller?.openEntry() }
+        table.showInfo = { [weak controller] in controller?.properties() }
         table.context = { [weak controller] index in controller?.menu(index) }
         table.registerForDraggedTypes([transferType,.fileURL])
         table.setDraggingSourceOperationMask(.copy,forLocal:true)
@@ -138,10 +154,12 @@ struct FileTable:NSViewRepresentable {
             guard let table else { return }
             let path = next.pane.location.label
             let theme = Appearance.shared.theme
-            let reload = theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || owner.canTransfer != next.canTransfer
+            let datesChanged = owner.showDates != next.showDates
+            let reload = datesChanged || theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || owner.canTransfer != next.canTransfer
             owner = next
             syncing = true
             defer { syncing = false }
+            if datesChanged { table.rowHeight = next.showDates ? 46 : 36 }
             if reload {
                 previousTheme = theme
                 loaded = true
@@ -178,7 +196,13 @@ struct FileTable:NSViewRepresentable {
             cell.check.action = #selector(toggle(_:))
             cell.check.toolTip = "Select " + entry.name
             cell.title.stringValue = entry.name.isEmpty ? "(empty prefix)" : entry.name
-            cell.toolTip = entry.name
+            let date = entry.metadata.modified ?? entry.metadata.created
+            let dateLabel = entry.metadata.modified != nil ? "Modified" : "Created"
+            cell.timestamp.isHidden = !owner.showDates || date == nil
+            cell.titleCenter.constant = cell.timestamp.isHidden ? 0 : -8
+            cell.timestamp.textColor = NSColor(Ink.quiet)
+            cell.timestamp.stringValue = date.map { dateLabel+" "+$0.formatted(date:.abbreviated,time:.shortened) } ?? ""
+            cell.toolTip = entry.name + (date.map { "\n"+dateLabel+" "+$0.formatted(date:.long,time:.standard) } ?? "")
             cell.title.textColor = entry.id == owner.reveal ? NSColor(Ink.mint) : NSColor(Ink.white)
             cell.size.textColor = NSColor(Ink.quiet)
             cell.size.stringValue = entry.size.map(formattedBytes) ?? ""
@@ -221,6 +245,10 @@ struct FileTable:NSViewRepresentable {
                 DraftEditor.open(owner.pane,file)
             } else { activate() }
         }
+        @objc func properties() {
+            guard let table,table.numberOfSelectedRows == 1,owner.entries.indices.contains(table.selectedRow) else { return }
+            owner.inspect(owner.entries[table.selectedRow])
+        }
         @objc func external() {
             if let file = owner.pane.chosen.first { DraftEditor.open(owner.pane,file,external:true) }
         }
@@ -248,6 +276,11 @@ struct FileTable:NSViewRepresentable {
                         option("Share with code…",#selector(shareSelection))
                     }
                     if owner.canTransfer { option(actionTitle+"…",#selector(activate)) }
+                }
+                if table?.numberOfSelectedRows == 1 {
+                    menu.addItem(.separator())
+                    let info = menu.addItem(withTitle:"Properties…",action:#selector(properties),keyEquivalent:"i")
+                    info.target = self
                 }
                 option("Copy path",#selector(copyPath))
             }

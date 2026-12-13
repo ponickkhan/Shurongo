@@ -7,3 +7,5 @@ The macOS OpenSSH tools are invoked from the operating system. They are not dist
 The terminal license applies to the identified third-party components. Shurongo is distributed under the [MIT license](LICENSE).
 
 Shurongo Beta 5 embeds [croc 11.5.4](https://github.com/schollz/croc/tree/v11.5.4) as a separate executable. Its [MIT license](ThirdParty/croc-LICENSE) is also included in the app under `Contents/Resources/croc-LICENSE`.
+
+The light and dark [Sign in with Google buttons](https://developers.google.com/identity/branding-guidelines) are provided by Google and used unmodified. The Google name and logo are trademarks of Google LLC.

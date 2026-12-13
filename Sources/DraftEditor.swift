@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
     private let scroll = NSTextView.scrollableTextView()
     private var text:NSTextView { scroll.documentView as! NSTextView }
     private let status = NSTextField(wrappingLabelWithString:"")
+    private let cursor = NSTextField(labelWithString:"Ln 1   Col 1")
+    private lazy var gutter = DraftRuler(scrollView:scroll,orientation:.verticalRuler)
     private let save = NSButton()
     private let external = NSButton()
     private let spinner = NSProgressIndicator()
@@ -80,8 +82,16 @@ import UniformTypeIdentifiers
         spinner.isDisplayedWhenStopped = false
         status.font = .systemFont(ofSize:12)
         status.maximumNumberOfLines = 3
-        let header = NSStackView(views:[name,external,save])
-        let footer = NSStackView(views:[spinner,status])
+        let find = NSButton(image:NSImage(systemSymbolName:"magnifyingglass",accessibilityDescription:"Find")!,target:self,action:#selector(showFind(_:)))
+        find.toolTip = "Find (⌘F)"
+        find.keyEquivalent = "f"
+        find.keyEquivalentModifierMask = .command
+        find.bezelStyle = .rounded
+        cursor.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
+        cursor.textColor = .secondaryLabelColor
+        cursor.setContentCompressionResistancePriority(.required,for:.horizontal)
+        let header = NSStackView(views:[name,NSView(),find,external,save])
+        let footer = NSStackView(views:[spinner,status,NSView(),cursor])
         for row in [header,footer] {
             row.orientation = .horizontal
             row.spacing = 10
@@ -101,6 +111,7 @@ import UniformTypeIdentifiers
             footer.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-10)
         ])
         scroll.borderType = .lineBorder
+        name.widthAnchor.constraint(greaterThanOrEqualToConstant:180).isActive = true
         text.isRichText = false
         if #available(macOS 15.0, *) { text.writingToolsBehavior = .none }
         text.importsGraphics = false
@@ -120,6 +131,39 @@ import UniformTypeIdentifiers
         text.textContainerInset = NSSize(width:16,height:15)
         text.font = .monospacedSystemFont(ofSize:14,weight:.regular)
         text.delegate = self
+        gutter.clientView = text
+        applyTheme()
+        NotificationCenter.default.addObserver(self,selector:#selector(applyTheme),name:Appearance.didChange,object:nil)
+        gutter.clipsToBounds = true
+        gutter.ruleThickness = 62
+        scroll.hasVerticalRuler = true
+        scroll.verticalRulerView = gutter
+        scroll.rulersVisible = true
+        text.textStorage?.delegate = gutter
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self,selector:#selector(redrawGutter),name:NSView.boundsDidChangeNotification,object:scroll.contentView)
+    }
+    @objc private func applyTheme() {
+        window.appearance = NSAppearance(named:Appearance.shared.theme == .clean ? .aqua : .darkAqua)
+        window.backgroundColor = NSColor(Ink.bar)
+        text.backgroundColor = NSColor(Ink.canvas)
+        text.textColor = NSColor(Ink.white)
+        text.insertionPointColor = NSColor(Ink.white)
+        gutter.fill = NSColor(Ink.bar)
+        redrawGutter()
+    }
+    @objc private func redrawGutter() { gutter.needsDisplay = true }
+    @objc private func showFind(_ sender:NSButton) {
+        window.makeFirstResponder(text)
+        sender.tag = NSTextFinder.Action.showFindInterface.rawValue
+        text.performTextFinderAction(sender)
+    }
+    private func updateCursor() {
+        cursor.stringValue = gutter.position(text)
+        redrawGutter()
+    }
+    func textViewDidChangeSelection(_ notification:Notification) {
+        updateCursor()
     }
     private func update(_ message:String,error:Bool = false) {
         status.stringValue = message
@@ -138,6 +182,7 @@ import UniformTypeIdentifiers
         let normalized = raw.replacingOccurrences(of:"\r\n",with:"\n")
         crlf = raw.contains("\r\n") && !raw.replacingOccurrences(of:"\r\n",with:"").contains("\n")
         text.string = crlf ? normalized : raw
+        updateCursor()
         text.undoManager?.removeAllActions()
         window.makeFirstResponder(text)
     }
@@ -165,7 +210,7 @@ import UniformTypeIdentifiers
             } catch { update(error.localizedDescription,error:true) }
         }
     }
-    func textDidChange(_ notification:Notification) { changed() }
+    func textDidChange(_ notification:Notification) { updateCursor(); changed() }
     func controlTextDidChange(_ obj:Notification) { changed() }
     private func changed() {
         dirty = true
@@ -269,5 +314,58 @@ import UniformTypeIdentifiers
     func windowWillClose(_ notification:Notification) {
         removeDraft()
         Self.editors.removeValue(forKey:ObjectIdentifier(self))
+    }
+}
+
+// Only draw the first visual fragment of each logical line, including the empty
+// line after a final newline. Ruler coordinates track both scrolling and Find.
+@MainActor private final class DraftRuler:NSRulerView,@preconcurrency NSTextStorageDelegate {
+    var fill = NSColor.textBackgroundColor
+    private var lines = DraftLines()
+    override var isFlipped:Bool { true }
+
+    func textStorage(_ textStorage:NSTextStorage,didProcessEditing mask:NSTextStorageEditActions,
+                     range editedRange:NSRange,changeInLength delta:Int) {
+        if mask.contains(.editedCharacters) {
+            lines.invalidate(from:editedRange.location)
+            needsDisplay = true
+        }
+    }
+    func position(_ text:NSTextView) -> String {
+        guard let source = text.textStorage?.mutableString else { return "" }
+        let offset = min(source.length,text.selectedRange().location)
+        let line = lines.line(at:offset,in:source)
+        let column = source.substring(with:NSRange(location:line.start,length:offset-line.start)).count + 1
+        return "Ln \(line.number)   Col \(column)"
+    }
+    override func drawHashMarksAndLabels(in rect:NSRect) {
+        guard let text = clientView as? NSTextView,let layout = text.layoutManager,
+              let container = text.textContainer,let source = text.textStorage?.mutableString else { return }
+        fill.setFill()
+        bounds.fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x:bounds.maxX-1,y:bounds.minY,width:1,height:bounds.height).fill()
+        let origin = text.textContainerOrigin
+        let visible = text.visibleRect.offsetBy(dx:-origin.x,dy:-origin.y)
+        let glyphs = layout.glyphRange(forBoundingRect:visible,in:container)
+        let current = lines.line(at:text.selectedRange().location,in:source).number
+        let font = NSFont.monospacedDigitSystemFont(ofSize:12,weight:.regular)
+        func mark(_ offset:Int,_ fragment:NSRect) {
+            let line = lines.line(at:offset,in:source)
+            guard offset == line.start else { return }
+            let label = String(line.number) as NSString
+            let attributes:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:line.number == current ? NSColor.labelColor : NSColor.secondaryLabelColor]
+            let size = label.size(withAttributes:attributes)
+            let y = convert(NSPoint(x:0,y:origin.y+fragment.midY),from:text).y
+            label.draw(at:NSPoint(x:bounds.width-size.width-10,y:round(y-size.height/2)),withAttributes:attributes)
+        }
+        if glyphs.length > 0 {
+            layout.enumerateLineFragments(forGlyphRange:glyphs) { _,used,_,range,_ in
+                mark(layout.characterIndexForGlyph(at:range.location),used)
+            }
+        }
+        if layout.extraLineFragmentTextContainer === container {
+            mark(source.length,layout.extraLineFragmentRect)
+        }
     }
 }

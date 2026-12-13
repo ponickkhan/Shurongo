@@ -8,9 +8,13 @@ struct SavedConnection: Identifiable, Codable {
     var favorite = false
     // Older S3 and SFTP records have no group field.
     var group:String?
+    var localFolder:String?
+    var hasPassword:Bool?
+    var askForKeys:Bool?
+    var usesAccessKeys:Bool { hasKeys || askForKeys == true }
 }
 
-enum DirectoryItem:Identifiable {
+enum DirectoryItem:Identifiable,Codable {
     case ssh(Host), file(SavedConnection)
     var id:UUID {
         switch self { case .ssh(let h): return h.id; case .file(let h): return h.id }
@@ -70,5 +74,154 @@ struct HostDirectory {
             let order = $0.title.localizedStandardCompare($1.title)
             return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
         }
+    }
+}
+
+// Prepare independent drafts. Only the editors persist them or start sessions.
+struct ConnectionCopies {
+    let hosts:[Host]
+    let files:[SavedConnection]
+    let tunnels:[Tunnel]
+
+    private func name(_ title:String,among names:[String]) -> String {
+        let base = title.replacingOccurrences(of:" copy( [0-9]+)?$",with:"",options:[.regularExpression,.caseInsensitive])
+        let used = Set(names.map { $0.lowercased() })
+        var candidate = base+" copy"
+        var index = 2
+        while used.contains(candidate.lowercased()) {
+            candidate = base+" copy "+String(index)
+            index += 1
+        }
+        return candidate
+    }
+
+    private var connectionNames:[String] { hosts.map(\.title) + files.map(\.name) }
+
+    // Local and SOCKS listeners share the Mac. Reverse forwards listen on the server.
+    func usedPorts(remote:Bool = false,except id:UUID? = nil) -> Set<UInt16> {
+        let rules = tunnels.filter { $0.id != id }.map(\.rule) + hosts.filter { $0.id != id }.compactMap(\.forwarding)
+        return Set(rules.filter { ($0.kind == .remote) == remote }.compactMap { UInt16($0.listen) })
+    }
+
+    private func duplicateRule(_ rule:Forward) -> Forward {
+        var copy = rule
+        let used = usedPorts(remote:rule.kind == .remote)
+        let current = UInt16(rule.listen) ?? 1023
+        var candidate = current
+        for _ in 0...used.count {
+            candidate = candidate == .max ? 1024 : candidate + 1
+            if candidate != current && !used.contains(candidate) {
+                copy.listen = String(candidate)
+                return copy
+            }
+        }
+        copy.listen = ""
+        return copy
+    }
+
+    func host(_ source:Host) -> Host {
+        var copy = source
+        copy.id = UUID()
+        copy.name = name(source.title,among:connectionNames)
+        copy.forwarding = source.forwarding.map(duplicateRule)
+        return copy
+    }
+
+    func file(_ source:SavedConnection) -> SavedConnection {
+        var copy = source
+        copy.id = UUID()
+        copy.name = name(source.name.isEmpty ? source.location.label : source.name,among:connectionNames)
+        copy.askForKeys = source.usesAccessKeys ? true : nil
+        copy.hasKeys = false
+        copy.hasPassword = nil
+        copy.location.credentials = nil
+        copy.location.fileLink = nil
+        return copy
+    }
+
+    func batch(_ selection:[DirectoryItem]) -> [DirectoryItem] {
+        var servers = hosts, storage = files
+        return selection.map { item in
+            let current = ConnectionCopies(hosts:servers,files:storage,tunnels:tunnels)
+            switch item {
+            case .ssh(let host):
+                let copy = current.host(host)
+                servers.append(copy)
+                return .ssh(copy)
+            case .file(let file):
+                let copy = current.file(file)
+                storage.append(copy)
+                return .file(copy)
+            }
+        }
+    }
+
+    func tunnel(_ source:Tunnel) -> Tunnel {
+        var copy = source
+        copy.id = UUID()
+        copy.name = name(source.title,among:tunnels.map(\.title))
+        copy.rule = duplicateRule(source.rule)
+        if var server = source.server {
+            server.id = UUID()
+            copy.server = server
+            copy.hostID = server.id
+        }
+        return copy
+    }
+}
+
+struct ConnectionTemplate:Identifiable,Codable {
+    static let storage = "connectionTemplates.v1"
+    let id:UUID
+    var name:String
+    let source:DirectoryItem
+
+    init(name:String,item:DirectoryItem) {
+        id = UUID()
+        self.name = name
+        switch item {
+        case .ssh(var host):
+            host.id = id
+            host.system = nil
+            source = .ssh(host)
+        case .file(var file):
+            file.id = id
+            file.hasPassword = nil
+            file.location.credentials = nil
+            file.location.fileLink = nil
+            // hasKeys only identifies the sign-in method. Never use a template ID for a Keychain lookup.
+            source = .file(file)
+        }
+    }
+}
+
+enum LocalPort {
+    enum Status { case free, busy, unknown }
+    // Probe only the loopback interface used by OpenSSH. Never accept connections.
+    static func status(_ port:UInt16) -> Status {
+        guard port != 0 else { return .unknown }
+        let fd = socket(AF_INET,SOCK_STREAM,0)
+        guard fd >= 0 else { return .unknown }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+        let result = withUnsafePointer(to:&address) {
+            $0.withMemoryRebound(to:sockaddr.self,capacity:1) {
+                Darwin.bind(fd,$0,socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if result == 0 { return .free }
+        return errno == EADDRINUSE ? .busy : .unknown
+    }
+    static func suggestion(after port:UInt16,excluding used:Set<UInt16>,probe:(UInt16)->Status = status) -> UInt16? {
+        var next = port
+        for _ in 0..<min(65535,used.count + 64) {
+            next = next == .max ? 1024 : next + 1
+            if next != port && !used.contains(next) && probe(next) == .free { return next }
+        }
+        return nil
     }
 }

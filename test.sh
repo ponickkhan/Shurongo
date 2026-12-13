@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 mkdir -p build
 export CLANG_MODULE_CACHE_PATH="$PWD/build/modules"
 clang -c Sources/PTY.c -o build/PTY-test.o
-common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,TextFile,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun}.swift)
+common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,TextFile,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun,VaultKeychain}.swift)
 compiler=$(swiftc --version 2>&1)
 suite() {
   local output="build/$1" start=$SECONDS key
@@ -56,8 +56,10 @@ finally:
 PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
-suite smoke -D TESTING "${common[@]}" Sources/HostDirectory.swift Sources/VaultKeychain.swift Tests/Smoke.swift
+suite smoke -D TESTING "${common[@]}" Sources/HostDirectory.swift Tests/Smoke.swift
 suite share-smoke -D TESTING "${common[@]}" Sources/Share.swift Tests/ShareSmoke.swift
 suite shell-smoke -D TESTING "${common[@]}" Sources/{Browser,Activity}.swift Tests/{ShellSmoke,ActivitySmoke}.swift
 suite storage-smoke "${common[@]}" Tests/StorageSmoke.swift
 suite update-smoke -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tests/UpdateSmoke.swift
+suite account-smoke -D TESTING "${common[@]}" Sources/{HostDirectory,CloudAccount,ConnectionBackup}.swift Tests/AccountSmoke.swift
+suite appearance-smoke -parse-as-library Sources/Appearance.swift Tests/AppearanceSmoke.swift

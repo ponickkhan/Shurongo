@@ -7,7 +7,7 @@ enum SessionPhase:String {
     var ended:Bool { self == .failed || self == .disconnected }
     var color:Color {
         switch self {
-        case .connected: return Ink.mint
+        case .connected: return Ink.live
         case .failed,.connecting: return Ink.warning
         default: return Ink.quiet
         }
@@ -184,8 +184,10 @@ struct TerminalView: NSViewRepresentable {
 
 @MainActor final class Tabs: ObservableObject {
     let sharing = ShareCenter()
+    let left = Browser(fm.homeDirectoryForCurrentUser.path)
     let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
-    @Published var selected = "Hosts"
+    @Published var palette = false
+    @Published var selected = "Connections"
     @Published var unlock:S3UnlockRequest?
     @Published var hostSearch = ""
     @Published var hostGroup:String?
@@ -292,7 +294,7 @@ struct TerminalView: NSViewRepresentable {
         separate(session)
         session.stop()
         sessions.removeAll { $0.id == session.id }
-        if selected == session.id.uuidString { selected = other?.id.uuidString ?? sessions.last?.id.uuidString ?? "Hosts" }
+        if selected == session.id.uuidString { selected = other?.id.uuidString ?? sessions.last?.id.uuidString ?? "Connections" }
     }
 }
 

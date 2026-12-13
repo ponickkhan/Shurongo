@@ -35,6 +35,17 @@ final class RangeFixture:URLProtocol {
         let result = try p.resolve("demo",env:[:])
         precondition(result.0.access == "test" && result.1 == "us-west-2")
         let location = try Location.s3("s3://example-bucket/Team/",credentials:keys)
+        let probe = try S3Client(location) { req,out in
+            precondition(out == nil && req.httpMethod == "GET")
+            let query = URLComponents(url:req.url!,resolvingAgainstBaseURL:false)!.queryItems!
+            precondition(query.contains(URLQueryItem(name:"max-keys",value:"1")))
+            precondition(query.contains(URLQueryItem(name:"prefix",value:"Team/")))
+            return AWSReply(status:200,data:Data("<ListBucketResult/>".utf8),region:nil,tag:nil)
+        }
+        try probe.checkFolder(location.path)
+        let denied = try S3Client(location) { _,_ in AWSReply(status:403,data:Data(),region:nil,tag:nil) }
+        do { try denied.checkFolder(location.path); fatalError("Access denial accepted") } catch {}
+        print("PASS scoped S3 listing check with one result and access denial")
         var custom = location
         custom.endpoint = "https://storage.example.com:9443"
         let compatible = try S3Client(custom) { request,_ in
@@ -243,7 +254,7 @@ final class RangeFixture:URLProtocol {
                 precondition(req.url!.host == "example-bucket.s3.us-west-2.amazonaws.com")
                 if calls == 2 { return reply("<ListBucketResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><EncodingType>url</EncodingType><CommonPrefixes><Prefix>Team%2FDocs%2F</Prefix></CommonPrefixes><NextContinuationToken>a+b=</NextContinuationToken></ListBucketResult>") }
                 precondition(query.contains("continuation-token=a%2Bb%3D"))
-                return reply("<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>Team%2Fa%20b%23%2B</Key><Size>6</Size><ETag>&quot;etag&quot;</ETag></Contents></ListBucketResult>")
+                return reply("<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>Team%2Fa%20b%23%2B</Key><Size>6</Size><LastModified>2024-01-01T00:00:00.123Z</LastModified><StorageClass>STANDARD</StorageClass><ETag>&quot;etag&quot;</ETag></Contents></ListBucketResult>")
             }
             if let output {
                 precondition(req.url!.absoluteString.hasSuffix("Team/a%20b%23%2B"))
@@ -265,6 +276,9 @@ final class RangeFixture:URLProtocol {
         }
         let rows = try s3.list("Team/")
         precondition(rows.map(\.name) == ["Docs","a b#+"] && rows.last?.size == 6)
+        precondition(rows[0].metadata.modified == nil && rows[1].metadata.storageClass == "STANDARD")
+        precondition(abs((rows[1].metadata.modified?.timeIntervalSince1970 ?? 0) - 1704067200.123) < 0.001)
+        print("PASS S3 modification time, storage class and undated folder prefixes")
         let account = try s3.accountID()
         precondition(account == "123")
         let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

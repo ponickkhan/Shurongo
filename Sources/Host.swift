@@ -222,14 +222,98 @@ extension Host {
         args.append("cd " + literal + " || printf '%s\\n' 'Shurongo could not open the starting folder. Using the login directory.' >&2; exec \"$SHELL\" -l")
         return args
     }
-    func fileLoginArguments(socket:String,signal:LoginSignal) throws -> [String] {
+    func fileLoginArguments(socket:String,signal:LoginSignal,passwordLogin:Bool = false) throws -> [String] {
         var login = self
         login.forwarding = nil
+        if passwordLogin {
+            guard !username.isEmpty else { throw Failure("Enter the SFTP username.") }
+            login.identityID = nil
+            login.keyPath = nil
+            login.keychain = nil
+        }
         var args = try login.arguments()
+        if passwordLogin {
+            // A saved password belongs to this exact server, never an SSH config alias or proxy.
+            args.insert(contentsOf:["-F","/dev/null","-oPubkeyAuthentication=no",
+                "-oPreferredAuthentications=password,keyboard-interactive","-oPasswordAuthentication=yes",
+                "-oKbdInteractiveAuthentication=yes"],at:1)
+        }
+        args.insert("-oBatchMode=no",at:1)
         let options = ["-N","-T","-S",socket,"-oControlMaster=yes","-oControlPersist=no",
                        "-oClearAllForwardings=yes","-oForwardAgent=no","-oForwardX11=no",
                        "-oForkAfterAuthentication=no","-oRemoteCommand=none"]
         args.insert(contentsOf:options + signal.options,at:1)
         return args
+    }
+}
+
+// Transient form input only. Passwords must never become part of Host or Location.
+struct FileLogin {
+    var server = ""
+    var username = ""
+    var port = ""
+    var usePassword = true
+    var password = ""
+    var remember = false
+    var localFolder = ""
+    mutating func load(_ location:Location) {
+        let host = Host(address:location.account)
+        server = host.hostname
+        username = host.username
+        port = location.sftpPort.map(String.init) ?? ""
+        usePassword = location.account.isEmpty || location.passwordLogin == true
+    }
+    static func validatePassword(_ value:String) throws {
+        guard !value.isEmpty,value.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil else {
+            throw Failure("Enter a password without line breaks or control characters.")
+        }
+    }
+    func resolve(_ location:Location) throws -> Location {
+        var host = Host()
+        var address = server.trimmingCharacters(in:.whitespacesAndNewlines)
+        if address.lowercased().hasPrefix("sftp://") { address = String(address.dropFirst(7)) }
+        if address.lowercased().hasPrefix("ftp://") { throw Failure("This connection requires SFTP. Ask your provider for the SFTP address and port.") }
+        try host.setEndpoint(address,username:username,port:port)
+        if usePassword {
+            guard !host.username.isEmpty else { throw Failure("Enter the SFTP username.") }
+            if !password.isEmpty { try Self.validatePassword(password) }
+        }
+        var result = location
+        result.fileLink = nil
+        result.account = host.address
+        result.sftpPort = UInt16(host.port)
+        result.passwordLogin = usePassword ? true : nil
+        if usePassword { result.identityID = nil }
+        let path = location.path.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard path.rangeOfCharacter(from:.controlCharacters) == nil else { throw Failure("Check the remote folder path.") }
+        result.path = path.isEmpty || path == "~" ? "." : path
+        return result
+    }
+    func localPath() throws -> String? {
+        let text = localFolder.trimmingCharacters(in:.whitespacesAndNewlines)
+        if text.isEmpty { return nil }
+        let path = (text as NSString).expandingTildeInPath
+        var directory:ObjCBool = false
+        guard path.hasPrefix("/"),fm.fileExists(atPath:path,isDirectory:&directory),directory.boolValue else {
+            throw Failure("Choose an existing folder on this Mac or leave Local folder blank.")
+        }
+        return path
+    }
+}
+
+extension Tunnel {
+    var listenerLabel:String {
+        guard !rule.listen.isEmpty else { return "Choose port" }
+        return rule.kind == .remote ? "Port "+rule.listen : endpoint
+    }
+    var destinationLabel:String {
+        if rule.kind == .dynamic { return "SOCKS via SSH" }
+        guard !rule.destination.isEmpty,!rule.port.isEmpty else { return "Set destination" }
+        return target
+    }
+    func matches(_ term:String,host:Host?) -> Bool {
+        term.isEmpty || [title,listenerLabel,destinationLabel,rule.kind.rawValue,
+                         database ? "Database" : "Custom",host?.title ?? "",host?.address ?? ""]
+            .contains { $0.localizedCaseInsensitiveContains(term) }
     }
 }

@@ -50,8 +50,80 @@ func rejects(_ operation: () throws -> Void) {
         precondition(list(query:"studio").results.count == 3 && list("SFTP",group:"Studio").results.count == 1)
         print("PASS unified favorites, group filters, counts, search and legacy file host round trip")
     }
+    static func testDuplicates() throws {
+        let identity = UUID()
+        let rule = Forward(listen:"15432",destination:"db.internal",port:"5432")
+        let host = Host(name:"Studio",address:"sample@example.test",port:"2222",group:"Dev",favorite:true,
+                        identityID:identity,forwarding:rule,filesFolder:"/srv",terminalFolder:"/opt")
+        let sftp = SavedConnection(name:"Studio Copy",location:Location(provider:.sftp,account:host.address,
+            path:"/files",sftpPort:2222,passwordLogin:true),group:"Dev",localFolder:"~/Files",hasPassword:true)
+        let proxy = Tunnel(hostID:host.id,name:"Proxy",rule:Forward(kind:.dynamic,listen:"15433"),database:false)
+        let reverse = Tunnel(hostID:host.id,rule:Forward(kind:.remote,listen:"15434",port:"80"),database:false)
+        let copies = ConnectionCopies(hosts:[host],files:[sftp],tunnels:[proxy,reverse])
+        var ssh = copies.host(host)
+        precondition(ssh.id != host.id && ssh.name == "Studio copy 2" && ssh.forwarding?.listen == "15434")
+        precondition(ssh.identityID == identity && ssh.favorite && ssh.group == "Dev" && ssh.port == host.port)
+        precondition(ssh.filesFolder == "/srv" && ssh.terminalFolder == "/opt")
+        ssh.forwarding?.destination = "other.internal"
+        precondition(host.forwarding == rule)
+        let file = copies.file(sftp)
+        precondition(file.id != sftp.id && file.name == "Studio copy 2" && file.hasPassword == nil)
+        precondition(file.location == sftp.location && file.localFolder == sftp.localFolder && sftp.hasPassword == true)
+        var bucket = SavedConnection(name:"Objects",location:Location(provider:.s3,path:"inbox/",bucket:"sample",
+            region:"us-west-2",endpoint:"https://storage.example.test",credentials:SessionKeys(access:"fixture",secret:"fixture")),hasKeys:true)
+        let template = ConnectionTemplate(name:"New archive",item:.file(bucket))
+        let encoded = try JSONEncoder().encode(template)
+        precondition(!String(decoding:encoded,as:UTF8.self).contains("fixture"))
+        guard case .file(let source) = try JSONDecoder().decode(ConnectionTemplate.self,from:encoded).source else { fatalError() }
+        precondition(source.id != bucket.id && source.usesAccessKeys && source.location.credentials == nil)
+        let batch = copies.batch([.ssh(host),.ssh(host),.file(bucket),.file(sftp)])
+        precondition(Set(batch.map(\.id)).count == 4 && Set(batch.map(\.title)).count == 4)
+        guard case .ssh(let first) = batch[0],case .ssh(let second) = batch[1],case .file(let cloud) = batch[2],case .file(let transfer) = batch[3] else { fatalError() }
+        precondition(first.forwarding?.listen != second.forwarding?.listen && cloud.askForKeys == true)
+        precondition(cloud.location.credentials == nil && !cloud.hasKeys && transfer.hasPassword == nil)
+        precondition(LocalPort.suggestion(after:65535,excluding:[1024]) { $0 == 1025 ? .busy : .free } == 1026)
+        precondition(LocalPort.suggestion(after:15432,excluding:[]) { _ in .unknown } == nil)
+        precondition(LocalPort.status(0) == .unknown)
+        print("PASS template isolation, batch names and port suggestions with busy or unverifiable listeners")
+        let keys = copies.file(bucket)
+        precondition(keys.id != bucket.id && !keys.hasKeys && keys.location.credentials == nil)
+        precondition(keys.location.endpoint == bucket.location.endpoint && bucket.hasKeys && bucket.location.credentials != nil)
+        bucket.hasKeys = false
+        bucket.location.credentials = nil
+        bucket.location.endpoint = nil
+        for profile in ["","studio"] {
+            bucket.location.account = profile
+            precondition(copies.file(bucket).location == bucket.location)
+        }
+        let tunnel = copies.tunnel(proxy)
+        precondition(tunnel.id != proxy.id && tunnel.hostID == host.id && tunnel.name == "Proxy copy")
+        precondition(tunnel.rule.kind == .dynamic && tunnel.rule.listen == "15434" && !tunnel.database)
+        let attached = copies.tunnel(Tunnel(hostID:host.id,name:host.title,rule:rule,database:false))
+        let launched = try attached.launch(using:[host])
+        precondition(launched.id == attached.id && launched.forwarding?.listen == "15434" && launched.identityID == identity)
+        let direct = Tunnel(hostID:host.id,rule:Forward(listen:"65535",port:"5432"),server:host)
+        let independent = copies.tunnel(direct)
+        precondition(independent.database && independent.server?.id == independent.hostID && independent.hostID != host.id)
+        precondition(independent.rule.listen == "1024" && independent.rule.port == "5432")
+        let remote = copies.tunnel(reverse)
+        precondition(remote.rule.kind == .remote && remote.rule.listen == "15435" && remote.rule.port == "80")
+        print("PASS independent SSH, SFTP, S3 and tunnel copies, credential isolation and listening ports")
+    }
     static func main() throws {
+        var lines = DraftLines()
+        let sample:NSString = "a\n🚀\r\nb\rc\u{2028}d\n"
+        precondition(lines.line(at:sample.length,in:sample) == (6,sample.length))
+        precondition(lines.line(at:4,in:sample) == (2,2))
+        precondition(lines.line(at:6,in:sample) == (3,6))
+        lines.invalidate(from:2)
+        precondition(lines.line(at:5,in:"a\nbcd") == (2,2))
+        lines.invalidate(from:1)
+        precondition(lines.line(at:3,in:"abc") == (1,0))
+        lines.invalidate(from:0)
+        precondition(lines.line(at:0,in:"") == (1,0))
+        print("PASS editor line offsets for Unicode, trailing lines, mixed endings and edits")
         try testDirectory()
+        try testDuplicates()
         try testVault()
         precondition(HostOS.parse("Linux\r\nID=ubuntu\r\n") == .ubuntu)
         precondition(HostOS.parse("Linux\nID=\"amzn\"") == .amazon)
@@ -113,6 +185,45 @@ func rejects(_ operation: () throws -> Void) {
         rejects { _ = try Host.startingFolder("/tmp\nexit") }
         rejects { _ = try Host.startingFolder("relative") }
         print("PASS independent SSH and SFTP starting folders, path quoting, isolated authentication and forwarding exclusion")
+        do {
+            var login = FileLogin(server:"sftp://demo@fixture.invalid:2222",password:"temporary value")
+            let targetSFTP = try login.resolve(Location(provider:.sftp,path:"",identityID:UUID()))
+            precondition(targetSFTP.account == "demo@fixture.invalid" && targetSFTP.sftpPort == 2222)
+            precondition(targetSFTP.path == "." && targetSFTP.identityID == nil && targetSFTP.passwordLogin == true)
+            let fileHost = Host(address:targetSFTP.account,port:"2222",identityID:UUID())
+            let passwordArgs = try fileHost.fileLoginArguments(socket:"/tmp/test/socket",signal:LoginSignal(),passwordLogin:true)
+            for option in ["-N","-T","-oPubkeyAuthentication=no","-oBatchMode=no","-oStrictHostKeyChecking=ask","-F","/dev/null","-oPreferredAuthentications=password,keyboard-interactive"] {
+                precondition(passwordArgs.contains(option))
+            }
+            precondition(!passwordArgs.joined().contains(login.password))
+            let entry = SavedConnection(name:"Fixture",location:targetSFTP,localFolder:"/tmp",hasPassword:true)
+            let metadata = try JSONEncoder().encode(entry)
+            precondition(!String(decoding:metadata,as:UTF8.self).contains(login.password))
+            let restored = try JSONDecoder().decode(SavedConnection.self,from:metadata)
+            precondition(restored.location == targetSFTP && restored.localFolder == "/tmp" && restored.hasPassword == true)
+            let record = try JSONEncoder().encode([fileHost.endpointID,login.password])
+            let decoded = try SFTPKeychain.decode(record,host:fileHost)
+            precondition(decoded == login.password)
+            for changed in [Host(address:fileHost.address,port:"22"),Host(address:"other@fixture.invalid",port:"2222"),Host(address:"demo@other.invalid",port:"2222")] {
+                rejects { _ = try SFTPKeychain.decode(record,host:changed) }
+            }
+            login.localFolder = "~"
+            let expanded = try login.localPath()
+            precondition(expanded == fm.homeDirectoryForCurrentUser.path)
+            login.localFolder = "relative"
+            rejects { _ = try login.localPath() }
+            login.server = "fixture.invalid"
+            rejects { _ = try login.resolve(targetSFTP) }
+            login.username = "demo"
+            login.password = "a\nb"
+            rejects { _ = try login.resolve(targetSFTP) }
+            login.password = ""
+            login.server = "ftp://fixture.invalid"
+            rejects { _ = try login.resolve(targetSFTP) }
+            login.load(Location(provider:.sftp,account:"alias",path:"."))
+            precondition(!login.usePassword && login.server == "alias")
+            print("PASS SFTP password login, endpoint-bound credentials, local and remote folders, legacy aliases and secret exclusion")
+        }
         let base = Host(address:"user@fixture.invalid")
         var legacy = try JSONSerialization.jsonObject(with:JSONEncoder().encode(base)) as! [String:Any]
         legacy.removeValue(forKey:"keyPath")
@@ -128,6 +239,16 @@ func rejects(_ operation: () throws -> Void) {
         precondition(Tunnel.suggestedPort(for:"5432",excluding:[15432,15433]) == "15434")
         var db = Tunnel(hostID:saved.id)
         db.rule.destination = "db.example.internal"
+        precondition(db.matches("DB.EXAMPLE",host:saved) && db.matches("15432",host:nil))
+        precondition(db.matches(saved.address,host:saved) && !db.matches("absent.invalid",host:nil))
+        precondition(db.listenerLabel == "127.0.0.1:15432" && db.destinationLabel == "db.example.internal:5432")
+        var custom = db
+        custom.database = false
+        custom.rule.kind = .remote
+        precondition(custom.listenerLabel == "Port 15432")
+        custom.rule.kind = .dynamic
+        precondition(custom.matches("SOCKS",host:saved) && !custom.destinationLabel.contains("5432"))
+        print("PASS tunnel search and local, reverse and SOCKS address labels")
         let otherDB = Tunnel(hostID:saved.id,rule:Forward(listen:"13306",port:"3306"))
         let records = Tunnel.decode(try JSONEncoder().encode([db,otherDB]))
         precondition(records.count == 2 && records[0].id != records[1].id)
@@ -280,12 +401,26 @@ func rejects(_ operation: () throws -> Void) {
         for location in [source,remote] {
             try location.makeFolder("Week 01")
             let rows = try location.list()
-            precondition(rows.contains { $0.name == "Week 01" && $0.folder })
+            precondition(rows.contains { $0.name == "Week 01" && $0.folder && $0.metadata.modified != nil })
             rejects { try location.makeFolder("Week 01") }
             for name in ["","..","inside/folder","/tmp", "   ", "a\nb"] {
                 rejects { try location.makeFolder(name) }
             }
         }
+        var attrs = Packet(data:number(UInt32(14))+number(UInt32(42))+number(UInt32(55))+number(UInt32(0o100640))
+            + number(UInt32(999))+number(UInt32(1704067200)))
+        let (_,_,meta) = try attrs.attributes()
+        precondition(meta.modified?.timeIntervalSince1970 == 1704067200 && meta.permissions == 0o640)
+        precondition(meta.userID == 42 && meta.groupID == 55 && meta.created == nil && attrs.data.isEmpty)
+        print("PASS SFTP v3 modification time, owner, group and permissions")
+        let sftpDetails = FileDetails(Entry("reports",true),in:Location(provider:.sftp,account:"demo@fixture.invalid",path:"/work",sftpPort:2222))
+        precondition(sftpDetails.origin.hasSuffix(":2222") && sftpDetails.path == "/work/reports")
+        let cloud = Location(provider:.s3,path:"reports/",bucket:"sample")
+        precondition(FileDetails(Entry("archive",true),in:cloud).path == "s3://sample/reports/archive/")
+        precondition(FileDetails(Entry("info.txt",false),in:cloud).path == "s3://sample/reports/info.txt")
+        let localDetails = FileDetails(Entry("data",false),in:source)
+        precondition(localDetails.path == source.child("data"))
+        print("PASS local, SFTP and S3 property paths")
         let batch = [Entry("a.csv",false),Entry("a copy.csv",false),Entry("b.pdf",false)]
         let existing = [Entry("a.csv",false),Entry("a copy 2.csv",false)]
         let renamed = CopyItem.plan(batch,existing:existing,keepBoth:true)
@@ -296,6 +431,7 @@ func rejects(_ operation: () throws -> Void) {
         for (name,data) in [("café test.bin",payload),("empty",Data())] {
             try data.write(to:URL(fileURLWithPath:source.child(name)))
             let entry = try source.list().first { $0.name == name }!
+            precondition(entry.metadata.modified != nil && entry.metadata.permissions != nil && entry.metadata.userID == getuid())
             try source.copy(entry,to:dest)
             rejects { try source.copy(entry,to:dest) }
             try source.copy(entry,to:dest,as:"renamed "+name)
@@ -305,6 +441,7 @@ func rejects(_ operation: () throws -> Void) {
             try source.copy(entry,to:remote)
             rejects { try source.copy(entry,to:remote) }
             let uploaded = try remote.list().first { $0.name == name }!
+            precondition(uploaded.metadata.modified != nil && uploaded.metadata.permissions != nil)
             try remote.copy(uploaded,to:back)
             let downloaded = try Data(contentsOf:URL(fileURLWithPath:back.child(name)))
             precondition(downloaded == data)

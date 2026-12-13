@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z–A", largest = "Largest first" }
+enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z–A", largest = "Largest first", newest = "Newest first", oldest = "Oldest first" }
 
 @MainActor final class Browser: ObservableObject {
     @Published var location: Location
@@ -25,6 +25,12 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         if ordering == .name { return entries }
         return entries.sorted {
             if $0.folder != $1.folder { return $0.folder }
+            if ordering == .newest || ordering == .oldest {
+                let a = $0.metadata.modified, b = $1.metadata.modified
+                if let a, let b, a != b { return ordering == .newest ? a > b : a < b }
+                if (a == nil) != (b == nil) { return a != nil }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
             if ordering == .largest { return ($0.size ?? 0) > ($1.size ?? 0) }
             return $0.name.localizedStandardCompare($1.name) == .orderedDescending
         }
@@ -52,11 +58,15 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     init(_ path: String) { location = Location(path:path); localPath = path }
     private var localPath:String
     private var listing:ListingControl?
-    func browse(_ host:Host,folder:String? = nil) throws {
+    func browseSFTP(_ location:Location,name:String = "",savedID:UUID? = nil,password:String = "") throws {
+        let host = Host(name:name,address:location.account,port:location.sftpPort.map(String.init) ?? "",identityID:location.identityID)
+        try browse(host,folder:location.path,auth:location.passwordLogin == true ? .password(savedID) : .ssh,password:password)
+    }
+    func browse(_ host:Host,folder:String? = nil,auth:SFTPAuth = .ssh,password:String = "") throws {
         let path = try folder ?? Host.startingFolder(host.filesFolder) ?? "."
-        let link = try FileLink(host)
+        let link = try FileLink(host,auth:auth,password:password)
         let next = Location(provider:.sftp,account:host.address,path:path,sftpPort:UInt16(host.port),
-                            identityID:host.identityID,fileLink:link)
+                            identityID:host.identityID,passwordLogin:auth.usesPassword ? true : nil,fileLink:link)
         if location.provider == .local && error.isEmpty { localPath = location.path }
         listing?.cancel()
         listing = nil

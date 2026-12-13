@@ -432,8 +432,22 @@ final class S3Client {
         guard let id = response.value("Account") else { throw Failure("AWS did not return an account number.") }
         return id
     }
+    func checkFolder(_ prefix:String) throws {
+        let query = bucket.isEmpty ? (endpoint.isEmpty ? ["max-buckets":"1"] : [:]) :
+            ["list-type":"2","delimiter":"/","prefix":prefix,"max-keys":"1"]
+        let root = try request(query:query).xml().rootElement()
+        guard root?.localName == (bucket.isEmpty ? "ListAllMyBucketsResult" : "ListBucketResult") else {
+            throw Failure("Unexpected listing response.")
+        }
+    }
     func list(_ prefix:String) throws -> [Entry] {
         let buckets = bucket.isEmpty
+        let seconds = Date.ISO8601FormatStyle()
+        let fractions = Date.ISO8601FormatStyle(includingFractionalSeconds:true)
+        func timestamp(_ value:String?) -> Date? {
+            guard let value else { return nil }
+            return try? (value.contains(".") ? fractions : seconds).parse(value)
+        }
         var query = buckets ? (endpoint.isEmpty ? ["max-buckets":"1000"] : [:]) :
             ["list-type":"2","delimiter":"/","prefix":prefix,"encoding-type":"url"]
         var entries:[Entry] = [], seen = Set<String>()
@@ -444,7 +458,11 @@ final class S3Client {
             let encoded = field(root,"EncodingType") == "url"
             if buckets {
                 for item in root.elements(forName:"Buckets").flatMap({ $0.elements(forName:"Bucket") }) {
-                    if let name = field(item,"Name") { entries.append(Entry(name,true)) }
+                    if let name = field(item,"Name") {
+                        var entry = Entry(name,true)
+                        entry.metadata.created = timestamp(field(item,"CreationDate"))
+                        entries.append(entry)
+                    }
                 }
             } else {
                 for folder in [true,false] {
@@ -454,7 +472,10 @@ final class S3Client {
                               full.utf8.starts(with:prefix.utf8), full.utf8.count > prefix.utf8.count else { continue }
                         var name = String(decoding:full.utf8.dropFirst(prefix.utf8.count),as:UTF8.self)
                         if folder && name.hasSuffix("/") { name.removeLast() }
-                        entries.append(Entry(name,folder,field(node,"Size").flatMap(Int64.init),tag:field(node,"ETag")))
+                        var entry = Entry(name,folder,field(node,"Size").flatMap(Int64.init),tag:field(node,"ETag"))
+                        entry.metadata.modified = timestamp(field(node,"LastModified"))
+                        entry.metadata.storageClass = field(node,"StorageClass")
+                        entries.append(entry)
                     }
                 }
             }

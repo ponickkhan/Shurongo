@@ -89,3 +89,36 @@ extension S3Client {
         try request("PUT",key:key,body:bytes,headers:["if-none-match":"*","content-type":"text/plain; charset=utf-8"])
     }
 }
+
+// AppKit selections and glyph ranges use UTF-16. Cache offsets, never the draft text.
+// Build only as far as the user has scrolled or moved the insertion point.
+struct DraftLines {
+    private var starts = [0]
+    private var scanned = 0
+    private func index(_ offset:Int) -> Int {
+        var low = 0, high = starts.count
+        while low+1 < high {
+            let mid = (low+high)/2
+            if starts[mid] <= offset { low = mid } else { high = mid }
+        }
+        return low
+    }
+    mutating func invalidate(from offset:Int) {
+        // An edit can join or split a CRLF across the edit boundary.
+        let keep = index(max(0,offset-1))
+        starts.removeSubrange((keep+1)..<starts.count)
+        scanned = starts[keep]
+    }
+    mutating func line(at offset:Int,in source:NSString) -> (number:Int,start:Int) {
+        let target = min(max(0,offset),source.length)
+        while scanned < target {
+            var end = 0, content = 0
+            source.getLineStart(nil,end:&end,contentsEnd:&content,for:NSRange(location:scanned,length:0))
+            guard end > scanned else { break }
+            scanned = end
+            if content < end { starts.append(end) }
+        }
+        let i = index(target)
+        return (i+1,starts[i])
+    }
+}

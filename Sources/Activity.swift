@@ -4,6 +4,8 @@ import Combine
 struct ActivityEvent:Codable,Identifiable {
     enum Area:String,Codable,CaseIterable {
         case ssh = "SSH", files = "Files", transfers = "Transfers", tunnels = "Tunnels", hosts = "Hosts", keys = "Keychain"
+        // Keep the original raw value for older logs and JSON exports.
+        var displayName:String { self == .hosts ? "Connections" : rawValue }
     }
     enum Outcome:String,Codable,CaseIterable {
         case info = "Info", success = "Success", failed = "Failed", stopped = "Stopped"
@@ -19,7 +21,16 @@ struct ActivityEvent:Codable,Identifiable {
         if let area,area != self.area { return false }
         if let outcome,outcome != self.outcome { return false }
         if let since,date < since { return false }
-        return query.isEmpty || [action,target,self.area.rawValue,self.outcome.rawValue].contains { $0.localizedCaseInsensitiveContains(query) }
+        return query.isEmpty || [action,target,self.area.displayName,self.area.rawValue,self.outcome.rawValue].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+struct ActivityDay:Identifiable {
+    let id:Date
+    let events:[ActivityEvent]
+    static func sections(_ events:[ActivityEvent],calendar:Calendar = .current) -> [ActivityDay] {
+        Dictionary(grouping:events) { calendar.startOfDay(for:$0.date) }
+            .map { ActivityDay(id:$0.key,events:$0.value) }.sorted { $0.id > $1.id }
     }
 }
 

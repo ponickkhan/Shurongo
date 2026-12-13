@@ -31,13 +31,14 @@ struct Desktop: View {
             Divider()
             }
             ZStack {
-                if tabs.selected == "Hosts" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }
+                if tabs.selected == "Connections" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }
                 if filesVisited || tabs.selected == "Files" {
-                    Workspace(right:tabs.right).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
+                    Workspace(left:tabs.left,right:tabs.right).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
                 }
                 if tabs.selected == "Share" { ShareView(share:tabs.sharing) }
                 if tabs.selected == "Activity log" { ActivityView() }
                 if tabs.selected == "Keychain" { KeychainView() }
+                if tabs.selected == "Account" { AccountView(store:.shared) }
                 if let session = tabs.sessions.first(where: { $0.id.uuidString == tabs.selected }) {
                     TerminalArea(primary:session).id(session.id)
                 }
@@ -47,6 +48,7 @@ struct Desktop: View {
         .tint(Ink.accent)
         .onChange(of:tabs.selected) { _,key in if key == "Files" { filesVisited = true } }
         .onChange(of:Appearance.shared.theme) { _,_ in tabs.sessions.forEach { $0.applyAppearance() } }
+        .sheet(isPresented:$tabs.palette) { CommandPalette().environmentObject(tabs) }
         .focusedSceneValue(\.shurongoWorkspace,tabs)
         .onAppear { AppDelegate.workspaces.setObject(transfers,forKey:tabs) }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in ActivityLog.shared.flush() }
@@ -122,14 +124,200 @@ struct HostsView: View {
     @State private var editingTunnel:Tunnel?
     @State private var removingTunnel:Tunnel?
     private var tunnels:[Tunnel] { Tunnel.decode(tunnelData) }
-    private func usedPorts(except id:UUID) -> Set<UInt16> {
-        let rules = tunnels.filter { $0.id != id }.map(\.rule) + hosts.compactMap(\.forwarding)
-        return Set(rules.filter { $0.kind != .remote }.compactMap { UInt16($0.listen) })
+    @State private var copyInfo:(id:UUID,profile:Bool,template:Bool)?
+    private var copies:ConnectionCopies { ConnectionCopies(hosts:hosts,files:saved,tunnels:tunnels) }
+
+    @AppStorage(ConnectionTemplate.storage) private var templateData = Data()
+    @State private var savingTemplate:DirectoryItem?
+    @State private var templateName = ""
+    @State private var library = false
+    @State private var removingTemplate:ConnectionTemplate?
+    @State private var selecting = false
+    @State private var selection = Set<UUID>()
+    @State private var reviewCopies = false
+
+    private var templates:[ConnectionTemplate] {
+        get { (try? JSONDecoder().decode([ConnectionTemplate].self,from:templateData)) ?? [] }
+        nonmutating set { if let data = try? JSONEncoder().encode(newValue) { templateData = data } }
+    }
+    private func saveTemplate(_ item:DirectoryItem) {
+        templateName = item.title
+        savingTemplate = item
+    }
+    private func templateEditor(_ item:DirectoryItem) -> some View {
+        let name = templateName.trimmingCharacters(in:.whitespacesAndNewlines)
+        let exists = templates.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        return VStack(alignment:.leading,spacing:16) {
+            Text("Save as template").font(.title2.bold())
+            TextField("Template name",text:$templateName)
+            Text(exists ? "Choose a different template name." :
+                "Reuse these settings on this Mac from New connection. Passwords and S3 access keys stay with the original.")
+                .foregroundStyle(exists ? Ink.warning : Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button("Cancel") { savingTemplate = nil }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Save template") {
+                    templates = templates + [ConnectionTemplate(name:name,item:item)]
+                    savingTemplate = nil
+                }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction).disabled(exists || name.isEmpty)
+            }
+        }.padding(24).frame(width:430).formSurface()
+    }
+    private var templateLibrary:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Connection templates").font(.title2.bold())
+            Text("Choose a starting point. You can change every field before saving.").foregroundStyle(Ink.quiet)
+            ScrollView {
+                VStack(spacing:6) {
+                    ForEach(templates) { template in
+                        HStack {
+                            Button {
+                                library = false
+                                DispatchQueue.main.async { duplicate(template.source,fromTemplate:true) }
+                            } label: {
+                                HStack {
+                                    ConnectionMark(kind:ConnectionSummary(template.source).kind)
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(template.name).font(.headline)
+                                        Text(template.source.service+" · "+ConnectionSummary(template.source).address)
+                                            .foregroundStyle(Ink.quiet)
+                                    }.lineLimit(1)
+                                    Spacer()
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            Button { removingTemplate = template } label: { Image(systemName:"trash") }
+                                .buttonStyle(.plain).help("Remove template").accessibilityLabel("Remove "+template.name)
+                        }.padding(12).surface(10)
+                    }
+                }
+            }.frame(maxHeight:320).scrollBounceBehavior(.basedOnSize)
+            HStack { Spacer(); Button("Close") { library = false }.keyboardShortcut(.cancelAction) }
+        }.padding(24).frame(width:500).formSurface()
+        .alert("Remove this template?",isPresented:Binding(get:{ removingTemplate != nil },set:{ if !$0 { removingTemplate = nil } }),presenting:removingTemplate) { template in
+            Button("Cancel",role:.cancel) {}
+            Button("Remove",role:.destructive) {
+                templates = templates.filter { $0.id != template.id }
+                if templates.isEmpty { library = false }
+            }
+        } message: { _ in Text("Your connections will stay unchanged.") }
+    }
+    private func endSelection() {
+        selection.removeAll()
+        selecting = false
+    }
+    private var selectedItems:[DirectoryItem] { directory.results.filter { selection.contains($0.id) } }
+    private func changeSelection(groupName:String? = nil,favorite:Bool? = nil) {
+        let ids = Set(selectedItems.map(\.id))
+        let updatedGroup = groupName.map { HostDirectory.groupName($0,among:directory.groups) }
+        var servers = hosts, storage = saved
+        for i in servers.indices where ids.contains(servers[i].id) {
+            if let updatedGroup { servers[i].group = updatedGroup }
+            if let favorite { servers[i].favorite = favorite }
+        }
+        for i in storage.indices where ids.contains(storage[i].id) {
+            if let updatedGroup { storage[i].group = updatedGroup }
+            if let favorite { storage[i].favorite = favorite }
+        }
+        hosts = servers
+        saved = storage
+        if group != nil,let updatedGroup { group = updatedGroup }
+        ActivityLog.shared.record(.hosts,"Updated connections",String(ids.count)+" selected",.success)
+        endSelection()
+    }
+    private func saveCopies() {
+        let batch = copies.batch(selectedItems)
+        var servers = hosts, storage = saved
+        for item in batch {
+            switch item {
+            case .ssh(let host): servers.append(host)
+            case .file(let file): storage.append(file)
+            }
+        }
+        hosts = servers
+        saved = storage
+        ActivityLog.shared.record(.hosts,"Duplicated connections",String(batch.count)+" copies",.success)
+        endSelection()
+        resetFilters()
+    }
+    private func selectionView(_ model:HostDirectory) -> some View {
+        let ids = Set(model.results.map(\.id))
+        let count = selection.intersection(ids).count
+        let all = count == ids.count
+        let starred = model.results.filter { selection.contains($0.id) }.allSatisfy(\.favorite)
+        return VStack(spacing:12) {
+            HStack(spacing:14) {
+                Button(all ? "Deselect all" : "Select all") { selection = all ? [] : ids }
+                Text("\(count) selected").foregroundStyle(Ink.quiet).monospacedDigit()
+                Spacer()
+                Group {
+                    Menu("Move to group") {
+                        Button("Ungrouped") { changeSelection(groupName:"") }
+                        ForEach(model.groups,id:\.self) { name in Button(name) { changeSelection(groupName:name) } }
+                        Divider()
+                        Button("New group…") { groupName = ""; groupTarget = selectedItems.first }
+                    }.fixedSize()
+                    Button(count > 0 && starred ? "Unfavorite" : "Favorite") { changeSelection(favorite:!starred) }
+                    Button("Duplicate…") { reviewCopies = true }
+                }.disabled(count == 0)
+            }.buttonStyle(.plain).font(.system(size:13,weight:.medium)).padding(.horizontal,12).frame(height:40).surface(8)
+            ScrollView {
+                LazyVGrid(columns:[GridItem(cards ? .adaptive(minimum:300) : .flexible(),spacing:12)],spacing:8) {
+                    ForEach(model.results) { item in
+                        let checked = selection.contains(item.id)
+                        let summary = ConnectionSummary(item)
+                        Button {
+                            if checked { selection.remove(item.id) } else { selection.insert(item.id) }
+                        } label: {
+                            HStack(spacing:12) {
+                                Image(systemName:checked ? "checkmark.square.fill" : "square").font(.system(size:17)).foregroundStyle(checked ? Ink.mint : Ink.quiet)
+                                ConnectionMark(kind:summary.kind,system:summary.system)
+                                VStack(alignment:.leading,spacing:4) {
+                                    Text(item.title).font(.headline)
+                                    Text(summary.address).foregroundStyle(Ink.quiet)
+                                }
+                                Spacer()
+                                if !cards { Text(item.group).foregroundStyle(Ink.quiet) }
+                                Text(item.service).font(.callout)
+                            }.lineLimit(1).padding(14).surface(10,color:checked ? Ink.highlight : Ink.panel).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(checked ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .onChange(of:ids) { _,visible in selection.formIntersection(visible) }
+        .alert("Duplicate \(count) connections?",isPresented:$reviewCopies) {
+            Button("Cancel",role:.cancel) {}
+            Button("Save copies",action:saveCopies)
+        } message: { Text("Each copy gets its own name. Groups and SSH key selections are kept. Enter passwords or S3 access keys when connecting. Nothing will start.") }
+    }
+
+    private func duplicate(_ item:DirectoryItem,fromTemplate:Bool = false) {
+        switch item {
+        case .ssh(let host):
+            if forwarding,let rule = host.forwarding {
+                duplicate(Tunnel(hostID:host.id,name:host.title,rule:rule,database:false))
+            } else {
+                var copy = copies.host(host)
+                if fromTemplate { copy.name = ""; copy.group = group ?? copy.group }
+                copyInfo = fromTemplate ? nil : (copy.id,false,false)
+                draft = copy
+            }
+        case .file(let entry):
+            var copy = copies.file(entry)
+            if fromTemplate { copy.name = ""; copy.group = group ?? copy.group }
+            copyInfo = (copy.id,entry.location.provider == .s3 && !entry.usesAccessKeys,fromTemplate)
+            editing = copy
+        }
+    }
+    private func duplicate(_ tunnel:Tunnel) {
+        let copy = copies.tunnel(tunnel)
+        copyInfo = (copy.id,false,false)
+        editingTunnel = copy
     }
     private func databaseTunnel(_ host:Host?) -> Tunnel {
         var item = Tunnel(hostID:host?.id ?? UUID())
         if host == nil { item.server = Host() }
-        item.rule.listen = Tunnel.suggestedPort(for:item.rule.port,excluding:usedPorts(except:item.id))
+        item.rule.listen = Tunnel.suggestedPort(for:item.rule.port,excluding:copies.usedPorts(except:item.id))
         return item
     }
     private func newTunnel() {
@@ -137,6 +325,9 @@ struct HostsView: View {
     }
     private func saveTunnel(_ tunnel:Tunnel,_ start:Bool) throws {
         _ = try tunnel.launch(using:hosts)
+        if start,tunnel.rule.kind != .remote,let port = UInt16(tunnel.rule.listen),LocalPort.status(port) == .busy {
+            throw Failure("Port "+String(port)+" is in use. Choose another Mac port or save without starting.")
+        }
         if tabs.tunnels[tunnel.id]?.phase.active == true {
             throw Failure("Disconnect this tunnel before changing it.")
         }
@@ -147,6 +338,8 @@ struct HostsView: View {
         tunnelData = try JSONEncoder().encode(updated)
         ActivityLog.shared.record(.tunnels,editing ? "Updated tunnel" : "Created tunnel",tunnel.logTarget,.success)
         tabs.tunnels[tunnel.id] = nil
+        activeOnly = false
+        tunnelQuery = ""
         if start {
             DispatchQueue.main.async {
                 tabs.selected = "Port forwarding"
@@ -164,15 +357,17 @@ struct HostsView: View {
         group = nil; kind = "All"; favorites = false; tabs.hostSearch = ""; failure = ""
     }
     @State private var choosing = false
-    private func service(_ name:String,_ icon:String,_ caption:String,action:@escaping ()->Void) -> some View {
+    @AppStorage("connections.cards") private var cards = false
+    @FocusState private var quickFocused:Bool
+    private func service(_ service:ConnectionKind,_ caption:String,action:@escaping ()->Void) -> some View {
         Button {
             choosing = false
             DispatchQueue.main.async { action() }
         } label: {
             HStack(spacing:12) {
-                Image(systemName:icon).font(.system(size:18)).foregroundStyle(Ink.mint).frame(width:24)
+                ConnectionMark(kind:service)
                 VStack(alignment:.leading,spacing:3) {
-                    Text(name).font(.system(size:14,weight:.medium))
+                    Text(service.rawValue).font(.system(size:14,weight:.medium))
                     Text(caption).font(.system(size:12)).foregroundStyle(Ink.quiet)
                 }
                 Spacer()
@@ -181,51 +376,87 @@ struct HostsView: View {
     }
     private var header:some View {
         HStack(spacing:12) {
-            Text(forwarding ? "Port forwarding" : "Hosts").pageTitle()
+            Text(forwarding ? "Port forwarding" : "Connections").pageTitle()
             Spacer()
             if forwarding {
+                if !tunnels.isEmpty || !visible.isEmpty {
+                    SearchBox(text:$tunnelQuery,hint:"Find tunnel or port")
+                }
                 Button(action:newTunnel) {
                     Label("New tunnel",systemImage:"plus")
                 }.buttonStyle(ActionStyle())
             } else {
-                if !tabs.railVisible { SearchBox(text:$tabs.hostSearch,hint:"Search hosts") }
+                if !tabs.railVisible { SearchBox(text:$tabs.hostSearch,hint:"Search connections") }
+                if !fresh {
+                    Button(selecting ? "Done" : "Select") {
+                        if selecting { endSelection() } else { selecting = true }
+                    }.buttonStyle(ActionStyle(primary:false))
+                    HStack(spacing:2) {
+                        layoutButton(false,"List","list.bullet")
+                        layoutButton(true,"Cards","square.grid.2x2")
+                    }.padding(3).background(Ink.subtle,in:RoundedRectangle(cornerRadius:8))
+                }
                 Button { choosing.toggle() } label: {
-                    Label("New host",systemImage:"plus")
-                }.buttonStyle(ActionStyle()).keyboardShortcut("n",modifiers:[.command,.shift])
+                    Label("New connection",systemImage:"plus")
+                }.buttonStyle(ActionStyle()).disabled(selecting).keyboardShortcut("n",modifiers:[.command,.shift])
                 .popover(isPresented:$choosing,arrowEdge:.bottom) {
                     VStack(spacing:3) {
-                        service("SSH","terminal","Open a remote terminal",action:newSSH)
-                        service("Amazon S3","cloud","Browse buckets and folders") { newFileHost(.s3) }
-                        service("SFTP","folder","Transfer files over SSH") { newFileHost(.sftp) }
-                    }.padding(8).frame(width:250).formSurface()
+                        service(.ssh,"Open a remote terminal",action:newSSH)
+                        service(.sftp,"Transfer files over SSH") { newFileHost(.sftp) }
+                        service(.s3,"Browse buckets and objects") { newFileHost(.s3) }
+                        if !templates.isEmpty {
+                            Divider()
+                            Button {
+                                choosing = false
+                                DispatchQueue.main.async { library = true }
+                            } label: {
+                                HStack {
+                                    Label("From template…",systemImage:"square.stack")
+                                    Spacer()
+                                    Text(String(templates.count)).foregroundStyle(Ink.quiet)
+                                }.padding(12).contentShape(Rectangle())
+                            }.buttonStyle(SidebarStyle())
+                        }
+                    }.padding(7).frame(width:278).formSurface()
                 }
             }
         }
     }
+    private func layoutButton(_ grid:Bool,_ title:String,_ symbol:String) -> some View {
+        Button { cards = grid } label: {
+            Image(systemName:symbol).font(.system(size:13,weight:.medium))
+                .frame(width:31,height:27).foregroundStyle(cards == grid ? Ink.white : Ink.quiet)
+                .background(cards == grid ? Ink.panel : .clear,in:RoundedRectangle(cornerRadius:6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(title+" view").accessibilityLabel(title+" view")
+            .accessibilityAddTraits(cards == grid ? .isSelected : [])
+    }
     private var quickConnect:some View {
         HStack(spacing:12) {
-            Image(systemName:"terminal").font(.system(size:17)).foregroundStyle(Ink.mint)
-            TextField("Quick connect · user@host:port or SSH alias",text:$quick)
-                .textFieldStyle(.plain).font(.system(size:14)).onSubmit(connect)
-            Button("Connect",action:connect).buttonStyle(ActionStyle(primary:false)).disabled(quick.isEmpty)
-        }.padding(.leading,18).padding(.trailing,9).frame(height:54).surface()
+            Image(systemName:"terminal").font(.system(size:15,weight:.medium)).foregroundStyle(Ink.quiet)
+            Text("Quick SSH").font(.system(size:13,weight:.medium))
+            Divider().frame(height:17)
+            TextField("SSH address",text:$quick,prompt:Text("user@host:port or SSH alias").foregroundColor(Ink.quiet)).textFieldStyle(.plain)
+                .font(.system(size:13)).focused($quickFocused).onSubmit(connect)
+                .accessibilityLabel("Quick SSH connection")
+            Button(action:connect) {
+                HStack(spacing:6) {
+                    Text("Connect")
+                    Image(systemName:"return").font(.system(size:11))
+                }.foregroundStyle(quick.isEmpty ? Ink.quiet : Ink.mint).font(.system(size:13,weight:.medium))
+                    .frame(height:30).padding(.horizontal,9).contentShape(Rectangle())
+            }.buttonStyle(SidebarStyle()).disabled(quick.isEmpty)
+        }.padding(.leading,15).padding(.trailing,6).frame(height:44)
+            .surface(9,color:Ink.panel)
+            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(quickFocused ? Ink.mint : .clear).allowsHitTesting(false))
     }
     private func filters(_ model:HostDirectory) -> some View {
         HStack(spacing:10) {
-            HStack(spacing:2) {
-                ForEach(["All","SSH","S3","SFTP"],id:\.self) { service in
-                    Button { kind = service } label: {
-                        HStack(spacing:6) {
-                            Text(service).font(.system(size:13,weight:.medium))
-                            Text(String(model.counts[service,default:0])).monospacedDigit().font(.system(size:11))
-                                .foregroundStyle(kind == service ? Ink.mint : Ink.quiet)
-                        }.padding(.horizontal,10).frame(height:30)
-                            .foregroundStyle(kind == service ? Ink.white : Ink.quiet)
-                            .background(kind == service ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(SidebarStyle()).accessibilityAddTraits(kind == service ? .isSelected : [])
+            HStack(spacing:5) {
+                ForEach(["All","SSH","SFTP","S3"],id:\.self) { service in
+                    ScopeButton(service,model.counts[service,default:0],selected:kind == service) { kind = service }
                 }
-            }.padding(3).surface(10,color:Ink.field).fixedSize()
+            }.fixedSize()
             Spacer(minLength:0)
             if filtered {
                 Button("Clear",action:resetFilters).buttonStyle(.plain).foregroundStyle(Ink.quiet)
@@ -239,14 +470,14 @@ struct HostsView: View {
                 }.pickerStyle(.inline)
                 if model.groups.isEmpty {
                     Divider()
-                    Text("Type a group name when editing a host.")
+                    Text("Type a group name when editing a connection.")
                 }
             } label: {
                 Label(group == "" ? "Ungrouped" : group ?? "All groups",systemImage:"folder")
             }.menuStyle(.borderlessButton).menuIndicator(.visible)
                 .tint(group == nil ? Ink.quiet : Ink.mint)
-                .padding(.horizontal,10).frame(width:148,height:36)
-                .surface(9,color:group == nil ? Ink.panel : Ink.highlight)
+                .padding(.horizontal,9).frame(width:132,height:30)
+                .background(group == nil ? .clear : Ink.highlight,in:RoundedRectangle(cornerRadius:7))
                 .help(group == "" ? "Ungrouped" : group ?? "Filter by group")
             Button { favorites.toggle() } label: {
                 HStack(spacing:6) {
@@ -254,8 +485,8 @@ struct HostsView: View {
                     Text("Favorites")
                     Text(String(model.favoriteCount)).font(.system(size:11)).monospacedDigit()
                 }.font(.system(size:13,weight:.medium)).foregroundStyle(favorites ? Ink.mint : Ink.quiet)
-                    .padding(.horizontal,11).frame(height:36).surface(9,color:favorites ? Ink.highlight : Ink.panel)
-            }.buttonStyle(.plain).fixedSize().help(favorites ? "Show all matching hosts" : "Show only favorites")
+                    .padding(.horizontal,9).frame(height:30).background(favorites ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+            }.buttonStyle(.plain).fixedSize().help(favorites ? "Show all matching connections" : "Show only favorites")
                 .accessibilityAddTraits(favorites ? .isSelected : [])
         }
     }
@@ -269,8 +500,8 @@ struct HostsView: View {
                 saved = saved.map { var h = $0; if h.id == entry.id { h.favorite.toggle() }; return h }
             }
         } label: {
-            Image(systemName:item.favorite ? "star.fill" : "star").font(.system(size:15))
-                .foregroundStyle(item.favorite ? Ink.mint : Ink.quiet)
+            Image(systemName:item.favorite ? "star.fill" : "star").font(.system(size:14))
+                .foregroundStyle(item.favorite ? Ink.white : Ink.quiet.opacity(0.72))
                 .frame(width:28,height:30).contentShape(Rectangle())
         }.buttonStyle(SidebarStyle()).help(action).accessibilityLabel(action+" · "+item.title)
     }
@@ -299,68 +530,101 @@ struct HostsView: View {
         }
         if group != nil { group = name }
     }
+    @State private var tunnelQuery = ""
+    @State private var activeOnly = false
     @ViewBuilder private var tunnelPage:some View {
-        if tunnels.isEmpty && visible.isEmpty {
-            VStack(spacing:16) {
-                HStack(spacing:12) {
-                    Image(systemName:"laptopcomputer")
-                    Image(systemName:"arrow.right").font(.callout).foregroundStyle(Ink.quiet)
-                    Image(systemName:"server.rack")
-                    Image(systemName:"arrow.right").font(.callout).foregroundStyle(Ink.quiet)
-                    Image(systemName:"cylinder.split.1x2")
-                }.font(.system(size:24)).foregroundStyle(Ink.mint)
-                Text("Connect to a private database").font(.system(size:21,weight:.semibold))
-                Text("Enter an SSH server or choose a saved host. Your tunnel runs in the background while this window stays open.")
-                    .foregroundStyle(Ink.quiet).lineSpacing(3).frame(maxWidth:390).fixedSize(horizontal:false,vertical:true)
-                Button("Create database tunnel",action:newTunnel).buttonStyle(ActionStyle())
-                Button("Set up another type of tunnel") {
-                    var item = databaseTunnel(hosts.first)
-                    item.database = false
-                    item.rule = Forward()
-                    editingTunnel = item
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint)
-            }.centeredPlaceholder()
+        let saved = tunnels
+        let attached = visible
+        if saved.isEmpty && attached.isEmpty {
+            TunnelWelcome(database:newTunnel,custom:{
+                var item = databaseTunnel(hosts.first)
+                item.database = false
+                item.rule = Forward()
+                editingTunnel = item
+            })
         } else {
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:14) {
-                    ForEach(tunnels) { tunnel in
-                        TunnelRow(tunnel:tunnel,host:tunnel.server ?? hosts.first(where:{ $0.id == tunnel.hostID }),
-                                  edit:{ editingTunnel = tunnel },remove:{ removingTunnel = tunnel })
-                    }
-                    if !visible.isEmpty {
-                        Text("STARTS WITH HOST LOGIN").overline().padding(.top,6)
-                        ForEach(visible) { host in card(host) }
-                    }
+            let servers = hosts
+            let term = tunnelQuery.trimmingCharacters(in:.whitespacesAndNewlines)
+            let matches = saved.filter { tunnel in
+                let host = tunnel.server ?? servers.first { $0.id == tunnel.hostID }
+                return tunnel.matches(term,host:host)
+            }
+            let active = matches.filter { tabs.tunnels[$0.id]?.phase.active == true }
+            let showActive = activeOnly && !saved.isEmpty
+            let rows = showActive ? active : matches
+            let linked = attached.filter { host in
+                guard let rule = host.forwarding else { return false }
+                return term.isEmpty || [host.title,host.address,rule.listen,rule.destination,rule.port,rule.kind.rawValue]
+                    .contains { $0.localizedCaseInsensitiveContains(term) }
+            }
+            if !saved.isEmpty {
+                HStack(spacing:5) {
+                    ScopeButton("All tunnels",matches.count,selected:!activeOnly) { activeOnly = false }
+                    ScopeButton("Active",active.count,selected:activeOnly) { activeOnly = true }
+                    Spacer()
+                    Text("Runs without a terminal tab").font(.callout).foregroundStyle(Ink.quiet)
                 }
+            }
+            if rows.isEmpty && (showActive || linked.isEmpty) {
+                EmptyResults(title:showActive && term.isEmpty ? "No active tunnels" : "No matching tunnels") {
+                    activeOnly = false
+                    tunnelQuery = ""
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:16) {
+                        if !rows.isEmpty {
+                            VStack(spacing:0) {
+                                ForEach(rows) { tunnel in
+                                    if rows.first?.id != tunnel.id { DirectoryDivider() }
+                                    TunnelRow(tunnel:tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
+                                        edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel })
+                                }
+                            }.directoryPanel()
+                        }
+                        if !linked.isEmpty && !showActive {
+                            Text("Starts with SSH login").font(.headline).padding(.top,4)
+                            ForEach(linked) { host in card(host) }
+                        }
+                    }
+                }.scrollBounceBehavior(.basedOnSize)
             }
         }
     }
     private var browser:some View {
-        VStack(alignment:.leading,spacing:20) {
+        VStack(alignment:.leading,spacing:16) {
             header
-            if forwarding { tunnelPage }
+            if forwarding {
+                tunnelPage.onChange(of:Set(tabs.tunnels.values.filter { $0.phase == .failed }.map(\.id))) { old,new in
+                    if new.contains(where:{ !old.contains($0) }) { activeOnly = false }
+                }
+            }
             else {
                 quickConnect
                 if !failure.isEmpty { Text(failure).foregroundStyle(Ink.warning) }
                 if fresh {
                     Text("Add your first connection").font(.system(size:19,weight:.semibold)).padding(.top,10)
                     HStack(spacing:14) {
-                        choice("SSH","Terminal access","terminal",Ink.mint,action:newSSH)
-                        choice("Amazon S3","Buckets and folders","cloud",Ink.mint) { newFileHost(.s3) }
-                        choice("SFTP","Remote files","folder",Ink.mint) { newFileHost(.sftp) }
+                        choice(.ssh,"Terminal access",action:newSSH)
+                        choice(.sftp,"Remote files") { newFileHost(.sftp) }
+                        choice(.s3,"Buckets and folders") { newFileHost(.s3) }
                     }
                     Spacer()
                 } else {
                     let model = directory
                     filters(model)
-                    if model.results.isEmpty {
+                    if selecting {
+                        selectionView(model)
+                    } else if model.results.isEmpty {
                         ContentUnavailableView {
-                            Label(favorites ? "No matching favorites" : "No matching hosts",systemImage:favorites ? "star" : "magnifyingglass")
+                            Label(favorites ? "No matching favorites" : "No matching connections",systemImage:favorites ? "star" : "magnifyingglass")
                         } description: {
-                            Text(favorites ? "Click the star on a host card to add it to Favorites." : "Try another search, group or service.")
+                            Text(favorites ? "Click the star next to a connection to add it to Favorites." : "Try another search, group or service.")
                         } actions: {
                             Button("Clear filters",action:resetFilters)
                         }.centeredPlaceholder()
+                    } else if !cards {
+                        connectionList(model.results)
                     } else {
                         ScrollView {
                             LazyVGrid(columns:[GridItem(.adaptive(minimum:300),spacing:14)],spacing:14) {
@@ -376,8 +640,9 @@ struct HostsView: View {
                 }
             }
         }.padding(32)
-        .sheet(item:$editingTunnel) { item in
-            TunnelEditor(draft:item,hosts:hosts,usedPorts:usedPorts(except:item.id),existing:tunnels.contains { $0.id == item.id },save:saveTunnel)
+        .sheet(item:$editingTunnel,onDismiss:{ copyInfo = nil }) { [copyInfo] item in
+            TunnelEditor(draft:item,hosts:hosts,usedPorts:copies.usedPorts(except:item.id),
+                existing:tunnels.contains { $0.id == item.id },copying:copyInfo?.id == item.id,save:saveTunnel)
         }
         .alert("Remove tunnel?",isPresented:Binding(get:{removingTunnel != nil},set:{ if !$0 { removingTunnel = nil } }),presenting:removingTunnel) { item in
             Button("Cancel",role:.cancel) {}
@@ -388,59 +653,65 @@ struct HostsView: View {
                     ActivityLog.shared.record(.tunnels,"Removed tunnel",item.logTarget,.success)
                 }
             }
-        } message: { _ in Text("The saved SSH host will stay in Hosts.") }
+        } message: { _ in Text("The saved SSH host will stay in Connections.") }
     }
-    func choice(_ name:String,_ subtitle:String,_ icon:String,_ color:Color,action:@escaping ()->Void) -> some View {
+    func choice(_ service:ConnectionKind,_ subtitle:String,action:@escaping ()->Void) -> some View {
         Button(action:action) {
             VStack(alignment:.leading,spacing:8) {
                 HStack {
-                    Image(systemName:icon).foregroundStyle(color).font(.system(size:21))
+                    ConnectionMark(kind:service)
                     Spacer()
                     Image(systemName:"plus").foregroundStyle(Ink.quiet)
                 }.padding(.bottom,10)
-                Text(name).font(.system(size:16,weight:.medium))
+                Text(service.rawValue).font(.system(size:16,weight:.medium))
                 Text(subtitle).foregroundStyle(Ink.quiet).font(.system(size:13))
             }.padding(20).frame(maxWidth:.infinity,alignment:.leading).surface()
         }.buttonStyle(SidebarStyle())
     }
     var body: some View {
-        browser.sheet(item:$groupTarget) { item in
+        browser
+        .sheet(item:$savingTemplate) { item in templateEditor(item) }
+        .sheet(isPresented:$library) { templateLibrary }
+        .sheet(item:$groupTarget) { item in
             VStack(alignment:.leading,spacing:16) {
                 Text("New group").font(.title2.bold())
-                Text("Move "+item.title+" into a group. You can add more hosts from their ••• menus.")
+                Text(selecting ? "Move the selected connections to a new group." : "Move "+item.title+" into a group. You can add more connections from their ••• menus.")
                     .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 TextField("Group name",text:$groupName)
                 HStack {
                     Button("Cancel") { groupTarget = nil }.keyboardShortcut(.cancelAction)
                     Spacer()
-                    Button("Move host") {
-                        assign(item,groupName)
+                    Button(selecting ? "Move selected" : "Move connection") {
+                        if selecting { changeSelection(groupName:groupName) } else { assign(item,groupName) }
                         groupTarget = nil
                     }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
                         .disabled(groupName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
             }.padding(24).frame(width:400).formSurface()
         }
-        .sheet(item:$editing) { entry in
-            ConnectionEditor(item:entry,existing:saved.contains { $0.id == entry.id },groups:directory.groups) { updated in
+        .sheet(item:$editing,onDismiss:{ copyInfo = nil }) { [copyInfo] entry in
+            ConnectionEditor(item:entry,existing:saved.contains { $0.id == entry.id },
+                copying:copyInfo?.id == entry.id && copyInfo?.template == false,useProfile:copyInfo?.profile == true,groups:directory.groups) { updated in
                 let editing = saved.contains { $0.id == updated.id }
                 saved = saved.filter { $0.id != updated.id } + [updated]
                 ActivityLog.shared.record(.hosts,editing ? "Updated file connection" : "Added file connection",updated.location.logTarget,.success)
                 if !editing { resetFilters() } else if group != nil { group = updated.group ?? "" }
             }
-        }.alert("Remove file host?",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
+        }.alert("Remove connection?",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
             Button("Cancel",role:.cancel) {}
             Button("Remove",role:.destructive) {
                 guard let entry = deleting else { return }
                 do {
                     if entry.hasKeys { try VaultKeychain.remove(entry.id) }
+                    if entry.hasPassword == true { try SFTPKeychain.remove(entry.id) }
                     saved = saved.filter { $0.id != entry.id }
                     if group != nil { group = nil }
                     ActivityLog.shared.record(.hosts,"Removed file connection",entry.location.logTarget,.success)
                 } catch { failure = error.localizedDescription }
             }
-        } message: { Text("Removes the saved connection and its AWS keys from this Mac. Remote files and open sessions stay unchanged.") }.sheet(item:$draft) { host in
-            HostEditor(draft:host,existing:hosts.contains { $0.id == host.id },groups:directory.groups) { updated in
+        } message: { Text("Removes the saved connection and its saved credentials from this Mac. Remote files and open sessions stay unchanged.") }.sheet(item:$draft,onDismiss:{ copyInfo = nil }) { [copyInfo] host in
+            HostEditor(draft:host,existing:hosts.contains { $0.id == host.id },
+                copying:copyInfo?.id == host.id,usedPorts:copies.usedPorts(except:host.id),groups:directory.groups) { updated in
                 let editing = hosts.contains { $0.id == updated.id }
                 hosts = hosts.filter { $0.id != updated.id } + [updated]
                 ActivityLog.shared.record(.hosts,editing ? "Updated SSH host" : "Added SSH host",updated.logTarget,.success)
@@ -467,14 +738,117 @@ struct HostsView: View {
             tabs.open(server)
         } catch { tabs.issue = error.localizedDescription }
     }
-    func tile(_ title:String,_ address:String,_ service:String,_ icon:String,system:HostOS? = nil,open:@escaping ()->Void) -> some View {
+    @ViewBuilder private func itemActions(_ item:DirectoryItem) -> some View {
+        switch item {
+        case .ssh(let host):
+            Button("Edit") { draft = host }
+            Button(forwarding ? "Duplicate tunnel…" : "Duplicate…") { duplicate(item) }
+            if !forwarding { Button("Save as template…") { saveTemplate(item) } }
+            Button("Create database tunnel…") { editingTunnel = databaseTunnel(host) }
+            Button("Open in new tab") { tabs.open(host) }
+            groupMenu(item)
+            Button("Remove",role:.destructive) { removing = host }
+        case .file(let entry):
+            Button("Edit") { editing = entry }
+            Button("Duplicate…") { duplicate(item) }
+            Button("Save as template…") { saveTemplate(item) }
+            groupMenu(item)
+            Button("Remove",role:.destructive) { deleting = entry }
+        }
+    }
+    private func itemMenu(_ item:DirectoryItem) -> some View {
+        Menu { itemActions(item) } label: { Image(systemName:"ellipsis").frame(width:26,height:26) }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Ink.quiet).frame(width:28)
+        .accessibilityLabel("Options for "+item.title).help("More options")
+    }
+    private func connectionList(_ items:[DirectoryItem]) -> some View {
+        // Match the card view's choice of live session first, then most recent closed tab.
+        var sessions:[UUID:Session] = [:]
+        for session in tabs.sessions {
+            guard let id = session.host?.id else { continue }
+            if !session.closed || sessions[id]?.closed != false { sessions[id] = session }
+        }
+        let sessionCount = sessions.isEmpty ? 0 : items.filter { sessions[$0.id] != nil }.count
+        let rowsHeight = CGFloat(items.count) * (DirectoryMetrics.row + 1) - 1
+            + CGFloat(sessionCount) * DirectoryMetrics.session
+        return VStack(spacing:0) {
+            HStack(spacing:15) {
+                Text("Name").frame(maxWidth:.infinity,alignment:.leading)
+                Text("Service").frame(width:128,alignment:.leading)
+                Text("Group").frame(width:112,alignment:.leading)
+                Color.clear.frame(width:136,height:1)
+            }.font(.system(size:12,weight:.medium)).foregroundStyle(Ink.quiet)
+                .padding(.horizontal,16).frame(height:34).background(Ink.subtle.opacity(0.42))
+            Rectangle().fill(Ink.line).frame(height:1)
+            ScrollView {
+                LazyVStack(spacing:0) {
+                    ForEach(items) { item in
+                        connectionRow(item,session:sessions[item.id])
+                        if items.last?.id != item.id {
+                            Rectangle().fill(Ink.line).frame(height:1).padding(.horizontal,16)
+                        }
+                    }
+                }
+            }.frame(maxHeight:rowsHeight).scrollBounceBehavior(.basedOnSize)
+        }.surface(12).clipShape(RoundedRectangle(cornerRadius:12))
+            .frame(maxHeight:.infinity,alignment:.top)
+    }
+    private func rowAction(_ label:String,_ symbol:String,action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            Image(systemName:symbol).font(.system(size:14)).foregroundStyle(Ink.quiet)
+                .frame(width:30,height:30).contentShape(Rectangle())
+        }.buttonStyle(SidebarStyle()).help(label).accessibilityLabel(label)
+    }
+    private func connectionRow(_ item:DirectoryItem,session:Session?) -> some View {
+        let presentation = ConnectionSummary(item)
+        func launch() {
+            switch item {
+            case .ssh(let host): tabs.connect(host)
+            case .file(let entry): open(entry)
+            }
+        }
+        return VStack(spacing:0) {
+            HStack(spacing:15) {
+                Button(action:launch) {
+                    HStack(spacing:12) {
+                        ConnectionMark(kind:presentation.kind,system:presentation.system)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(item.title).font(.system(size:14,weight:.semibold))
+                            Text(presentation.address).font(.system(size:12.5)).foregroundStyle(Ink.quiet)
+                        }.lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength:0)
+                    }.frame(maxWidth:.infinity,alignment:.leading).frame(height:62).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(presentation.address)
+                VStack(alignment:.leading,spacing:3) {
+                    Text(presentation.kind.rawValue).font(.system(size:13,weight:.medium))
+                    if !presentation.detail.isEmpty {
+                        Text(presentation.detail).font(.system(size:12)).foregroundStyle(Ink.quiet)
+                    }
+                }.frame(width:128,alignment:.leading).lineLimit(1)
+                Text(item.group.isEmpty ? "—" : item.group).foregroundStyle(Ink.quiet)
+                    .font(.system(size:13)).lineLimit(1).frame(width:112,alignment:.leading)
+                HStack(spacing:4) {
+                    Spacer(minLength:0)
+                    if case .ssh(let host) = item {
+                        rowAction("Browse files","folder") { tabs.browse(host) }
+                        rowAction("Open terminal","terminal",action:launch)
+                    } else {
+                        rowAction("Browse files","folder",action:launch)
+                    }
+                    star(item)
+                    itemMenu(item)
+                }.frame(width:136)
+            }.frame(height:DirectoryMetrics.row)
+            if let session {
+                SessionControls(session:session).padding(.bottom,10).frame(height:DirectoryMetrics.session)
+            }
+        }.padding(.horizontal,16).modifier(DirectoryHover())
+        .contextMenu { itemActions(item) }
+    }
+    func tile(_ title:String,_ address:String,_ service:String,_ icon:ConnectionKind,system:HostOS? = nil,open:@escaping ()->Void) -> some View {
         Button(action:open) {
             HStack(spacing:14) {
-                Group {
-                    if icon == "terminal" { SystemBadge(system:system) }
-                    else { Image(systemName:icon) }
-                }.foregroundStyle(Ink.white.opacity(0.85)).font(.system(size:20))
-                    .frame(width:44,height:44).surface(12,color:Ink.subtle.opacity(0.6))
+                ConnectionMark(kind:icon,system:system)
                 VStack(alignment:.leading,spacing:5) {
                     Text(title).font(.system(size:15,weight:.medium))
                     Text(address).foregroundStyle(Ink.quiet).font(.system(size:13)).truncationMode(.middle)
@@ -489,15 +863,9 @@ struct HostsView: View {
         let session = linked.last(where:{ !$0.closed }) ?? linked.last
         return VStack(spacing:14) {
         HStack {
-            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),"terminal",system:host.system) { tabs.connect(host) }
+            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),.ssh,system:host.system) { tabs.connect(host) }
             star(.ssh(host))
-            Menu {
-                Button("Edit") { draft = host }
-                Button("Create database tunnel…") { editingTunnel = databaseTunnel(host) }
-                Button("Open in new tab") { tabs.open(host) }
-                groupMenu(.ssh(host))
-                Button("Remove",role:.destructive) { removing = host }
-            } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Ink.quiet).frame(width:28)
+            itemMenu(.ssh(host))
         }
         if forwarding,let rule = host.forwarding {
             Button { draft = host } label: {
@@ -535,29 +903,61 @@ struct HostsView: View {
         }.buttonStyle(.plain).font(.system(size:13,weight:.medium)).frame(height:24)
         if let session { SessionControls(session:session).frame(height:24) }
         }.padding(18).surface()
+        .contextMenu { itemActions(.ssh(host)) }
     }
     func fileCard(_ entry:SavedConnection) -> some View {
-        let location = entry.location
+        let summary = ConnectionSummary(.file(entry))
         return VStack(spacing:14) {
         HStack {
-            tile(entry.name,location.label,[location.providerTitle,entry.group ?? ""].filter { !$0.isEmpty }.joined(separator:"  ·  "),location.provider == .s3 ? "cloud" : "folder") { open(entry) }
+            tile(entry.name,summary.address,[summary.kind.rawValue,entry.group ?? ""].filter { !$0.isEmpty }.joined(separator:"  ·  "),summary.kind) { open(entry) }
             star(.file(entry))
-            Menu {
-                Button("Edit") { editing = entry }
-                groupMenu(.file(entry))
-                Button("Remove",role:.destructive) { deleting = entry }
-            } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Ink.quiet).frame(width:28)
+            itemMenu(.file(entry))
         }
         Divider()
         HStack {
-            Text(location.provider == .s3 ? (location.region.isEmpty ? "Auto region" : location.region) : "SSH file transfer").foregroundStyle(Ink.quiet)
+            Text(summary.detail).foregroundStyle(Ink.quiet)
             Spacer()
             Button { open(entry) } label: { Label("Browse files",systemImage:"folder").foregroundStyle(Ink.white.opacity(0.9)) }.buttonStyle(.plain)
         }.font(.system(size:13,weight:.medium)).frame(height:24)
         }.padding(18).surface()
+        .contextMenu { itemActions(.file(entry)) }
     }
     func open(_ entry:SavedConnection) {
         failure = ""
         tabs.openFiles(entry,in:tabs.right)
+    }
+}
+
+
+private enum DirectoryMetrics {
+    static let row:CGFloat = 68
+    static let session:CGFloat = 34
+}
+
+private struct ConnectionSummary {
+    let kind:ConnectionKind
+    let address:String
+    let detail:String
+    var system:HostOS?
+    init(_ item:DirectoryItem) {
+        switch item {
+        case .ssh(let host):
+            kind = .ssh
+            system = host.system
+            address = host.address + (host.port.isEmpty ? "" : ":" + host.port)
+            detail = host.system?.rawValue ?? ""
+        case .file(let entry):
+            let location = entry.location
+            if location.provider == .s3 {
+                kind = .s3
+                address = location.label
+                detail = location.region.isEmpty ? "Auto region" : location.region
+            } else {
+                kind = .sftp
+                let port = location.sftpPort.map { ":"+String($0) } ?? ""
+                address = location.account + port + (location.path == "." ? "" : " · "+location.path)
+                detail = location.passwordLogin == true ? "Password" : "SSH key or agent"
+            }
+        }
     }
 }

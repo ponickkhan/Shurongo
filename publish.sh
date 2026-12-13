@@ -37,6 +37,10 @@ def fingerprint():
     for name in Path('scripts/release-files.txt').read_text().splitlines():
         if name.startswith(('Sources/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/share-helper','build.sh')):
             h.update(name.encode()); h.update(Path(name).read_bytes())
+    # Include the public client configuration even though the plist isn't in Git.
+    from scripts.firebase_config import configuration
+    h.update(plistlib.dumps(configuration()))
+    h.update(Path('scripts/firebase_config.py').read_bytes())
     h.update(os.getenv('SHURONGO_SIGN_IDENTITY','').encode())
     return h.hexdigest()
 def commit_files(directory,paths,message):
@@ -63,9 +67,14 @@ for tool in ['gh','go','swift','ruby','codesign','lipo','curl']:
 with tempfile.TemporaryDirectory() as work:
     tmp=Path(work)
     pages=tmp/'pages'; pages.mkdir()
-    for path in Path('site').iterdir():
-        if path.name in ['style.css','install.js','hosts.png','files.png','share.png','tunnels.png']:
+    for name in Path('scripts/release-files.txt').read_text().splitlines():
+        path=Path(name)
+        if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4']:
             shutil.copyfile(path,pages/path.name)
+    for shot in ['hosts','files','tunnels','palette','share','select','account','tour']:
+        for theme in ['','-light']:
+            media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
+            require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
     shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
     (pages/'.nojekyll').touch()
     html=Path('site/index.html').read_text().replace('../Assets/Shurongo-Midnight.png','brand.png')

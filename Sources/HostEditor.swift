@@ -1,10 +1,22 @@
 import SwiftUI
 
+struct SaveCopyActions:View {
+    var startTitle = "Save & Connect"
+    let commit:(Bool)->Void
+
+    var body:some View {
+        Button(startTitle) { commit(true) }.buttonStyle(ActionStyle(primary:false))
+        Button("Save copy") { commit(false) }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+    }
+}
+
 struct HostEditor:View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var tabs:Tabs
     @State var draft:Host
     let existing:Bool
+    let copying:Bool
+    var usedPorts:Set<UInt16> = []
     let groups:[String]
     let save:(Host)->Void
     @State private var username = ""
@@ -43,14 +55,18 @@ struct HostEditor:View {
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             HStack(spacing:14) {
-                Image(systemName:"terminal").font(.system(size:22)).foregroundStyle(Ink.mint).frame(width:46,height:46).surface(12,color:Ink.highlight)
+                ConnectionMark(kind:.ssh)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(draft.forwarding != nil ? "SSH port forwarding" : existing ? "Edit SSH host" : "New SSH host").font(.system(size:21,weight:.semibold))
-                    Text(active ? "Changes apply the next time you connect." : "Save a terminal connection on this Mac.").foregroundStyle(Ink.quiet)
+                    Text(copying ? "Duplicate SSH connection" : draft.forwarding != nil ? "SSH port forwarding" : existing ? "Edit SSH connection" : "New SSH connection").font(.system(size:20,weight:.semibold)).tracking(-0.4)
+                    if copying,let rule = draft.forwarding {
+                        Text("This copy listens on port "+rule.listen+".").foregroundStyle(Ink.quiet)
+                    } else {
+                        Text(active ? "Changes apply the next time you connect." : "Save a terminal connection on this Mac.").foregroundStyle(Ink.quiet)
+                    }
                 }
                 Spacer()
                 Button { draft.favorite.toggle() } label: {
-                    Image(systemName:draft.favorite ? "star.fill" : "star").font(.system(size:17)).foregroundStyle(draft.favorite ? Ink.mint : Ink.quiet)
+                    Image(systemName:draft.favorite ? "star.fill" : "star").font(.system(size:17)).foregroundStyle(draft.favorite ? Ink.white : Ink.quiet)
                         .frame(width:36,height:36).surface(9)
                 }.buttonStyle(.plain).help(draft.favorite ? "Remove from favorites" : "Add to favorites")
             }
@@ -64,6 +80,7 @@ struct HostEditor:View {
                                 Button("Remove") { draft.forwarding = nil }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
                             }
                             ForwardEditor(rule:rule)
+                            PortAdvice(rule:rule,used:usedPorts)
                         }.padding(14).surface()
                     }
                     HStack(spacing:14) {
@@ -108,10 +125,19 @@ struct HostEditor:View {
             if !issue.isEmpty { Label(issue,systemImage:"exclamationmark.circle").foregroundStyle(Ink.warning).lineLimit(3) }
             HStack(spacing:10) {
                 Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
+                TestConnectionButton {
+                    var host = draft
+                    try host.setEndpoint(server,username:username,port:draft.port)
+                    return .ssh(host)
+                }
                 Spacer()
-                Button("Save") { commit(false) }.buttonStyle(ActionStyle(primary:active))
-                if !active {
-                    Button("Save & Connect") { commit(true) }.buttonStyle(ActionStyle()).keyboardShortcut("s",modifiers:[.command,.shift])
+                if copying {
+                    SaveCopyActions(commit:commit)
+                } else {
+                    Button("Save") { commit(false) }.buttonStyle(ActionStyle(primary:active))
+                    if !active {
+                        Button("Save & Connect") { commit(true) }.buttonStyle(ActionStyle()).keyboardShortcut("s",modifiers:[.command,.shift])
+                    }
                 }
             }
         }.padding(24).frame(width:556).formSurface()
@@ -119,7 +145,8 @@ struct HostEditor:View {
             filesPath = draft.filesFolder ?? ""
             terminalPath = draft.terminalFolder ?? ""
             username = draft.username; server = draft.hostname; expanded = false
-            if draft.forwarding == nil { focus = existing ? .name : .server }
+            if copying { focus = .name }
+            else if draft.forwarding == nil { focus = existing ? .name : .server }
         }
         .onChange(of:server) { old,text in
             if text.count > old.count+1 && (text.contains("@") || text.contains(":")) {
@@ -158,48 +185,72 @@ struct SessionControls:View {
     }
 }
 
-struct FileLogin {
-    var server = ""
-    var username = ""
-    var port = ""
-    mutating func load(_ location:Location) {
-        let host = Host(address:location.account)
-        server = host.hostname
-        username = host.username
-        port = location.sftpPort.map(String.init) ?? ""
-    }
-    func resolve(_ location:Location) throws -> Location {
-        var host = Host()
-        try host.setEndpoint(server,username:username,port:port)
-        var result = location
-        result.fileLink = nil
-        result.account = host.address
-        result.sftpPort = UInt16(host.port)
-        guard !result.path.isEmpty else { throw Failure("Enter a starting folder or . for home.") }
-        return result
-    }
-}
-
 struct FileLoginForm:View {
     @Binding var login:FileLogin
     @Binding var location:Location
+    var saving = false
+    var stored = false
+    var copying = false
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack {
-                labeled("Hostname or IP address","Server or SSH alias",$login.server)
-                labeled("Port","22",$login.port).frame(width:90)
+            HStack(spacing:12) {
+                labeled("Address",login.usePassword ? "sftp.example.com" : "Server or SSH alias",$login.server)
+                labeled("Port","22",$login.port).frame(width:86)
             }
-            HStack {
-                labeled("Username","Default SSH user",$login.username)
-                labeled("Starting folder",".",$location.path)
+            ChoiceStrip("Authentication",$login.usePassword,[true,false]) { $0 ? "Password" : "SSH key or agent" }
+                .onChange(of:login.usePassword) { _,_ in login.password = ""; login.remember = false }
+            HStack(alignment:.top,spacing:12) {
+                labeled("Username",login.usePassword ? "Server account" : "Default SSH user",$login.username)
+                if login.usePassword {
+                    VStack(alignment:.leading,spacing:6) {
+                        caption("Password")
+                        SecureField(stored && login.remember ? "Saved in Keychain" : "Ask when connecting",text:$login.password)
+                            .accessibilityLabel("SFTP password")
+                    }
+                }
             }
-            IdentityPicker(selected:$location.identityID)
-            Text("Verify new hosts over SSH first. For encrypted keys, use an unlocked SSH agent or a saved passphrase.").font(.callout).foregroundStyle(Ink.quiet)
+            if login.usePassword {
+                if saving {
+                    Toggle("Remember password in macOS Keychain",isOn:$login.remember)
+                    if copying && login.password.isEmpty {
+                        Text("Enter a password for this copy or leave it blank to be asked later.")
+                            .font(.callout).foregroundStyle(Ink.quiet)
+                    } else if stored && !login.remember {
+                        Text("Saving removes the stored password.").font(.callout).foregroundStyle(Ink.warning)
+                    } else if !login.password.isEmpty && !login.remember {
+                        Text("The password will only be used for Save & Connect.").font(.callout).foregroundStyle(Ink.quiet)
+                    }
+                } else {
+                    Text("Your password is used for this connection only.").font(.callout).foregroundStyle(Ink.quiet)
+                }
+            } else {
+                IdentityPicker(selected:$location.identityID)
+                if stored { Text("Saving removes the stored password.").font(.callout).foregroundStyle(Ink.warning) }
+            }
+            Divider()
+            HStack(alignment:.bottom,spacing:10) {
+                labeled("Remote folder","Server home",$location.path)
+                if saving {
+                    labeled("Local folder","Keep current folder",$login.localFolder)
+                    Button {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.allowsMultipleSelection = false
+                        if panel.runModal() == .OK,let url = panel.url { login.localFolder = url.path }
+                    } label: { Image(systemName:"folder").frame(width:26,height:26) }
+                        .help("Choose a folder on this Mac").accessibilityLabel("Choose local folder")
+                }
+            }
         }.padding(14).surface()
+        .onChange(of:[login.server,login.port,login.username]) { _,_ in login.password = "" }
+    }
+    private func caption(_ title:String) -> some View {
+        Text(title).font(.system(size:13,weight:.medium)).foregroundStyle(Ink.quiet)
     }
     private func labeled(_ title:String,_ hint:String,_ text:Binding<String>) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            Text(title).foregroundStyle(Ink.quiet)
+            caption(title)
             TextField(hint,text:text).accessibilityLabel(title)
         }
     }

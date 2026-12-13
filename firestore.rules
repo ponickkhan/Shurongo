@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /shurongoBackups/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true;
+      }
+      allow get, delete: if owner();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['encrypted'])
+        && request.resource.data.encrypted is bytes
+        && request.resource.data.encrypted.size() >= 48
+        && request.resource.data.encrypted.size() <= 786432;
+    }
+  }
+}

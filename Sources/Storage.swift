@@ -3,7 +3,18 @@ import Foundation
 enum Provider: String, CaseIterable, Codable { case local = "Local", sftp = "SFTP", s3 = "S3" }
 
 struct Entry: Identifiable, Equatable {
-    static func ==(lhs:Entry,rhs:Entry) -> Bool { lhs.id == rhs.id && lhs.size == rhs.size && lhs.tag == rhs.tag }
+    static func ==(lhs:Entry,rhs:Entry) -> Bool {
+        lhs.id == rhs.id && lhs.size == rhs.size && lhs.tag == rhs.tag && lhs.metadata == rhs.metadata
+    }
+    struct Metadata:Equatable {
+        var modified:Date?
+        var created:Date?
+        var permissions:UInt32?
+        var userID:UInt32?
+        var groupID:UInt32?
+        var storageClass:String?
+    }
+    var metadata = Metadata()
     let name: String, folder: Bool, size: Int64?
     var id: Data { Data([folder ? 1 : 0]) + Data(name.utf8) }
     let tag:String?
@@ -15,6 +26,33 @@ struct Entry: Identifiable, Equatable {
         self.size = folder ? nil : size
     }
 }
+// Keep the properties sheet independent of live sessions and credentials.
+struct FileDetails:Identifiable {
+    let id = UUID()
+    let entry:Entry
+    let origin:String
+    let path:String
+    let kind:String
+    init(_ entry:Entry,in location:Location) {
+        self.entry = entry
+        let child = location.child(entry.name)
+        switch location.provider {
+        case .local:
+            origin = "This Mac"
+            path = child
+            kind = entry.folder ? "Folder" : "File"
+        case .sftp:
+            origin = "SFTP · " + location.account + ":" + String(location.sftpPort ?? 22)
+            path = child
+            kind = entry.folder ? "Folder" : "File"
+        case .s3:
+            origin = location.endpoint.flatMap { $0.isEmpty ? nil : $0 } ?? "Amazon S3"
+            path = entry.folder ? location.entering(entry.name).label : "s3://"+location.bucket+"/"+child
+            kind = location.bucket.isEmpty ? "Bucket" : entry.folder ? "Folder prefix" : "Object"
+        }
+    }
+}
+
 func validateName(_ name: String) throws {
     guard !["",".",".."].contains(name), !name.utf8.contains(47), !name.utf8.contains(0) else {
         throw Failure("Cannot map this name to a file.")
@@ -54,8 +92,9 @@ struct Location: Codable, Equatable {
     var identityID:UUID? = nil
     var endpoint:String? = nil
     var credentials: SessionKeys? = nil
+    var passwordLogin:Bool? = nil
     var fileLink:FileLink? = nil
-    enum CodingKeys:String,CodingKey { case provider,account,path,bucket,region,endpoint,identityID,sftpPort }
+    enum CodingKeys:String,CodingKey { case provider,account,path,bucket,region,endpoint,identityID,sftpPort,passwordLogin }
     var authLabel:String { credentials != nil ? "Session keys" : account.isEmpty ? "AWS default" : account }
     var label: String {
         switch provider {
@@ -93,12 +132,21 @@ struct Location: Codable, Equatable {
         switch provider {
         case .local:
             guard path.hasPrefix("/") else { throw Failure("Use an absolute folder path.") }
-            let urls = try fm.contentsOfDirectory(at: URL(fileURLWithPath:path), includingPropertiesForKeys: [.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey], options:hidden ? [] : .skipsHiddenFiles)
+            let urls = try fm.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:[],options:hidden ? [] : .skipsHiddenFiles)
             for url in urls {
-                guard let meta = try? url.resourceValues(forKeys:[.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
-                      meta.isSymbolicLink != true, meta.isDirectory == true || meta.isRegularFile == true else { continue }
-                var entry = Entry(url.lastPathComponent,meta.isDirectory == true,meta.fileSize.map { Int64($0) })
-                if !entry.folder { entry.version = LocalVersion(url.path) }
+                // Use one no-follow snapshot for both presentation and conflict checks.
+                var info = stat()
+                guard lstat(url.path,&info) == 0 else { continue }
+                let kind = info.st_mode & S_IFMT
+                guard kind == S_IFDIR || kind == S_IFREG else { continue }
+                var entry = Entry(url.lastPathComponent,kind == S_IFDIR,info.st_size)
+                func date(_ ts:timespec) -> Date {
+                    Date(timeIntervalSince1970:Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000)
+                }
+                entry.metadata = .init(modified:date(info.st_mtimespec),
+                    created:info.st_birthtimespec.tv_sec > 0 ? date(info.st_birthtimespec) : nil,
+                    permissions:UInt32(info.st_mode & 0o7777),userID:info.st_uid,groupID:info.st_gid)
+                if !entry.folder { entry.version = LocalVersion(info) }
                 items.append(entry)
             }
         case .sftp: items = try SFTP(self,listing:control).list(path)
@@ -217,6 +265,9 @@ struct LocalVersion:Equatable {
     init?(_ path:String) {
         var info = stat()
         guard lstat(path,&info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        self.init(info)
+    }
+    fileprivate init(_ info:stat) {
         device = info.st_dev
         inode = info.st_ino
         seconds = info.st_ctimespec.tv_sec
