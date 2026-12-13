@@ -39,6 +39,8 @@ Press Command-T for a local login shell. Each session runs in its own pseudo-ter
 
 ## Files
 
+If a saved S3 host cannot open its Keychain item, check the macOS error shown and choose **Retry**. For a temporary connection, choose **Enter keys → Connect once**. This keeps the stored item and saved host unchanged. Only enable **Save replacement keys in macOS Keychain** if you intend to change the stored credentials. Check the displayed server before entering keys. The Keychain status number can be shared for troubleshooting. Never share keys or tokens.
+
 On an SSH host card, **Browse files** opens SFTP in the right pane. **Open terminal** starts a shell separately. In Files, the **Saved hosts** menu opens a host on the right. To choose a side, open that pane’s location menu and choose **Saved hosts**. Opening Files alone does not sign in to a remote host.
 
 For a saved SSH host, Shurongo uses its username, port, identity and SSH configuration for an independent file connection. It requests no remote shell and disables forwarding for this connection. Verify fingerprints and answer authentication prompts in the pane. The server must allow SFTP. Folder navigation and transfers share a private SSH control socket. Disconnect releases the pane’s connection while an ongoing transfer can keep it alive until finished.

@@ -1,3 +1,4 @@
+import Security
 import Foundation
 
 func rejects(_ operation: () throws -> Void) {
@@ -5,7 +6,28 @@ func rejects(_ operation: () throws -> Void) {
 }
 
 @main struct Smoke {
+    static func testVault() throws {
+        // Never touch a real Keychain during smoke tests.
+        let payload = try JSONEncoder().encode(["fixture-id","fixture-only",""])
+        let decoded = try VaultKeychain.decode(status:errSecSuccess,data:payload)
+        precondition(decoded == SessionKeys(access:"fixture-id",secret:"fixture-only"))
+        let statuses = [errSecUserCanceled,errSecItemNotFound,errSecAuthFailed,errSecInteractionNotAllowed,
+                        errSecInteractionRequired,errSecDecode,errSecNotAvailable,errSecMissingEntitlement]
+        for status in statuses {
+            do { _ = try VaultKeychain.decode(status:status,data:payload); fatalError("Expected Keychain failure") }
+            catch let error as VaultError {
+                precondition(error.status == status && error.localizedDescription.contains(String(status)))
+                precondition(!error.localizedDescription.contains("fixture"))
+            }
+        }
+        for malformed:Data? in [nil,Data(),Data("[]".utf8),Data(#"["","",""]"#.utf8)] {
+            do { _ = try VaultKeychain.decode(status:errSecSuccess,data:malformed); fatalError("Invalid item accepted") }
+            catch let error as VaultError { precondition(error.status == errSecDecode) }
+        }
+        print("PASS saved S3 credential format, Keychain status handling and redacted errors")
+    }
     static func main() throws {
+        try testVault()
         precondition(HostOS.parse("Linux\r\nID=ubuntu\r\n") == .ubuntu)
         precondition(HostOS.parse("Linux\nID=\"amzn\"") == .amazon)
         precondition(HostOS.parse("Linux\nID='debian'") == .debian)

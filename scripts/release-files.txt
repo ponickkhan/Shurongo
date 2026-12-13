@@ -34,6 +34,7 @@ Sources/Transfers.swift
 Sources/Tunnels.swift
 Sources/Updates.swift
 Sources/Vault.swift
+Sources/VaultKeychain.swift
 Sources/WorkspaceCommands.swift
 Terminal/LICENSE
 Terminal/index.html

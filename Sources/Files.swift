@@ -301,8 +301,7 @@ struct SavedHostMenu:View {
                 Section("File connections") {
                     ForEach(saved) { item in
                         Button(item.name+" · "+item.location.provider.rawValue) {
-                            do { try pane.open(item) }
-                            catch { tabs.issue = error.localizedDescription }
+                            tabs.openFiles(item,in:pane)
                         }
                     }
                 }
@@ -310,14 +309,5 @@ struct SavedHostMenu:View {
             Divider()
             Button("Manage hosts…") { tabs.hostSearch = ""; tabs.selected = "Hosts" }
         } label: { Label("Saved hosts",systemImage:"server.rack") }
-    }
-}
-
-extension Browser {
-    func open(_ entry:SavedConnection) throws {
-        guard !loading else { throw Failure("Wait for the current folder to load or disconnect first.") }
-        var target = entry.location
-        if entry.hasKeys { target.credentials = try VaultKeychain.read(entry.id) }
-        load(target)
     }
 }

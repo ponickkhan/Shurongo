@@ -162,6 +162,7 @@ struct TerminalView: NSViewRepresentable {
 @MainActor final class Tabs: ObservableObject {
     let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
     @Published var selected = "Hosts"
+    @Published var unlock:S3UnlockRequest?
     @Published var hostSearch = ""
     @Published var railVisible = true
     @Published var stacked = false

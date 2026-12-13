@@ -159,24 +159,12 @@ struct WorkspaceGlyph:View {
     enum Kind { case hosts, keychain, tunnel, files, activity }
     let kind:Kind
     let selected:Bool
-    private var tint:Color {
-        if selected || Appearance.shared.theme == .graphite { return Ink.mint }
-        let light = Appearance.shared.theme == .clean
-        switch kind {
-        case .hosts: return Ink.mint
-        case .keychain: return Color(rgb:light ? 0xa65f10 : 0xf1c380)
-        case .tunnel: return Color(rgb:light ? 0x027c86 : 0x71d4df)
-        case .files: return Color(rgb:light ? 0x176dba : 0x82bafa)
-        case .activity: return Color(rgb:light ? 0xb95139 : 0xf3a892)
-        }
-    }
     var body:some View {
-        let face = tint
+        let face = selected ? Ink.mint : Ink.quiet
         let shadow = selected ? Ink.highlight : Ink.rail
         Canvas { context,_ in
             func fill(_ path:Path,_ opacity:Double = 1) {
-                context.fill(path,with:.linearGradient(Gradient(colors:[face.opacity(opacity),face.opacity(opacity*0.72)]),
-                    startPoint:CGPoint(x:6,y:3),endPoint:CGPoint(x:14,y:18)))
+                context.fill(path,with:.color(face.opacity(opacity)))
             }
             func line(_ points:[CGPoint],_ color:Color,_ weight:CGFloat = 1.5) {
                 var stroke = Path()
@@ -247,8 +235,8 @@ struct SiteRail:View {
                     }
                 }
             }.padding(.horizontal,13).frame(height:38).contentShape(Rectangle())
-        }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.white : Ink.white.opacity(0.93))
-        .background(on ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:11))
+        }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.white : Ink.white.opacity(0.87))
+        .background(on ? Ink.highlight.opacity(0.76) : .clear,in:RoundedRectangle(cornerRadius:9))
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {

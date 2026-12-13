@@ -1,5 +1,4 @@
 import SwiftUI
-import Security
 
 struct SavedConnection: Identifiable, Codable {
     var id = UUID()
@@ -7,40 +6,6 @@ struct SavedConnection: Identifiable, Codable {
     var location = Location(provider:.s3,path:"")
     var hasKeys = false
     var favorite = false
-}
-
-enum VaultKeychain {
-    private static func query(_ id:UUID) -> [String:Any] {
-        [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"local.shurongo.workspace.s3",
-         kSecAttrAccount as String:id.uuidString]
-    }
-    static func save(_ keys:SessionKeys, id:UUID) throws {
-        try keys.validate()
-        let data = try JSONEncoder().encode([keys.access,keys.secret,keys.token])
-        var request = query(id)
-        request[kSecValueData as String] = data
-        request[kSecAttrLabel as String] = "Shurongo • Amazon S3"
-        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        var status = SecItemAdd(request as CFDictionary,nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(query(id) as CFDictionary,[kSecValueData as String:data] as CFDictionary)
-        }
-        guard status == errSecSuccess else { throw Failure("Couldn’t save keys in Keychain. Unlock your login keychain and try again.") }
-    }
-    static func read(_ id:UUID) throws -> SessionKeys {
-        var request = query(id)
-        request[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary,&result) == errSecSuccess,
-              let data = result as? Data, let values = try? JSONDecoder().decode([String].self,from:data),
-              values.count == 3 else { throw Failure("Couldn’t open this Keychain item. Unlock Keychain or edit the connection to replace its keys.") }
-        return SessionKeys(access:values[0],secret:values[1],token:values[2])
-    }
-    static func remove(_ id:UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("Couldn’t remove the saved keys. The connection was kept.") }
-    }
 }
 
 enum LoginMode:String,CaseIterable {
@@ -194,12 +159,13 @@ struct ConnectionEditor: View {
     func check() {
         do {
             var location = try resolved()
-            if mode == .existing { location.credentials = try VaultKeychain.read(item.id) }
-            let request = location
+            let savedID = mode == .existing ? item.id : nil
             checking = true
             Task {
                 defer { checking = false }
                 do {
+                    if let savedID { location.credentials = try await Task.detached { try VaultKeychain.read(savedID) }.value }
+                    let request = location
                     let account = try await Task.detached { try S3Client(request).accountID() }.value
                     issue = "Signed in to AWS account " + account
                 } catch { issue = error.localizedDescription }
@@ -217,6 +183,110 @@ struct ConnectionEditor: View {
             item.hasKeys = keepKeys
             save(item)
             dismiss()
+        } catch { issue = error.localizedDescription }
+    }
+}
+
+struct S3UnlockRequest:Identifiable {
+    let id = UUID()
+    let entry:SavedConnection
+    let pane:Browser
+}
+
+extension Tabs {
+    func openFiles(_ item:SavedConnection,in pane:Browser) {
+        guard !pane.loading else {
+            issue = "Wait for the current folder to load or disconnect first."
+            return
+        }
+        if item.hasKeys {
+            guard item.location.provider == .s3 else { issue = "Check the saved connection type."; return }
+            unlock = S3UnlockRequest(entry:item,pane:pane)
+        } else {
+            pane.load(item.location)
+            selected = "Files"
+        }
+    }
+}
+
+struct S3UnlockSheet:View {
+    let request:S3UnlockRequest
+    @EnvironmentObject private var tabs:Tabs
+    @State private var issue = ""
+    @State private var entering = false
+    @State private var remember = false
+    @State private var keys = SessionKeys()
+    @State private var busy = true
+    private var entry:SavedConnection { request.entry }
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack(spacing:12) {
+                Image(systemName:"lock.icloud").font(.title).foregroundStyle(Ink.mint)
+                VStack(alignment:.leading,spacing:3) {
+                    Text(entry.name).font(.title2.bold()).lineLimit(1)
+                    Text(entry.location.endpoint.flatMap { $0.isEmpty ? nil : $0 } ?? "Amazon S3").foregroundStyle(Ink.quiet).textSelection(.enabled)
+                }
+            }
+            if busy {
+                HStack { ProgressView().controlSize(.small); Text("Waiting for macOS Keychain…") }
+            } else if entering {
+                HStack {
+                    SecureField("Access key ID",text:$keys.access)
+                    Button("Paste AWS exports") {
+                        do {
+                            keys = try SessionKeys.parse(NSPasteboard.general.string(forType:.string) ?? "").0
+                            issue = ""
+                        } catch { issue = error.localizedDescription }
+                    }
+                }
+                SecureField("Secret access key",text:$keys.secret)
+                SecureField("Session token, if temporary",text:$keys.token)
+                Toggle("Save replacement keys in macOS Keychain",isOn:$remember)
+                Text(remember ? "This replaces the saved keys for this host." : "Use these keys for this session only. Saved keys stay unchanged.")
+                    .font(.callout).foregroundStyle(Ink.quiet)
+            }
+            if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true).textSelection(.enabled) }
+            HStack {
+                Button("Cancel") { tabs.unlock = nil }.keyboardShortcut(.cancelAction).disabled(busy && entering && remember)
+                Spacer()
+                if !busy {
+                    if entering {
+                        Button("Back") { entering = false; remember = false; keys = SessionKeys(); issue = "" }
+                        Button(remember ? "Save and connect" : "Connect once") { Task { await connect(read:false) } }
+                            .buttonStyle(ActionStyle()).disabled(keys.access.isEmpty || keys.secret.isEmpty)
+                    } else {
+                        Button("Enter keys…") { entering = true; issue = "" }.buttonStyle(ActionStyle(primary:false))
+                        Button("Retry") { Task { await connect(read:true) } }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                    }
+                }
+            }
+        }.padding(24).frame(width:480).formSurface().interactiveDismissDisabled(busy)
+            .task { await connect(read:true) }
+    }
+
+    @MainActor private func connect(read:Bool) async {
+        guard tabs.unlock?.id == request.id else { return }
+        busy = true
+        issue = ""
+        defer { busy = false }
+        do {
+            let id = entry.id
+            let credentials:SessionKeys
+            if read {
+                credentials = try await Task.detached(priority:.userInitiated) { try VaultKeychain.read(id) }.value
+            } else {
+                credentials = keys
+                try credentials.validate()
+                if remember {
+                    try await Task.detached(priority:.userInitiated) { try VaultKeychain.save(credentials,id:id) }.value
+                }
+            }
+            guard tabs.unlock?.id == request.id,!Task.isCancelled else { return }
+            var target = entry.location
+            target.credentials = credentials
+            request.pane.load(target)
+            tabs.selected = "Files"
+            tabs.unlock = nil
         } catch { issue = error.localizedDescription }
     }
 }

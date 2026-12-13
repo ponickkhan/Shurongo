@@ -58,6 +58,9 @@ struct Desktop: View {
             Button("Cancel",role:.cancel) {}
             Button("Disconnect",role:.destructive) { if let closing { tabs.close(closing) } }
         } message: { Text("This ends the session and can interrupt running commands.") }
+        .sheet(item:$tabs.unlock) { request in
+            S3UnlockSheet(request:request).environmentObject(tabs)
+        }
         .alert("Cannot connect",isPresented:Binding(get:{tabs.issue != nil},set:{if !$0 { tabs.issue = nil }})) {
             Button("OK") {}
         } message: { Text(tabs.issue ?? "") }
@@ -379,21 +382,21 @@ struct HostsView: View {
             tabs.open(server)
         } catch { tabs.issue = error.localizedDescription }
     }
-    func tile(_ title:String,_ address:String,_ service:String,_ icon:String,_ color:Color,_ favorite:Bool,system:HostOS? = nil,open:@escaping ()->Void) -> some View {
+    func tile(_ title:String,_ address:String,_ service:String,_ icon:String,_ favorite:Bool,system:HostOS? = nil,open:@escaping ()->Void) -> some View {
         Button(action:open) {
             HStack(spacing:14) {
                 Group {
                     if icon == "terminal" { SystemBadge(system:system) }
                     else { Image(systemName:icon) }
-                }.foregroundStyle(color).font(.system(size:20))
-                    .frame(width:44,height:44).surface(12,color:color.opacity(0.10))
+                }.foregroundStyle(Ink.white.opacity(0.85)).font(.system(size:20))
+                    .frame(width:44,height:44).surface(12,color:Ink.subtle.opacity(0.6))
                 VStack(alignment:.leading,spacing:5) {
                     HStack(spacing:6) {
                         Text(title).font(.system(size:15,weight:.medium))
                         if favorite { Image(systemName:"star.fill").font(.caption).foregroundStyle(Ink.mint) }
                     }
                     Text(address).foregroundStyle(Ink.quiet).font(.system(size:13)).truncationMode(.middle)
-                    Text(service).foregroundStyle(color).font(.system(size:12,weight:.medium))
+                    Text(service).foregroundStyle(Ink.quiet).font(.system(size:12,weight:.medium))
                 }.lineLimit(1)
                 Spacer(minLength:0)
             }.contentShape(Rectangle())
@@ -404,7 +407,7 @@ struct HostsView: View {
         let session = linked.last(where:{ !$0.closed }) ?? linked.last
         return VStack(spacing:14) {
         HStack {
-            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),"terminal",Ink.mint,host.favorite,system:host.system) { tabs.connect(host) }
+            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),"terminal",host.favorite,system:host.system) { tabs.connect(host) }
             Menu {
                 Button("Edit") { draft = host }
                 Button("Create database tunnel…") { editingTunnel = databaseTunnel(host) }
@@ -435,7 +438,7 @@ struct HostsView: View {
         HStack(spacing:12) {
             if !forwarding {
                 Button { tabs.browse(host) } label: {
-                    Label("Browse files",systemImage:"folder").foregroundStyle(Ink.mint)
+                    Label("Browse files",systemImage:"folder").foregroundStyle(Ink.white.opacity(0.9))
                 }.help("Browse this server using SFTP")
             }
             Spacer(minLength:0)
@@ -456,7 +459,7 @@ struct HostsView: View {
         let location = entry.location
         return VStack(spacing:14) {
         HStack {
-            tile(entry.name,location.label,location.providerTitle,location.provider == .s3 ? "cloud" : "folder",location.color,entry.favorite) { open(entry) }
+            tile(entry.name,location.label,location.providerTitle,location.provider == .s3 ? "cloud" : "folder",entry.favorite) { open(entry) }
             Menu {
                 Button("Edit") { editing = entry }
                 Button(entry.favorite ? "Unfavorite" : "Favorite") {
@@ -469,14 +472,12 @@ struct HostsView: View {
         HStack {
             Text(location.provider == .s3 ? (location.region.isEmpty ? "Auto region" : location.region) : "SSH file transfer").foregroundStyle(Ink.quiet)
             Spacer()
-            Button { open(entry) } label: { Label("Browse files",systemImage:"folder").foregroundStyle(Ink.mint) }.buttonStyle(.plain)
+            Button { open(entry) } label: { Label("Browse files",systemImage:"folder").foregroundStyle(Ink.white.opacity(0.9)) }.buttonStyle(.plain)
         }.font(.system(size:13,weight:.medium)).frame(height:24)
         }.padding(18).surface()
     }
     func open(_ entry:SavedConnection) {
-        do {
-            try tabs.right.open(entry)
-            tabs.selected = "Files"
-        } catch { failure = error.localizedDescription }
+        failure = ""
+        tabs.openFiles(entry,in:tabs.right)
     }
 }
