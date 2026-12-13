@@ -1,29 +1,43 @@
-# Shurongo 0.1.0-beta.3
+# Shurongo 0.1.0-beta.4
 
-Quit Shurongo after finishing transfers and saving drafts. Download the universal ZIP below and replace the previous app.
+This beta is ad hoc signed and has no Apple notarization. macOS may block launch. Use test data and keep backups.
 
 ## What’s new
 
-- Choose **New → New file** in either Files pane. Create local files, SFTP files or new text objects in S3.
-- Double-click a local or SFTP text file to edit it. Press **⌘S** to save. In the local sort menu, enable **Show hidden files** to find files like `.env`.
-- Right-click **Open With** to work on a temporary copy. Save and close it in the other editor, then choose **Review changes** and save in Shurongo. Other editors may keep their own copies. Use the built-in editor for secrets.
-- Saves check the original for changes and stage a replacement. New local and SFTP files use owner-only permissions. Ordinary script execute permissions are preserved.
+- Open **Share** with **⌘6**. Drop local files, create a code and send it privately. The other person enters the code in Receive and chooses a download folder.
+- Run multiple sends and downloads together. Each transfer has its own progress and stop control. **Stop all** leaves completed files intact.
+- Share includes croc 11.5.4. Both devices must stay online. Additional simultaneous sends use the public relay. Accept codes only from trusted people.
+- Homebrew users can start future updates from the app after confirming. ZIP installations still update manually.
 
-Editing supports UTF-8 files up to 1 MB. Remote replacement requires the OpenSSH atomic rename extension. Avoid concurrent edits and files with custom ACLs or hard links. Download existing S3 objects before editing.
+## Install with Homebrew
+
+On macOS 14 or later, install the app from the [Shurongo tap](https://github.com/ponickkhan/homebrew-tap). If you installed manually, quit Shurongo and move the old copy out of Applications first.
+
+```sh
+brew install --cask ponickkhan/tap/shurongo
+```
+
+Already installed through Homebrew? Finish transfers, quit the app and run
+
+```sh
+brew update && brew upgrade --cask ponickkhan/tap/shurongo
+```
+
+Starting with Beta 4, Homebrew installations can start future upgrades from **Shurongo → Check for Updates → Quit & Update with Homebrew**. Confirm to run the upgrade in Terminal, then reopen Shurongo. The tap may update shortly after GitHub.
 
 ## Download and verify
 
-The release package contains `Shurongo-0.1.0-beta.3-macOS-universal.zip` and its matching `.zip.sha256` file. Download both files from the [GitHub prerelease](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.3).
+The release package contains `Shurongo-0.1.0-beta.4-macOS-universal.zip` and its matching `.zip.sha256` file. Download both files from the [GitHub prerelease](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.4).
 
 Save both files to the same directory. In Terminal, run the following from that directory.
 
 ```sh
-shasum -a 256 -c Shurongo-0.1.0-beta.3-macOS-universal.zip.sha256
+shasum -a 256 -c Shurongo-0.1.0-beta.4-macOS-universal.zip.sha256
 ```
 
 A matching digest checks the downloaded bytes. It cannot establish the publisher’s identity by itself.
 
-## Install
+## Install the ZIP manually
 
 This preview is ad hoc signed. It has **no Developer ID signature or Apple notarization**. macOS may block downloaded copies. Follow [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445). You can also build from the reviewed source using the README.
 

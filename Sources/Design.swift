@@ -156,7 +156,7 @@ struct SessionLink:View {
 
 // Each drawing uses a 20-point grid. Keep the small highlights at least one point wide.
 struct WorkspaceGlyph:View {
-    enum Kind { case hosts, keychain, tunnel, files, activity }
+    enum Kind { case hosts, keychain, tunnel, files, share, activity }
     let kind:Kind
     let selected:Bool
     var body:some View {
@@ -207,6 +207,13 @@ struct WorkspaceGlyph:View {
                 fill(Path(roundedRect:CGRect(x:1,y:5,width:18,height:12),cornerRadius:2.5),0.62)
                 line([CGPoint(x:4,y:7),CGPoint(x:16,y:7)],shadow.opacity(0.85),1.5)
                 fill(Path(roundedRect:CGRect(x:1,y:8,width:18,height:10),cornerRadius:2.5))
+            case .share:
+                line([CGPoint(x:5,y:10),CGPoint(x:15,y:4)],face)
+                line([CGPoint(x:5,y:10),CGPoint(x:15,y:16)],face)
+                for center in [CGPoint(x:5,y:10),CGPoint(x:15,y:4),CGPoint(x:15,y:16)] {
+                    dot(center.x,center.y,3.4,face)
+                    dot(center.x,center.y,1.8,shadow)
+                }
             case .activity:
                 fill(Path(roundedRect:CGRect(x:1,y:2,width:18,height:16),cornerRadius:4),0.22)
                 line([CGPoint(x:2,y:11),CGPoint(x:6,y:11),CGPoint(x:9,y:5),CGPoint(x:12,y:15),
@@ -226,6 +233,7 @@ struct SiteRail:View {
                 WorkspaceGlyph(kind:icon,selected:on)
                 Text(title).font(.system(size:14,weight:on ? .medium : .regular))
                 Spacer()
+                if title == "Share" { ShareBadge(share:tabs.sharing) }
                 if title == "Port forwarding" {
                     let active = tabs.tunnels.values.filter { $0.phase.active }
                     if active.contains(where:{ $0.needsReply }) {
@@ -260,6 +268,7 @@ struct SiteRail:View {
                     link("Keychain",.keychain)
                     link("Port forwarding",.tunnel)
                     link("Files",.files)
+                    link("Share",.share)
                     link("Activity log",.activity)
                     TransferShortcut()
                     HStack {

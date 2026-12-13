@@ -29,6 +29,8 @@ Sources/SFTP.swift
 Sources/SSHIdentity.swift
 Sources/SSHRun.swift
 Sources/Session.swift
+Sources/Share.swift
+Sources/ShareView.swift
 Sources/Shell.swift
 Sources/Shurongo.swift
 Sources/Storage.swift
@@ -49,10 +51,13 @@ Terminal/xterm.css
 Terminal/xterm.js
 Tests/ActivitySmoke.swift
 Tests/DownloadBenchmark.swift
+Tests/ShareRelay.py
+Tests/ShareSmoke.swift
 Tests/ShellSmoke.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
 Tests/UpdateSmoke.swift
+ThirdParty/croc-LICENSE
 build.sh
 docs/Guide.md
 docs/Releasing.md
@@ -60,11 +65,13 @@ scripts/audit.py
 scripts/benchmark.sh
 scripts/release-files.txt
 scripts/release.sh
+scripts/share-helper.sh
 scripts/site.sh
 site/hosts.png
 site/index.html
 site/picker.png
 site/preview.js
+site/share.png
 site/style.css
 site/tunnels.png
 test.sh

@@ -35,6 +35,7 @@ struct Desktop: View {
                 if filesVisited || tabs.selected == "Files" {
                     Workspace(right:tabs.right).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
                 }
+                if tabs.selected == "Share" { ShareView(share:tabs.sharing) }
                 if tabs.selected == "Activity log" { ActivityView() }
                 if tabs.selected == "Keychain" { KeychainView() }
                 if let session = tabs.sessions.first(where: { $0.id.uuidString == tabs.selected }) {
@@ -50,6 +51,7 @@ struct Desktop: View {
         .onAppear { AppDelegate.workspaces.setObject(transfers,forKey:tabs) }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in ActivityLog.shared.flush() }
         .onDisappear {
+            tabs.sharing.stop()
             tabs.sessions.forEach { $0.stop() }
             tabs.tunnels.values.forEach { $0.stop() }
         }

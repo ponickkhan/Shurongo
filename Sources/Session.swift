@@ -183,6 +183,7 @@ struct TerminalView: NSViewRepresentable {
 }
 
 @MainActor final class Tabs: ObservableObject {
+    let sharing = ShareCenter()
     let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
     @Published var selected = "Hosts"
     @Published var unlock:S3UnlockRequest?

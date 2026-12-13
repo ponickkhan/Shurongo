@@ -23,3 +23,5 @@ jobs:
         run: |
           bash build.sh
           codesign --verify --deep --strict build/Shurongo.app
+      - name: Verify the bundled sharing helper on loopback
+        run: python3 Tests/ShareRelay.py

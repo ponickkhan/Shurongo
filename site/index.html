@@ -38,7 +38,7 @@
 <header class="wrap">
 <a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a>
 <nav aria-label="Main"><a href="#workspace">Preview</a><a href="#faq">FAQ</a><a class="github" href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></nav>
-<a class="nav-get" href="#download">Get Beta 3 <svg class="icon"><use href="#down"/></svg></a>
+<a class="nav-get" href="#download">Get Beta 4 <svg class="icon"><use href="#down"/></svg></a>
 </header>
 <main>
 <div class="stage">
@@ -57,23 +57,26 @@
 </div>
 <section class="hero wrap" aria-labelledby="headline">
 <img class="hero-mark" src="../Assets/Shurongo-Midnight.png" alt="Shurongo" width="92" height="92">
-<a class="badge" href="#release"><i></i>Introducing Shurongo Beta 3 <svg class="icon"><use href="#arrow"/></svg></a>
+<a class="badge" href="#release"><i></i>Introducing Shurongo Beta 4 <svg class="icon"><use href="#arrow"/></svg></a>
 <h1 id="headline">Your servers, <em>closer.</em></h1>
-<p>Open SSH terminals, move files over SFTP and S3, and run database tunnels in one native Mac app.</p>
+<p>Open SSH terminals, browse SFTP and S3, and share files between computers with a private code.</p>
 <div class="actions">
-<a class="cta" download href="Shurongo-0.1.0-beta.3-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
+<a class="cta" download href="Shurongo-0.1.0-beta.4-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
 <a class="secondary" href="#workspace">See the app <svg class="icon"><use href="#down"/></svg></a>
 </div>
+<div class="brew-install"><code id="brew-command">brew install --cask ponickkhan/tap/shurongo</code><button type="button" id="brew-copy" aria-live="polite">Copy</button></div>
 <a class="repo-link" href="https://github.com/ponickkhan/Shurongo"><svg class="icon" aria-hidden="true"><use href="#shell"/></svg>Open source on GitHub ↗</a>
 <div class="meta">macOS 14+ <span>·</span> Apple silicon &amp; Intel <span>·</span> <a href="#release">Unnotarized beta</a></div>
 </section>
 <section id="workspace" class="showcase wrap" aria-label="Workspace preview">
 <div class="gallery">
 <input type="radio" id="shot-hosts" name="preview" checked><label for="shot-hosts">Hosts</label>
+<input type="radio" id="shot-share" name="preview"><label for="shot-share">Share</label>
 <input type="radio" id="shot-tab" name="preview"><label for="shot-tab">New tab</label>
 <input type="radio" id="shot-tunnels" name="preview"><label for="shot-tunnels">Port forwarding</label>
 <input type="radio" id="shot-demo" name="preview"><label for="shot-demo">Try demo</label>
 <figure class="capture hosts-shot"><a class="frame" href="hosts.png"><img src="hosts.png" alt="Shurongo Hosts in Midnight with six sample SSH, SFTP and S3 connections" width="2240" height="1520"></a><figcaption>Hosts · Midnight theme · Sample connections</figcaption></figure>
+<figure class="capture share-shot"><a class="frame" href="share.png"><img src="share.png" alt="Send and receive files side by side with a masked code" width="2240" height="1520"></a><figcaption>Share · Midnight theme · Sample transfers</figcaption></figure>
 <figure class="capture tab-shot"><div class="frame tab-story">
 <div><span class="eyebrow">New tab</span><h2>Where to next?</h2>
 <p>Click <kbd>+</kbd> to search saved SSH hosts by name, address or group. Favorites come first.</p>
@@ -192,18 +195,18 @@
 </section>
 <section class="release wrap" id="release">
 <div class="release-info">
-<span class="eyebrow">Release notes &nbsp; / &nbsp; 0.1.0-beta.3</span>
-<h2>Edit files on your server.</h2>
-<p>Double-click a local or SFTP text file to edit a script or configuration. Press <kbd>⌘S</kbd> to save. Shurongo checks for changes before replacing the original.</p>
-<p>Prefer your own editor? Choose Open With, then review the changes before saving back. <a href="BETA.md">Read the Beta 3 notes ↗</a></p>
+<span class="eyebrow">Release notes &nbsp; / &nbsp; 0.1.0-beta.4</span>
+<h2>Send files with a code.</h2>
+<p>Drop files into Share and give the code to someone you trust. They paste it into Receive and choose a folder. Both devices stay online. Start another transfer whenever you like.</p>
+<p>Already using Homebrew? Quit Shurongo and run <code>brew update &amp;&amp; brew upgrade --cask ponickkhan/tap/shurongo</code>. From Beta 4, start future Homebrew upgrades in Check for Updates. <a href="BETA.md">Read the Beta 4 notes ↗</a></p>
 <p>This preview is ad hoc signed and has not been notarized by Apple. macOS may block it. Read <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and use test data with backups.</p>
 </div>
 <div class="package" id="download">
 <img src="../Assets/Shurongo-Midnight.png" alt="" width="74" height="74">
 <h3>Shurongo for macOS</h3>
 <p>Universal ZIP · macOS 14 or later</p>
-<a class="cta" download href="Shurongo-0.1.0-beta.3-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download Beta 3</a>
-<a class="checksum" download href="Shurongo-0.1.0-beta.3-macOS-universal.zip.sha256">Download SHA-256 checksum <svg class="icon"><use href="#transfer"/></svg></a>
+<a class="cta" download href="Shurongo-0.1.0-beta.4-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download Beta 4</a>
+<a class="checksum" download href="Shurongo-0.1.0-beta.4-macOS-universal.zip.sha256">Download SHA-256 checksum <svg class="icon"><use href="#transfer"/></svg></a>
 </div>
 </section>
 </main>

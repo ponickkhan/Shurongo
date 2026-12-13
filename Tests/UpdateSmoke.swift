@@ -6,6 +6,19 @@ import Foundation
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         let installed = ReleaseVersion("v0.1.0-beta.1")!
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:temp) }
+        let app = temp.appendingPathComponent("Example.app")
+        let cask = temp.appendingPathComponent("Caskroom/shurongo/0.1.0-beta.1")
+        let bin = temp.appendingPathComponent("bin")
+        for directory in [app,cask,bin] { try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true) }
+        try FileManager.default.createSymbolicLink(at:bin.appendingPathComponent("brew"),withDestinationURL:URL(fileURLWithPath:"/usr/bin/true"))
+        precondition(!BrewUpdate.linked(app:app,version:installed,root:temp))
+        try FileManager.default.createSymbolicLink(at:cask.appendingPathComponent("Shurongo.app"),withDestinationURL:app)
+        precondition(BrewUpdate.linked(app:app,version:installed,root:temp))
+        precondition(!BrewUpdate.linked(app:bin,version:installed,root:temp))
+        precondition(!BrewUpdate.linked(app:app,version:ReleaseVersion("v0.1.0-beta.2")!,root:temp))
+        print("PASS Homebrew handoff only for matching installed cask, bundle and version")
         func item(_ tag:String,_ beta:Bool,draft:Bool = false,state:String = "uploaded") -> [String:Any] {
             ["tag_name":tag,"draft":draft,"prerelease":beta,"html_url":"https://example.invalid",
              "assets":[["name":"Shurongo-"+tag.dropFirst()+"-macOS-universal.zip","state":state]]]

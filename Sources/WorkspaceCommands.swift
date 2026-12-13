@@ -28,7 +28,7 @@ struct WorkspaceCommands:Commands {
             Button("New Studio Shell") { workspace?.open(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
             Divider()
-            ForEach(Array(["Hosts","Keychain","Port forwarding","Files","Activity log"].enumerated()),id:\.offset) { index,title in
+            ForEach(Array(["Hosts","Keychain","Port forwarding","Files","Activity log","Share"].enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
                     .keyboardShortcut(KeyEquivalent(Character(String(index+1))),modifiers:.command)
                     .disabled(workspace == nil)
@@ -66,10 +66,11 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Beta 3   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                Text("Beta 4   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connect to a host   ⌘1","server.rack","Choose New host or paste user@host:port into Quick connect. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
+                topic("Share files   ⌘6","arrow.left.arrow.right","Create a code for each send. In Receive, paste a trusted code and click Download. Start more transfers while others run. Keep both apps open until they finish.")
                 topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Press ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
                 topic("Browse and transfer files   ⌘4","folder","Choose Saved hosts in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
                 topic("Review activity   ⌘5","clock.arrow.circlepath","The local log includes host and bucket names. Use the sliders button to pause recording or clear events. Review exported data before sharing.")
@@ -83,6 +84,7 @@ struct QuickGuide:View {
 
 // Track active work without retaining closed windows.
 @MainActor final class AppDelegate:NSObject,NSApplicationDelegate {
+    static var upgradeOnQuit = false
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
     private var updateTimer:Timer?
     func applicationDidBecomeActive(_ notification:Notification) {
@@ -99,11 +101,28 @@ struct QuickGuide:View {
         updateTimer = nil
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        guard DraftEditor.allowQuit() else { return .terminateCancel }
+        let upgrading = Self.upgradeOnQuit
+        Self.upgradeOnQuit = false
         let work = Self.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
-        let transferring = work.contains { Self.workspaces.object(forKey:$0)?.busy == true }
+        let transferring = work.contains { $0.sharing.active || Self.workspaces.object(forKey:$0)?.busy == true }
         let connected = work.contains { tabs in
             tabs.sessions.contains { !$0.closed } || tabs.tunnels.values.contains { $0.phase.active }
+        }
+        if upgrading && (transferring || connected) {
+            let alert = NSAlert()
+            alert.messageText = "Finish your work before updating"
+            alert.informativeText = "Wait for transfers to finish and close active terminals and tunnels. Then try the update again."
+            alert.runModal()
+            return .terminateCancel
+        }
+        guard DraftEditor.allowQuit() else { return .terminateCancel }
+        if upgrading {
+            if let file = try? BrewUpdate.command(), NSWorkspace.shared.open(file) { return .terminateNow }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t start the Homebrew update"
+            alert.informativeText = "Quit Shurongo and run brew upgrade --cask ponickkhan/tap/shurongo in Terminal."
+            alert.runModal()
+            return .terminateCancel
         }
         guard transferring || connected else { return .terminateNow }
         let alert = NSAlert()
@@ -151,7 +170,22 @@ struct UpdatePanel:View {
                     Text("Couldn’t check GitHub. Try again later.").foregroundStyle(Ink.warning)
                 } else if let latest = updates.latest {
                     Text("Shurongo "+latest.label+" is available").font(.headline)
-                    Text("Review the release notes and download the Mac ZIP on GitHub. Finish transfers and quit Shurongo before replacing the app.")
+                    if BrewUpdate.prefix != nil {
+                        Text("Homebrew will open in Terminal after you confirm. It will update the tap and upgrade Shurongo. Reopen the app when it finishes.")
+                        Button("Quit & Update with Homebrew…") {
+                            let alert = NSAlert()
+                            alert.messageText = "Quit Shurongo and update?"
+                            alert.informativeText = "Terminal will run brew update followed by brew upgrade --cask ponickkhan/tap/shurongo. The tap may lag behind GitHub."
+                            alert.addButton(withTitle:"Cancel")
+                            alert.addButton(withTitle:"Quit & Update")
+                            if alert.runModal() == .alertSecondButtonReturn {
+                                AppDelegate.upgradeOnQuit = true
+                                NSApp.terminate(nil)
+                            }
+                        }.buttonStyle(ActionStyle())
+                    } else {
+                        Text("Download the Mac ZIP from GitHub. Finish transfers and quit Shurongo before replacing the app.")
+                    }
                     HStack {
                         Link("View on GitHub ↗",destination:latest.page).buttonStyle(ActionStyle())
                         if updates.notice != nil {

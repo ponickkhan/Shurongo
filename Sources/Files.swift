@@ -237,7 +237,10 @@ struct Pane:View {
     }
     private var contents:some View {
         FileTable(pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
-                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop)
+                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,shareFiles:{ urls in
+                      tabs.sharing.choose(urls)
+                      tabs.selected = "Share"
+                  })
             .overlay {
                 if let link = here.fileLink,link.run.phase == .starting {
                     ScrollView {

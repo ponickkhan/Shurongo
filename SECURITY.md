@@ -2,6 +2,12 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Live file sharing
+
+Starting a share launches the bundled croc helper. It may use LAN discovery and public croc relays. Treat transfer codes as secrets. Shurongo passes them in the child environment, never as command arguments, and discards the helper’s raw output. Copying a code puts it on the system clipboard where other apps and clipboard history may retain it. The Share page keeps up to 20 recent transfers in memory for the current window. Clear them with **Clear recent**. Codes are removed from the transfer list when each transfer ends.
+
+Starting a download accepts every file offered by the sender. Only use trusted codes and check available space. Shurongo receives into a private staging folder and renames it on success. Forced shutdowns can leave partial files. Do not run untrusted downloads.
+
 ## Editing files
 
 The built-in editor keeps unsaved text in memory. Local and SFTP saves stage a temporary file beside the original. A crash or lost connection can leave a staged file. **Open With** writes a temporary copy on this Mac and shares it with the app you select. That app may sync or retain the contents. Use the built-in editor for sensitive files. Review [editing limits](docs/Guide.md) before working on shared servers.

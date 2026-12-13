@@ -310,3 +310,8 @@ kbd{display:inline-block;padding:0 5px;background:#ffffff0c;border:1px solid #ff
   .tab-story a{width:min(100%,360px);justify-self:center}
   .tab-story p{font-size:15px}
 }
+#shot-share:checked~.share-shot{display:block}
+.brew-install{display:flex;align-items:center;gap:12px;max-width:100%;margin:0 auto 14px;background:#09161f;border:1px solid #314452;border-radius:11px;padding:7px 8px 7px 16px}
+.brew-install code,.release-info code{font:13px/1.6 ui-monospace,monospace;color:#cce6e7;overflow-wrap:anywhere;user-select:all;text-align:left}
+.brew-install button{font:600 13px system-ui;color:var(--mint);background:#173436;border:0;padding:8px 12px;border-radius:7px;cursor:pointer}
+.brew-install button:hover{background:#235054}

@@ -184,3 +184,17 @@
     paintDownload();
   }, 540);
 })();
+
+const brewCopy = document.getElementById('brew-copy');
+if (brewCopy) brewCopy.onclick = async () => {
+  const line = document.getElementById('brew-command');
+  try {
+    await navigator.clipboard.writeText(line.textContent);
+    brewCopy.textContent = 'Copied';
+  } catch {
+    const selection = window.getSelection();
+    selection.selectAllChildren(line);
+    brewCopy.textContent = 'Press ⌘C';
+  }
+  setTimeout(() => { brewCopy.textContent = 'Copy'; }, 2200);
+};

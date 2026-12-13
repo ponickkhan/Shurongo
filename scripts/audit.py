@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
-APP_FILES = {'Info.plist', 'MacOS/Shurongo', '_CodeSignature/CodeResources',
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/Brand.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
@@ -31,7 +31,13 @@ def require(condition, reason):
 def check(name, data):
     require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
     for rule, pattern in RULES.items():
-        require(not re.search(pattern, data), name + ' · ' + rule)
+        inspected = data
+        if name == BUNDLE+'Helpers/croc' and rule == 'service token':
+            # Go string tables contain adjacent log messages and OpenSSH algorithm identifiers.
+            for literal in (b'apply-disk-config', b'sk-' b'ssh-ed25519-cert-v01@openssh.com',
+                            b'sk-' b'ecdsa-sha2-nistp256-cert-v01@openssh.com'):
+                inspected = inspected.replace(literal, b' ')
+        require(not re.search(pattern, inspected), name + ' · ' + rule)
     if name.endswith(('.swift','.md','.sh','.html','.js','.py','.yml','.css','.txt','.zshrc')):
         for token in re.findall(rb'[A-Za-z0-9_+/=-]{36,}',data):
             if token.startswith(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'):

@@ -88,6 +88,7 @@ struct FileTable:NSViewRepresentable {
     let review:([Entry])->Void
     let drop:()->Void
     let finderDrop:([URL])->Void
+    let shareFiles:([URL])->Void
 
     func makeCoordinator() -> Controller { Controller(self) }
     func makeNSView(context:Context) -> NSScrollView {
@@ -243,6 +244,9 @@ struct FileTable:NSViewRepresentable {
                         option("Open With…",#selector(external))
                         menu.addItem(.separator())
                     }
+                    if owner.pane.location.provider == .local,owner.pane.chosen.allSatisfy({ !$0.folder }) {
+                        option("Share with code…",#selector(shareSelection))
+                    }
                     if owner.canTransfer { option(actionTitle+"…",#selector(activate)) }
                 }
                 option("Copy path",#selector(copyPath))
@@ -253,6 +257,9 @@ struct FileTable:NSViewRepresentable {
                 option("New folder…",#selector(create))
             }
             return menu
+        }
+        @objc func shareSelection() {
+            owner.shareFiles(owner.pane.chosen.map { URL(fileURLWithPath:owner.pane.location.child($0.name)) })
         }
         @objc func create() { owner.pane.newFolder = true }
         @objc func copyPath() {

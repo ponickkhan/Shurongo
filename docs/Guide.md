@@ -16,6 +16,19 @@ Choose **••• → Move to group → New group** to name a group. On other c
 
 Search, service, group and Favorites filters work together. Service counts reflect the current search, group and Favorites filters. Choose **Clear** to see all hosts.
 
+## Share files between computers
+
+Open **Share** with **⌘6**. Shurongo includes croc. Neither Mac needs to install it separately.
+
+1. Choose **Send**. Drop up to 100 local files from one folder or use **Choose files**. You can also select files in a local Files pane and right-click **Share with code**.
+2. Review the selection and click **Create code**. Share the code privately with the intended recipient. Anyone with it can join the transfer.
+3. On the other Mac, paste the code under **Receive**, choose a destination and click **Download**. Only enter codes from trusted senders. This accepts the entire transfer.
+4. Keep both apps open. You can switch workspaces. After the transfer, click **Show in Finder** to locate the new folder. To cancel, click the stop icon on that row. Create a fresh code to retry.
+
+Start more sends or downloads without leaving Share. Each transfer has its own code and destination. To send the same files to several people, create a separate code for each recipient. Use the eye icon to reveal a code or **Copy code** to copy it without revealing it. **Stop all** cancels active shares in this window. **Clear recent** removes finished rows without deleting files.
+
+One sender can use local network discovery at a time. Additional simultaneous sends use croc’s public relay to avoid competing for local ports. Sharing uses croc’s live transfer service and requires network access. There is no offline inbox. Download files from SFTP or S3 to your Mac before sharing.
+
 ## Activity log
 
 Open **Activity log** in the sidebar to review SSH connections, file server access, folder creation, transfer batches, tunnels and changes to saved hosts or SSH identities. Search by action, hostname or bucket. Filter by activity type, outcome or today. Right-click an event to copy it. **Export** writes the filtered events to JSON, including server and bucket names.
@@ -115,3 +128,6 @@ Connection names, profile names, addresses and regions are local preferences. AW
 Open **Help → About Shurongo** for the installed version, project and license. Use **Shurongo → Check for Updates** to check GitHub immediately or turn off daily checks. A sidebar notice opens the update window without interrupting your work. **Skip this version** hides that notice until a newer release appears. Manual checks still show the skipped release.
 
 Beta builds include newer betas and stable versions. Stable builds only suggest stable versions. Open the GitHub release, check its installation notes and verify the ZIP before installing. Wait for transfers to finish and close active connections before replacing the app.
+
+
+For the Homebrew cask, choose **Quit & Update with Homebrew** when a newer release appears. Save drafts, finish transfers and close terminals and tunnels before confirming. Terminal runs `brew update` and upgrades only the Shurongo cask. Reopen the app when it finishes. If GitHub is ahead of the tap, try again later. Manual installations use the ZIP.

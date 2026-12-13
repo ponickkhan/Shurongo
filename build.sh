@@ -24,6 +24,15 @@ cp -X Terminal/Studio/.zshrc "$app/Resources/Terminal/Studio/.zshrc"
 for file in LICENSE index.html session.js xterm.css xterm.js; do
   cp -X "Terminal/$file" "$app/Resources/Terminal/$file"
 done
+bash scripts/share-helper.sh "$app" "${archs[@]}"
+helper="$app/Helpers/croc"
+if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
+  codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$helper"
+else
+  codesign --force --options runtime --sign - "$helper"
+fi
+codesign --verify --strict "$helper"
+"$helper" --version
 binaries=()
 for arch in "${archs[@]}"; do
   echo "Building Shurongo for $arch"
@@ -51,8 +60,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>ShurongoReleaseTag</key><string>v0.1.0-beta.3</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>ShurongoReleaseTag</key><string>v0.1.0-beta.4</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
