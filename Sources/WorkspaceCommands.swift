@@ -66,7 +66,7 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Beta 1   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                Text("Beta 2   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connect to a host   ⌘1","server.rack","Choose New host or paste user@host:port into Quick connect. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")

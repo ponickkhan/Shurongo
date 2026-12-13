@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COPYFILE_DISABLE=1
-name=Shurongo-0.1.0-beta.1-macOS-universal
+name=Shurongo-0.1.0-beta.2-macOS-universal
 python3 scripts/audit.py --staged .
 bash test.sh
 bash build.sh --release
