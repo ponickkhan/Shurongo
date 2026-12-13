@@ -1,0 +1,25 @@
+name: macOS checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify source allowlist and tracked content
+        run: python3 scripts/audit.py --staged .
+      - name: Run offline smoke tests
+        run: bash test.sh
+      - name: Build and verify the native app
+        run: |
+          bash build.sh
+          codesign --verify --deep --strict build/Shurongo.app

@@ -1,0 +1,194 @@
+import Foundation
+
+// No response and no network connection. Only explicit cancellation can finish this request.
+final class StalledRequest:URLProtocol {
+    static let started = DispatchSemaphore(value:0), stopped = DispatchSemaphore(value:0)
+    override class func canInit(with request:URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request:URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.started.signal() }
+    override func stopLoading() { Self.stopped.signal() }
+}
+
+@main struct StorageSmoke {
+    static func main() throws {
+        let keys = SessionKeys(access:"fixture-id",secret:"fixture-only")
+        let signed = try Signing.sign("GET",base:URL(string:"https://examplebucket.s3.amazonaws.com")!,path:"/test.txt",query:[:],service:"s3",region:"us-east-1",keys:keys,body:Data(),headers:["range":"bytes=0-9"],timestamp:"20130524T000000Z")
+        let auth = signed.value(forHTTPHeaderField:"Authorization")!
+        precondition(auth.contains("Signature=750a74b7f5289b7c752fb59932a34e479dd2600349bebfe2c8c74e8387147357"),auth)
+        let p = AWSProfiles(config:"[profile demo]\nregion = us-west-2",credentials:"[demo]\naws_access_key_id = test\naws_secret_access_key = demo")
+        let result = try p.resolve("demo",env:[:])
+        precondition(result.0.access == "test" && result.1 == "us-west-2")
+        let location = try Location.s3("s3://example-bucket/Team/",credentials:keys)
+        var custom = location
+        custom.endpoint = "https://storage.example.com:9443"
+        let compatible = try S3Client(custom) { request,_ in
+            precondition(request.url?.host == "storage.example.com")
+            precondition(request.url?.path == "/example-bucket/object")
+            precondition(request.value(forHTTPHeaderField:"host") == "storage.example.com:9443")
+            return AWSReply(status:200,data:Data(),region:nil,tag:nil)
+        }
+        try compatible.request(key:"object")
+        do { try S3Client.validateEndpoint("http://example.com"); fatalError() } catch {}
+        let root = try Location.s3("",credentials:keys)
+        let catalog = try S3Client(root) { request,_ in
+            precondition(request.url?.query == "max-buckets=1000")
+            let xml = "<ListAllMyBucketsResult><Buckets><Bucket><Name>demo</Name></Bucket></Buckets></ListAllMyBucketsResult>"
+            return AWSReply(status:200,data:Data(xml.utf8),region:nil,tag:nil)
+        }
+        let buckets = try catalog.list("")
+        precondition(buckets.count == 1 && buckets.first?.name == "demo")
+        print("PASS bucket list and custom HTTPS server routing")
+        let scratch = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:scratch,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:scratch) }
+        let chunk = 8*1024*1024, length = chunk*4+27
+        let large = Entry("large.bin",false,Int64(length),tag:"\"v1\"")
+        let lock = NSLock()
+        var starts = Set<Int>(), peak = 0, running = 0, attempts = 0
+        let ranged = try S3Client(location) { req,out in
+            precondition(req.value(forHTTPHeaderField:"If-Match") == "\"v1\"")
+            let bounds = req.value(forHTTPHeaderField:"Range")!.dropFirst(6).split(separator:"-").map { Int($0)! }
+            let lo = bounds[0],hi = bounds[1]
+            lock.lock()
+            attempts += 1
+            if attempts == 1 { lock.unlock(); return reply("",503) }
+            precondition(starts.insert(lo).inserted)
+            running += 1; peak = max(running,peak)
+            lock.unlock()
+            defer { lock.lock(); running -= 1; lock.unlock() }
+            Thread.sleep(forTimeInterval:0.04)
+            try Data(repeating:UInt8(lo/chunk+1),count:hi-lo+1).write(to:out!)
+            return AWSReply(status:206,data:Data(),region:nil,tag:large.tag,contentRange:"bytes \(lo)-\(hi)/\(length)")
+        }
+        let output = scratch.appendingPathComponent("complete")
+        var received:Int64 = 0
+        try ranged.download(large.name,entry:large,to:output,lanes:4) { received = $0 }
+        let joined = try Data(contentsOf:output)
+        precondition(received == length && joined.count == length && attempts == 6 && peak <= 4)
+        for i in 0...4 {
+            precondition(joined[i*chunk..<min((i+1)*chunk,length)] == Data(repeating:UInt8(i+1),count:min(chunk,length-i*chunk)))
+        }
+        print("PASS segmented S3 assembly, short tail, 503 retry, peak concurrent requests \(peak)")
+        for mode in 0...4 {
+            let broken = try S3Client(location) { req,out in
+                let value = req.value(forHTTPHeaderField:"Range")!.dropFirst(6)
+                try Data([0]).write(to:out!)
+                return AWSReply(status:[200,206,206,206,412][mode],data:Data(),region:nil,tag:mode == 1 ? "\"v2\"" : large.tag,contentRange:mode == 2 ? "bytes 1-2/3" : "bytes \(value)/\(length)")
+            }
+            do {
+                try broken.download(large.name,entry:large,to:scratch.appendingPathComponent("reject-\(mode)"),lanes:4) { _ in }
+                fatalError("Invalid response accepted")
+            } catch {}
+        }
+        // Four differently sized simulated downloads compete for a shared pool.
+        for limit in [1,4,8,12] {
+            let pool = DownloadControl(limit:limit)
+            var busy = Set<Int>(),maximum = 0,completed = 0
+            DispatchQueue.concurrentPerform(iterations:4) { file in
+                DownloadControl.runWorkers([15,6,2,1][file]) { _ in
+                    try! pool.withSlot { slot in
+                        lock.lock()
+                        precondition(slot < limit && busy.insert(slot).inserted)
+                        maximum = max(maximum,busy.count)
+                        lock.unlock()
+                        Thread.sleep(forTimeInterval:0.01)
+                        lock.lock()
+                        busy.remove(slot)
+                        completed += 1
+                        lock.unlock()
+                    }
+                }
+            }
+            precondition(maximum <= limit && completed == 24)
+            print("PASS mixed batch, \(completed) parts, peak \(maximum) of \(limit) slots")
+        }
+        let gate = DownloadControl(), resumed = DispatchSemaphore(value:0)
+        gate.set(paused:true)
+        DispatchQueue.global().async { try! gate.checkpoint(); resumed.signal() }
+        precondition(resumed.wait(timeout:.now()+0.1) == .timedOut)
+        gate.set(paused:false)
+        precondition(resumed.wait(timeout:.now()+2) == .success)
+        gate.set(paused:false,cancel:true)
+        do { try gate.checkpoint(); fatalError() } catch is CancellationError {}
+        print("PASS ignored range, stale tag, wrong range, truncated response, precondition failure, pause/resume and cancellation")
+        let transport = AWSTransport(protocolClass:StalledRequest.self)
+        for pauseFirst in [false,true] {
+            let stop = DownloadControl(), finished = DispatchSemaphore(value:0)
+            for _ in 0..<4 {
+                DispatchQueue.global().async {
+                    do {
+                        _ = try transport.send(URLRequest(url:URL(string:"https://fixture.invalid/stalled")!),nil,control:stop)
+                        fatalError()
+                    } catch is CancellationError { finished.signal() }
+                    catch { fatalError("Unexpected stop result: \(error)") }
+                }
+            }
+            for _ in 0..<4 { precondition(StalledRequest.started.wait(timeout:.now()+3) == .success) }
+            if pauseFirst { stop.set(paused:true); Thread.sleep(forTimeInterval:0.25) }
+            let deadline = DispatchTime.now()+1
+            stop.set(paused:false,cancel:true)
+            for _ in 0..<4 {
+                precondition(finished.wait(timeout:deadline) == .success)
+                precondition(StalledRequest.stopped.wait(timeout:deadline) == .success)
+            }
+        }
+        print("PASS Stop cancels all four stalled URLSession requests within one second, running and paused")
+        var made = false
+        let folderClient = try S3Client(location) { req,_ in
+            precondition(req.httpMethod == "PUT" && req.url!.absoluteString.hasSuffix("/Team/Year%20%231/"))
+            precondition(req.value(forHTTPHeaderField:"If-None-Match") == "*" && (req.httpBody ?? Data()).isEmpty)
+            defer { made = true }
+            return AWSReply(status:made ? 412 : 200,data:Data(),region:nil,tag:nil)
+        }
+        try folderClient.createFolder("Team/Year #1")
+        do { try folderClient.createFolder("Team/Year #1"); fatalError() } catch {}
+        do { try root.makeFolder("invalid"); fatalError() } catch {}
+        print("PASS S3 folder marker, encoded name, conflict and bucket root guard")
+        var calls = 0, abort = false, fail = false
+        func reply(_ xml:String = "",_ status:Int = 200,region:String? = nil) -> AWSReply {
+            AWSReply(status:status,data:Data(xml.utf8),region:region,tag:"\"etag\"")
+        }
+        let s3 = try S3Client(location) { req,output in
+            let query = req.url!.query ?? ""
+            if query.contains("GetCallerIdentity") { return reply("<Response><Account>123</Account></Response>") }
+            if query.contains("list-type") {
+                calls += 1
+                if calls == 1 { return reply("",301,region:"us-west-2") }
+                precondition(req.url!.host == "example-bucket.s3.us-west-2.amazonaws.com")
+                if calls == 2 { return reply("<ListBucketResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><EncodingType>url</EncodingType><CommonPrefixes><Prefix>Team%2FDocs%2F</Prefix></CommonPrefixes><NextContinuationToken>a+b=</NextContinuationToken></ListBucketResult>") }
+                precondition(query.contains("continuation-token=a%2Bb%3D"))
+                return reply("<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>Team%2Fa%20b%23%2B</Key><Size>6</Size><ETag>&quot;etag&quot;</ETag></Contents></ListBucketResult>")
+            }
+            if let output {
+                precondition(req.url!.absoluteString.hasSuffix("Team/a%20b%23%2B"))
+                try Data("abcdef".utf8).write(to:output)
+                return reply()
+            }
+            switch req.httpMethod {
+            case "DELETE": abort = true; return reply("",204)
+            case "PUT":
+                if query.isEmpty { precondition(req.value(forHTTPHeaderField:"If-None-Match") == "*") }
+                return reply()
+            case "POST":
+                if query.contains("uploads=") { return reply("<InitiateMultipartUploadResult><UploadId>xyz</UploadId></InitiateMultipartUploadResult>") }
+                precondition(req.value(forHTTPHeaderField:"If-None-Match") == "*")
+                precondition(String(decoding:req.httpBody!,as:UTF8.self).contains("<PartNumber>3</PartNumber>"))
+                return reply(fail ? "<Error/>" : "<CompleteMultipartUploadResult/>")
+            default: fatalError()
+            }
+        }
+        let rows = try s3.list("Team/")
+        precondition(rows.map(\.name) == ["Docs","a b#+"] && rows.last?.size == 6)
+        let account = try s3.accountID()
+        precondition(account == "123")
+        let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:file) }
+        precondition(rows.last?.tag == "\"etag\"")
+        try s3.download("Team/a b#+",entry:rows.last!,to:file,lanes:4) { _ in }
+        try s3.upload(file,key:"test",size:6)
+        try s3.upload(file,key:"test",size:6,partSize:2)
+        fail = true
+        do { try s3.upload(file,key:"test",size:6,partSize:2); fatalError() } catch { precondition(abort) }
+        print("PASS SigV4 fixture, profiles, region retry, XML paging, identity, download, guarded upload, multipart completion and abort")
+    }
+}

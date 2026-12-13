@@ -1,0 +1,222 @@
+import Foundation
+
+enum Provider: String, CaseIterable, Codable { case local = "Local", sftp = "SFTP", s3 = "S3" }
+
+struct Entry: Identifiable, Equatable {
+    static func ==(lhs:Entry,rhs:Entry) -> Bool { lhs.id == rhs.id && lhs.size == rhs.size && lhs.tag == rhs.tag }
+    let name: String, folder: Bool, size: Int64?
+    var id: Data { Data([folder ? 1 : 0]) + Data(name.utf8) }
+    let tag:String?
+    var version:LocalVersion?
+    init(_ name: String, _ folder: Bool, _ size: Int64? = nil, tag:String? = nil) {
+        self.name = name
+        self.tag = tag
+        self.folder = folder
+        self.size = folder ? nil : size
+    }
+}
+func validateName(_ name: String) throws {
+    guard !["",".",".."].contains(name), !name.contains("/"), !name.contains("\0") else {
+        throw Failure("Cannot map this name to a file.")
+    }
+}
+let fm = FileManager.default
+
+// A pane listing has its own cancellation scope, separate from queued transfers.
+final class ListingControl {
+    let network = DownloadControl(limit:1)
+    private let lock = NSLock()
+    private weak var process:Process?
+    private var cancelled = false
+    func attach(_ child:Process) throws {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled {
+            if child.isRunning { child.terminate() }
+            throw CancellationError()
+        }
+        process = child
+    }
+    func cancel() {
+        network.set(paused:false,cancel:true)
+        lock.lock(); defer { lock.unlock() }
+        cancelled = true
+        if let process,process.isRunning { process.terminate() }
+    }
+}
+
+struct Location: Codable, Equatable {
+    var provider = Provider.local
+    var account = ""
+    var path = fm.homeDirectoryForCurrentUser.path
+    var bucket = ""
+    var region = ""
+    var sftpPort:UInt16? = nil
+    var identityID:UUID? = nil
+    var endpoint:String? = nil
+    var credentials: SessionKeys? = nil
+    var fileLink:FileLink? = nil
+    enum CodingKeys:String,CodingKey { case provider,account,path,bucket,region,endpoint,identityID,sftpPort }
+    var authLabel:String { credentials != nil ? "Session keys" : account.isEmpty ? "AWS default" : account }
+    var label: String {
+        switch provider {
+        case .local: return path
+        case .sftp: return account + (sftpPort.map { ":"+String($0) } ?? "") + " • " + path
+        case .s3: return bucket.isEmpty ? "s3://" : "s3://" + bucket + "/" + path
+        }
+    }
+    func child(_ name: String) -> String {
+        path + (path.isEmpty || path.hasSuffix("/") ? "" : "/") + name
+    }
+    func entering(_ name: String) -> Location {
+        var next = self
+        if provider == .s3 && bucket.isEmpty { next.bucket = name }
+        else { next.path = child(name) + (provider == .s3 ? "/" : "") }
+        return next
+    }
+    func parent() -> Location {
+        var next = self
+        if provider == .s3 {
+            if path.isEmpty { next.bucket = "" }
+            else { let prefix = path.dropLast(); next.path = prefix.lastIndex(of: "/").map { String(prefix[...$0]) } ?? "" }
+        } else if provider == .sftp && (path == "." || path.hasSuffix("/..")) {
+            next.path = child("..")
+        } else if path != "/" {
+            next.path = (path as NSString).deletingLastPathComponent
+            if next.path.isEmpty { next.path = "." }
+        }
+        return next
+    }
+
+    func list(control:ListingControl? = nil) throws -> [Entry] {
+        try control?.network.checkpoint()
+        var items = [Entry]()
+        switch provider {
+        case .local:
+            guard path.hasPrefix("/") else { throw Failure("Use an absolute folder path.") }
+            let urls = try fm.contentsOfDirectory(at: URL(fileURLWithPath:path), includingPropertiesForKeys: [.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey], options:.skipsHiddenFiles)
+            for url in urls {
+                guard let meta = try? url.resourceValues(forKeys:[.isDirectoryKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
+                      meta.isSymbolicLink != true, meta.isDirectory == true || meta.isRegularFile == true else { continue }
+                var entry = Entry(url.lastPathComponent,meta.isDirectory == true,meta.fileSize.map { Int64($0) })
+                if !entry.folder { entry.version = LocalVersion(url.path) }
+                items.append(entry)
+            }
+        case .sftp: items = try SFTP(self,listing:control).list(path)
+        case .s3: items = try S3Client(self,control:control?.network).list(path)
+        }
+        return items.sorted { $0.folder == $1.folder ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : $0.folder }
+    }
+    func copy(_ entry: Entry, to dest: Location, as name:String? = nil, lanes:Int = 4, replacing:LocalVersion? = nil, control:DownloadControl? = nil, progress:@escaping (Int64)->Void = { _ in }) throws {
+        try validateName(name ?? entry.name)
+        try validateName(entry.name)
+        guard !entry.folder else { throw Failure("Choose one regular file.") }
+        guard dest.provider != .s3 || !dest.bucket.isEmpty else { throw Failure("Choose a destination bucket.") }
+        let source = child(entry.name), target = dest.child(name ?? entry.name)
+        let relay = provider != .local && dest.provider != .local
+        let receive:(Int64)->Void = { progress(relay ? $0 / 2 : $0) }
+        let downloading = provider != .local && dest.provider == .local
+        let base = downloading ? URL(fileURLWithPath:dest.path,isDirectory:true) : fm.temporaryDirectory
+        let temp = base.appendingPathComponent(".shurongo-"+UUID().uuidString)
+        try fm.createDirectory(at: temp,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? fm.removeItem(at:temp) }
+        var file = temp.appendingPathComponent("payload")
+        switch provider {
+        case .local: file = URL(fileURLWithPath:source)
+        case .sftp:
+            guard fm.createFile(atPath:file.path,contents:nil) else { throw Failure("Cannot stage file.") }
+            try SFTP(self).transfer(source,file,upload:false,progress:receive)
+        case .s3:
+            try S3Client(self,progress:receive,control:control).download(source,entry:entry,to:file,lanes:downloading ? lanes : 1,progress:receive)
+        }
+        let attributes = try fm.attributesOfItem(atPath:file.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let bytes = attributes[.size] as? Int64, entry.size == nil || entry.size == bytes else {
+            throw Failure("Source changed or download incomplete. Refresh and retry.")
+        }
+        let transmit:(Int64)->Void = { progress(relay ? bytes/2 + $0/2 : $0) }
+        switch dest.provider {
+        case .local:
+            if downloading {
+                try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+                try control?.checkpoint()
+                if let replacing {
+                    guard LocalVersion(target) == replacing else {
+                        throw Failure("The destination changed since review. Review the file again.")
+                    }
+                }
+                guard renamex_np(file.path,target,replacing == nil ? UInt32(RENAME_EXCL) : 0) == 0 else {
+                    throw NSError(domain:NSPOSIXErrorDomain,code:Int(errno))
+                }
+            } else { try fm.copyItem(atPath:file.path,toPath:target) }
+        case .sftp: try SFTP(dest).transfer(target,file,upload:true,progress:transmit)
+        case .s3:
+            try S3Client(dest).upload(file,key:target,size:bytes,progress:transmit)
+        }
+    }
+}
+
+extension Location {
+    var acceptsFiles:Bool { provider != .s3 || !bucket.isEmpty }
+
+    func validateFolder(_ name:String) throws {
+        guard acceptsFiles else { throw Failure("Open a bucket before creating a folder.") }
+        guard !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, name != ".", name != "..",
+              !name.contains("/"), name.rangeOfCharacter(from:.controlCharacters) == nil else {
+            throw Failure("Choose a folder name without slashes or control characters.")
+        }
+        if provider == .local && name.hasPrefix(".") { throw Failure("Choose a visible name without a leading dot.") }
+        if provider == .s3 && (child(name)+"/").utf8.count > 1024 { throw Failure("The full folder path exceeds 1,024 bytes.") }
+    }
+
+    func makeFolder(_ name:String) throws {
+        try validateFolder(name)
+        let target = child(name)
+        switch provider {
+        case .local: try fm.createDirectory(atPath:target,withIntermediateDirectories:false)
+        case .sftp: try SFTP(self).mkdir(target)
+        case .s3: try S3Client(self).createFolder(target)
+        }
+    }
+}
+
+struct LocalVersion:Equatable {
+    let device:dev_t, inode:ino_t, seconds:time_t, nanos:Int, size:off_t
+    init?(_ path:String) {
+        var info = stat()
+        guard lstat(path,&info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        seconds = info.st_ctimespec.tv_sec
+        nanos = info.st_ctimespec.tv_nsec
+        size = info.st_size
+    }
+}
+
+struct CopyItem: Identifiable {
+    var replacing:LocalVersion? = nil
+    let entry:Entry
+    let target:String
+    var id:Data { entry.id }
+    static func plan(_ files:[Entry], existing:[Entry], keepBoth:Bool) -> [CopyItem] {
+        var taken = Set(existing.map(\.name))
+        var reserved = taken.union(files.map(\.name))
+        var result = [CopyItem]()
+        for file in files where !file.folder {
+            var name = file.name
+            if taken.contains(name) {
+                if !keepBoth { continue }
+                let ext = (file.name as NSString).pathExtension
+                let base = (file.name as NSString).deletingPathExtension
+                var index = 1
+                repeat {
+                    name = base + (index == 1 ? " copy" : " copy \(index)") + (ext.isEmpty ? "" : "."+ext)
+                    index += 1
+                } while reserved.contains(name)
+            }
+            taken.insert(name)
+            reserved.insert(name)
+            result.append(CopyItem(entry:file,target:name))
+        }
+        return result
+    }
+}

@@ -1,0 +1,148 @@
+import Foundation
+import Combine
+
+enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z–A", largest = "Largest first" }
+
+@MainActor final class Browser: ObservableObject {
+    @Published var location: Location
+    @Published var rows: [Entry] = []
+    @Published var selection = Set<Data>()
+    @Published var newFolder = false
+    @Published var ordering = FileOrder.name
+    @Published var reveal:Data?
+    @Published var previous:[Location] = []
+    @Published var nextLocations:[Location] = []
+    let dragID = UUID().uuidString
+    @Published var filter = ""
+    @Published var error = ""
+    @Published var loading = false
+    var initialDraft: Location?
+    @Published var configure = false
+    var ready: Bool { !loading && error.isEmpty }
+    var shown:[Entry] {
+        let entries = filter.isEmpty ? rows : rows.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+        if ordering == .name { return entries }
+        return entries.sorted {
+            if $0.folder != $1.folder { return $0.folder }
+            if ordering == .largest { return ($0.size ?? 0) > ($1.size ?? 0) }
+            return $0.name.localizedStandardCompare($1.name) == .orderedDescending
+        }
+    }
+    var chosen:[Entry] { shown.filter { selection.contains($0.id) } }
+    func selectFiles() {
+        selection = Set(shown.filter { !$0.folder }.map(\.id))
+    }
+    func navigate(_ destination:Location) {
+        guard !loading, location != destination else { return }
+        previous = Array((previous + [location]).suffix(40))
+        nextLocations.removeAll()
+        load(destination,reset:false)
+    }
+    func history(back:Bool) {
+        guard !loading else { return }
+        if back, let target = previous.popLast() {
+            nextLocations.append(location)
+            load(target,reset:false)
+        } else if !back, let target = nextLocations.popLast() {
+            previous.append(location)
+            load(target,reset:false)
+        }
+    }
+    init(_ path: String) { location = Location(path:path); localPath = path }
+    private var localPath:String
+    private var listing:ListingControl?
+    func browse(_ host:Host,folder:String? = nil) throws {
+        let path = try folder ?? Host.startingFolder(host.filesFolder) ?? "."
+        let link = try FileLink(host)
+        let next = Location(provider:.sftp,account:host.address,path:path,sftpPort:UInt16(host.port),
+                            identityID:host.identityID,fileLink:link)
+        if location.provider == .local && error.isEmpty { localPath = location.path }
+        listing?.cancel()
+        listing = nil
+        previous = []
+        nextLocations = []
+        location = next
+        initialDraft = nil
+        selection = []
+        rows = []
+        filter = ""
+        error = ""
+        reveal = nil
+        loading = true
+        ActivityLog.shared.record(.files,"Connecting to file server",next.logTarget)
+        link.run.changed = { [weak self,weak link] phase in
+            guard let self,let link,self.location.fileLink === link else { return }
+            switch phase {
+            case .running:
+                self.loading = false
+                self.load(self.location)
+            case .failed,.stopped:
+                ActivityLog.shared.record(.files,"File session closed",self.location.logTarget,phase == .failed ? .failed : .stopped)
+                self.listing?.cancel()
+                self.listing = nil
+                self.loading = false
+                self.selection = []
+                self.rows = []
+                self.error = link.run.message.isEmpty ? "The file connection closed." : link.run.message
+            default: break
+            }
+        }
+    }
+    func disconnect() {
+        guard location.provider != .local else { return }
+        ActivityLog.shared.record(.files,"Disconnected file pane",location.logTarget,.stopped)
+        loading = false
+        load(Location(path:localPath))
+    }
+    private func beginListing() -> ListingControl {
+        listing?.cancel()
+        let control = ListingControl()
+        listing = control
+        return control
+    }
+    func refreshAfterTransfer(_ destination:Location,highlight:Data?) {
+        guard !loading,location == destination else { return }
+        let control = beginListing()
+        Task {
+            guard let entries = try? await Task.detached(operation:{ try destination.list(control:control) }).value,
+                  listing === control, !loading, location == destination else { return }
+            listing = nil
+            rows = entries
+            selection.formIntersection(entries.map(\.id))
+            if selection.isEmpty && filter.isEmpty { reveal = highlight }
+        }
+    }
+    func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil) {
+        guard !loading else { return }
+        let control = beginListing()
+        if location.provider == .local && error.isEmpty { localPath = location.path }
+        if reset { previous.removeAll(); nextLocations.removeAll() }
+        location = next
+        initialDraft = nil
+        selection.removeAll()
+        reveal = nil
+        rows = []
+        filter = ""
+        error = ""
+        loading = true
+        Task {
+            let result = await Task.detached { try next.list(control:control) }.result
+            guard listing === control else { return }
+            listing = nil
+            do {
+                rows = try result.get()
+                if next.provider != .local {
+                    ActivityLog.shared.record(.files,reset ? "Opened file location" : "Loaded folder",next.logTarget,.success)
+                }
+            } catch {
+                self.error = error.localizedDescription
+                ActivityLog.shared.record(.files,"Folder listing failed",next.logTarget,.failed)
+            }
+            loading = false
+            if let highlighting, rows.contains(where:{ $0.id == highlighting }) {
+                reveal = highlighting
+            }
+        }
+    }
+
+}

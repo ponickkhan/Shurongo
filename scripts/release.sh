@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export COPYFILE_DISABLE=1
+name=Shurongo-0.1.0-beta.1-macOS-universal
+python3 scripts/audit.py --staged .
+bash test.sh
+bash build.sh --release
+app=build/release/Shurongo.app
+codesign --verify --deep --strict "$app"
+lipo "$app/Contents/MacOS/Shurongo" -verify_arch arm64 x86_64
+mkdir -p dist
+package() {
+  local temp
+  temp=$(mktemp -d "$PWD/build/zip.XXXXXXXX")
+  (cd build/release && /usr/bin/zip -Xqr "$temp/app.zip" Shurongo.app)
+  mv "$temp/app.zip" "dist/$name.zip"
+  rmdir "$temp"
+}
+package
+if [[ -n ${SHURONGO_NOTARY_PROFILE:-} ]]; then
+  : "${SHURONGO_SIGN_IDENTITY:?Developer ID signing identity required for notarization}"
+  xcrun notarytool submit "dist/$name.zip" --keychain-profile "$SHURONGO_NOTARY_PROFILE" --wait
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  spctl --assess --type execute "$app"
+  package
+else
+  echo "Local preview only. No Apple notarization requested."
+fi
+python3 scripts/audit.py --zip "dist/$name.zip"
+(cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256" && shasum -a 256 -c "$name.zip.sha256")

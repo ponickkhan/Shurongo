@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=Shurongo-0.1.0-beta.1-macOS-universal.zip
+(cd dist && shasum -a 256 -c "$name.sha256")
+python3 scripts/audit.py --zip "dist/$name"
+staging=$(mktemp -d "$PWD/build/pages.XXXXXXXX")
+mkdir -p "$staging/docs" "$staging/Terminal"
+cp -X site/index.html "$staging"/index.html
+cp -X Assets/Shurongo-Midnight.png "$staging"/brand.png
+cp -X "dist/$name" "dist/$name.sha256" BETA.md SECURITY.md "$staging"/
+cp -X docs/Guide.md "$staging"/docs/
+touch "$staging"/.nojekyll
+cp -X Terminal/LICENSE "$staging/Terminal/"
+if [[ -e dist/pages ]]; then
+  backup=$(mktemp -d "$PWD/build/old-pages.XXXXXXXX")
+  mv dist/pages "$backup/"
+fi
+mv "$staging" dist/pages

@@ -1,0 +1,99 @@
+import SwiftUI
+import Darwin
+
+@main struct Shurongo: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    init() { signal(SIGPIPE, SIG_IGN) }
+    var body: some Scene {
+        WindowGroup("Shurongo") { Desktop().frame(minWidth:1000,minHeight:540) }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width:1200,height:740)
+            .commands { WorkspaceCommands() }
+        Window("Shurongo Guide",id:"guide") { QuickGuide() }
+            .defaultSize(width:560,height:650)
+    }
+}
+
+struct Connect: View {
+    @ObservedObject var pane: Browser
+    @State var draft: Location
+    @State private var login = FileLogin()
+    @State private var address = ""
+    @State private var mode = LoginMode.keys
+    @State private var keys = SessionKeys()
+    @State private var issue = ""
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment:.leading,spacing:18) {
+            Text("Open location").font(.title2.bold())
+            ChoiceStrip("Source",$draft.provider,Provider.allCases) { $0.rawValue }
+            .onChange(of:draft.provider) { _, type in
+                keys = SessionKeys(); address = ""; issue = ""; mode = .keys
+                draft = Location(provider:type,path:type == .local ? fm.homeDirectoryForCurrentUser.path : type == .sftp ? "." : "")
+            }
+            switch draft.provider {
+            case .local:
+                HStack {
+                    TextField("Absolute path",text:$draft.path)
+                    Button("Browse…") {
+                        let dialog = NSOpenPanel()
+                        dialog.canChooseDirectories = true
+                        dialog.canChooseFiles = false
+                        if dialog.runModal() == .OK, let url = dialog.url { draft.path = url.path }
+                    }
+                }
+            case .sftp:
+                FileLoginForm(login:$login,location:$draft)
+                if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning) }
+            case .s3:
+                S3Form(address:$address,profile:$draft.account,region:$draft.region,mode:$mode,keys:$keys,endpoint:$draft.endpoint,stored:false)
+                Text("For one-time access. Use Hosts → New host to save this connection.").font(.caption).foregroundStyle(Ink.quiet)
+                if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning) }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
+                Button("Open") {
+                    if draft.provider == .s3 {
+                        do {
+                            let server = mode == .keys ? draft.endpoint : nil
+                            try S3Client.validateEndpoint(server ?? "")
+                            draft = try Location.s3(address,profile:mode == .profile ? draft.account : "",region:draft.region,credentials:mode == .keys ? keys : nil)
+                            draft.endpoint = server
+                        } catch { issue = error.localizedDescription; return }
+                    }
+                    if draft.provider == .sftp {
+                        do { draft = try login.resolve(draft) }
+                        catch { issue = error.localizedDescription; return }
+                    }
+                    pane.load(draft)
+                    dismiss()
+                }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                .disabled(draft.provider == .sftp && (login.server.isEmpty || draft.path.isEmpty))
+            }
+        }.onChange(of:draft.endpoint) { _,_ in
+            if !keys.access.isEmpty { keys = SessionKeys(); issue = "Server changed. Enter keys for the new server." }
+        }.padding(26).frame(width:490).formSurface()
+        .onAppear {
+            if draft.provider == .sftp { login.load(draft) }
+            if draft.provider == .s3 {
+                address = draft.bucket.isEmpty ? "" : draft.label
+                if draft.credentials == nil { mode = .profile }
+            }
+        }
+    }
+}
+
+struct SidebarStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SidebarRow(configuration:configuration)
+    }
+    struct SidebarRow: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var hover = false
+        var body: some View {
+            configuration.label.background(RoundedRectangle(cornerRadius:7).fill(Ink.white.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0)))
+                .onHover { hover = $0 }
+        }
+    }
+}

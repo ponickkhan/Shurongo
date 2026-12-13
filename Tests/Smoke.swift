@@ -1,0 +1,260 @@
+import Foundation
+
+func rejects(_ operation: () throws -> Void) {
+    do { try operation(); fatalError("Expected rejection") } catch {}
+}
+
+@main struct Smoke {
+    static func main() throws {
+        precondition(HostOS.parse("Linux\r\nID=ubuntu\r\n") == .ubuntu)
+        precondition(HostOS.parse("Linux\nID=\"amzn\"") == .amazon)
+        precondition(HostOS.parse("Linux\nID='debian'") == .debian)
+        precondition(HostOS.parse("Linux\nID=unknown") == .linux)
+        precondition(HostOS.parse("Darwin\n") == .mac)
+        precondition(HostOS.parse("Microsoft Windows [Version 10.0]") == .windows)
+        precondition(HostOS.parse("SSH: session denied") == nil)
+        let savedSystem = try JSONDecoder().decode(Host.self,from:JSONEncoder().encode(Host(address:"example.invalid",system:.ubuntu)))
+        precondition(savedSystem.system == .ubuntu)
+        print("PASS remote system detection, unknown fallback and host badge persistence")
+        let (credentials,region) = try SessionKeys.parse("""
+        export AWS_ACCESS_KEY_ID="ASIAEXAMPLE"
+        export AWS_SECRET_ACCESS_KEY='fake-secret'
+        export AWS_SESSION_TOKEN=example+token/==
+        export AWS_DEFAULT_REGION="us-west-2"
+        """)
+        let folderURL = "s3://example-bucket/Team/Reports/"
+        let s3 = try Location.s3("aws s3 ls " + folderURL,region:region,credentials:credentials)
+        precondition(s3.label == folderURL && s3.region == "us-west-2")
+        let encoded = try JSONEncoder().encode(s3)
+        let json = String(decoding:encoded,as:UTF8.self)
+        precondition(!json.contains("ASIAEXAMPLE") && !json.contains("fake-secret") && !json.contains("example+token"))
+        let decoded = try JSONDecoder().decode(Location.self,from:encoded)
+        precondition(decoded.label == folderURL && decoded.credentials == nil)
+        let profile = try Location.s3("aws s3 ls " + folderURL + " --profile example --region us-west-2")
+        precondition(profile.account == "example" && profile.region == region)
+        rejects { _ = try Location.s3("aws s3 rm " + folderURL) }
+        rejects { _ = try Location.s3("aws s3 ls " + folderURL + " --profile account",credentials:credentials) }
+        rejects { _ = try SessionKeys.parse("export AWS_ACCESS_KEY_ID=$(echo bad)") }
+        rejects { _ = try SessionKeys.parse("AWS_ACCESS_KEY_ID=ASIAEXAMPLE\nAWS_SECRET_ACCESS_KEY=dummy") }
+        print("PASS S3 address, export parser, profile options and secret exclusion")
+        var target = Host()
+        try target.setEndpoint("ssh://alice@fixture.invalid:2200",username:"",port:"")
+        precondition(target.hostname == "fixture.invalid" && target.username == "alice" && target.port == "2200")
+        rejects { try target.setEndpoint("alice@fixture.invalid",username:"bob",port:"") }
+        rejects { try target.setEndpoint("server",username:"",port:"99999") }
+        try target.setEndpoint("alias",username:"",port:"")
+        precondition(target.address == "alias" && target.port.isEmpty)
+        var signal = LoginSignal()
+        let event = Data(signal.token.utf8)
+        let first = signal.consume(Data("prompt".utf8)+event.prefix(7))
+        precondition(!signal.connected && first == Data("prompt".utf8))
+        let second = signal.consume(Data(event.dropFirst(7))+Data("welcome".utf8))
+        precondition(signal.connected && second == Data("welcome".utf8))
+        print("PASS SSH endpoint fields, paste, invalid port, split login signal")
+        let configured = Host(address:"user@fixture.invalid",port:"2200",keyPath:"/tmp/test identity",keychain:true,
+                              forwarding:Forward(listen:"8080",port:"80"),filesFolder:"/var/www",terminalFolder:"/srv/foo's files")
+        let restoredHost = try JSONDecoder().decode(Host.self,from:JSONEncoder().encode(configured))
+        let fileArgs = try restoredHost.fileLoginArguments(socket:"/tmp/test/socket",signal:LoginSignal())
+        precondition(fileArgs.contains("-N") && fileArgs.contains("-T") && fileArgs.contains("-oClearAllForwardings=yes"))
+        precondition(!fileArgs.contains("-L") && fileArgs.last == configured.address && fileArgs.contains("2200"))
+        precondition(fileArgs.contains("/tmp/test identity") && fileArgs.contains("-oUseKeychain=yes"))
+        precondition(restoredHost.filesFolder == "/var/www" && restoredHost.terminalFolder == configured.terminalFolder)
+        let command = try restoredHost.terminalArguments()
+        precondition(command.contains("-tt") && command.last!.contains("cd '/srv/foo'\\''s files'"))
+        let unmodified = try Host(address:"alias").terminalArguments()
+        precondition(unmodified.last == "alias" && !unmodified.contains("-tt"))
+        rejects { _ = try Host.startingFolder("/tmp\nexit") }
+        rejects { _ = try Host.startingFolder("relative") }
+        print("PASS independent SSH and SFTP starting folders, path quoting, isolated authentication and forwarding exclusion")
+        let base = Host(address:"user@fixture.invalid")
+        var legacy = try JSONSerialization.jsonObject(with:JSONEncoder().encode(base)) as! [String:Any]
+        legacy.removeValue(forKey:"keyPath")
+        var saved = try JSONDecoder().decode(Host.self,from:JSONSerialization.data(withJSONObject:legacy))
+        let original = try saved.arguments()
+        precondition(original.last == base.address && !original.contains("-i"))
+        saved.keyPath = "/tmp/example key"
+        saved.keychain = true
+        saved.port = "2222"
+        precondition(Tunnel.suggestedPort(for:"5432",excluding:[15432,15433]) == "15434")
+        var db = Tunnel(hostID:saved.id)
+        db.rule.destination = "db.example.internal"
+        let otherDB = Tunnel(hostID:saved.id,rule:Forward(listen:"13306",port:"3306"))
+        let records = Tunnel.decode(try JSONEncoder().encode([db,otherDB]))
+        precondition(records.count == 2 && records[0].id != records[1].id)
+        let through = try records[0].launch(using:[saved])
+        let dbArgs = try through.arguments()
+        precondition(through.id != saved.id && db.hostID == saved.id && saved.forwarding == nil)
+        precondition(dbArgs.contains("127.0.0.1:15432:db.example.internal:5432") && dbArgs.contains("-L"))
+        precondition(dbArgs.contains("2222") && dbArgs.contains("/tmp/example key") && dbArgs.last == saved.address)
+        var manual = db
+        manual.server = Host(address:"tester@fixture.invalid",port:"2201")
+        let roundTrip = Tunnel.decode(try JSONEncoder().encode([manual]))[0]
+        let direct = try roundTrip.launch(using:[])
+        let background = try direct.tunnelArguments(LoginSignal())
+        precondition(background.contains("-N") && background.contains("-T") && background.contains("-oControlPath=none"))
+        precondition(background.last == "tester@fixture.invalid" && background.contains("2201") && background.contains("-L"))
+        let inspect = Process()
+        inspect.executableURL = URL(fileURLWithPath:background[0])
+        inspect.arguments = ["-G","-F","/dev/null"] + Array(background.dropFirst())
+        let config = Pipe()
+        inspect.standardOutput = config
+        try inspect.run()
+        let sshConfig = String(decoding:config.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        inspect.waitUntilExit()
+        precondition(inspect.terminationStatus == 0 && sshConfig.contains("sessiontype none") && sshConfig.contains("requesttty false"))
+        print("PASS direct tunnel without saved hosts, OpenSSH no shell and no remote TTY")
+        var revised = saved
+        revised.port = "2244"
+        revised.identityID = UUID()
+        let refreshed = try otherDB.launch(using:[revised])
+        precondition(refreshed.port == "2244" && refreshed.identityID == revised.identityID)
+        rejects { _ = try db.launch(using:[]) }
+        db.rule.listen = "0"
+        rejects { _ = try db.launch(using:[saved]) }
+        print("PASS independent database tunnels, saved SSH login, updated identity, missing host and invalid port")
+        for mode in Forward.Kind.allCases {
+            saved.forwarding = Forward(kind:mode,listen:"8080",destination:"localhost",port:"80")
+            let args = try saved.arguments()
+            precondition(args.contains("-oUseKeychain=yes") && args.contains("/tmp/example key"))
+            precondition(args.contains(mode == .dynamic ? "127.0.0.1:8080" : "127.0.0.1:8080:localhost:80"))
+            precondition(args.contains(mode == .local ? "-L" : mode == .remote ? "-R" : "-D"))
+            let ssh = Process()
+            ssh.executableURL = URL(fileURLWithPath:args[0])
+            ssh.arguments = ["-G","-F","/dev/null"] + Array(args.dropFirst())
+            ssh.standardOutput = FileHandle.nullDevice
+            try ssh.run()
+            ssh.waitUntilExit()
+            precondition(ssh.terminationStatus == 0)
+        }
+        saved.forwarding = Forward(listen:"0")
+        rejects { _ = try saved.arguments() }
+        saved.forwarding = Forward(listen:"80",destination:"bad:host",port:"80")
+        rejects { _ = try saved.arguments() }
+        saved.forwarding = nil
+        saved.port = "65536"
+        rejects { _ = try saved.arguments() }
+        precondition(Snippet.allowed("git status") && !Snippet.allowed("a\nb") && !Snippet.allowed("a\u{1b}"))
+        print("PASS legacy hosts, SSH option parsing, forwarding rules and snippet validation")
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:root) }
+        let keyRoot = root.appendingPathComponent("test keys")
+        let phrase = "test-only-and-temporary"
+        let identity = try SSHIdentity.generate(name:"Fixture",passphrase:phrase,useKeychain:true,root:keyRoot)
+        precondition(identity.algorithm == "ssh-ed25519" && identity.fingerprint.hasPrefix("SHA256:"))
+        let linked = try SSHIdentity.link(name:"Same",path:identity.path,passphrase:phrase,useKeychain:false)
+        precondition(linked.fingerprint == identity.fingerprint)
+        rejects { _ = try SSHIdentity.link(name:"Bad",path:identity.path,passphrase:"wrong",useKeychain:false) }
+        rejects { _ = try SSHIdentity.link(name:"Public",path:identity.path+".pub",passphrase:"",useKeychain:false) }
+        let pasted = try PastedKey(String(contentsOfFile:identity.path,encoding:.utf8).replacingOccurrences(of:"\n",with:"\r\n"))
+        precondition(pasted.encrypted)
+        let imported = try SSHIdentity.importing(pasted,name:"Pasted",passphrase:phrase,useKeychain:false,existing:[],root:keyRoot)
+        precondition(imported.fingerprint == identity.fingerprint)
+        rejects { _ = try PastedKey(identity.publicKey) }
+        rejects { _ = try PastedKey("-----BEGIN OPENSSH PRIVATE KEY-----\npartial") }
+        rejects { _ = try SSHIdentity.importing(pasted,name:"Duplicate",passphrase:phrase,useKeychain:false,existing:[identity],root:keyRoot) }
+        let plainPath = keyRoot.appendingPathComponent("plain").path
+        let generator = Process()
+        generator.executableURL = URL(fileURLWithPath:"/usr/bin/ssh-keygen")
+        generator.arguments = ["-q","-t","ed25519","-f",plainPath,"-N",""]
+        try generator.run(); generator.waitUntilExit()
+        let plain = try PastedKey(String(contentsOfFile:plainPath,encoding:.utf8))
+        precondition(!plain.encrypted)
+        rejects { _ = try SSHIdentity.importing(plain,name:"Blank",passphrase:"",useKeychain:false,existing:[],root:keyRoot) }
+        rejects { _ = try SSHIdentity.importing(pasted,name:"Locked",passphrase:"",useKeychain:false,existing:[],allowPlain:true,root:keyRoot) }
+        let unprotected = try SSHIdentity.importing(plain,name:"Plain",passphrase:"",useKeychain:false,existing:[],allowPlain:true,root:keyRoot)
+        let generated = try SSHIdentity.generate(name:"Plain",passphrase:"",useKeychain:false,allowPlain:true,root:keyRoot)
+        for item in [unprotected,generated] {
+            let attrs = try fm.attributesOfItem(atPath:item.path)
+            precondition(attrs[.posixPermissions] as? Int == 0o600)
+            _ = try SSHIdentity.link(name:"Test",path:item.path,passphrase:"",useKeychain:false)
+        }
+        print("PASS explicit passphrase opt-out, private permissions and encrypted input guard")
+        let protected = try SSHIdentity.importing(plain,name:"Protected",passphrase:phrase,useKeychain:false,existing:[],root:keyRoot)
+        let reread = try PastedKey(String(contentsOfFile:protected.path,encoding:.utf8))
+        precondition(reread.encrypted)
+        rejects { _ = try SSHIdentity.link(name:"No password",path:protected.path,passphrase:"",useKeychain:false) }
+        print("PASS encrypted paste, CRLF normalization, duplicate and public-key rejection, blank key protection")
+        let metadata = try JSONEncoder().encode([identity])
+        let text = String(decoding:metadata,as:UTF8.self)
+        precondition(!text.contains(phrase) && !text.contains("PRIVATE KEY"))
+        let suite = "test.shurongo."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        defaults.set(metadata,forKey:SSHIdentity.storage)
+        let options = try SSHIdentity.resolve(identity.id,defaults:defaults).options()
+        precondition(options.contains(identity.path) && options.contains("-oUseKeychain=yes"))
+        let sftpLocation = Location(provider:.sftp,account:"fixture.invalid",path:".",sftpPort:2222,identityID:identity.id)
+        let restored = try JSONDecoder().decode(Location.self,from:JSONEncoder().encode(sftpLocation))
+        precondition(restored.identityID == identity.id && restored.sftpPort == 2222)
+        rejects { _ = try Host(address:"fixture.invalid",identityID:UUID()).arguments() }
+        rejects { _ = try SFTP("fixture.invalid",identityID:UUID()) }
+        try Data("different".utf8).write(to:URL(fileURLWithPath:identity.path))
+        rejects { _ = try SSHIdentity.resolve(identity.id,defaults:defaults) }
+        print("PASS protected Ed25519 generation, import, identity metadata, SFTP persistence, missing and changed keys")
+        func folder(_ name: String) throws -> Location {
+            let path = root.appendingPathComponent(name)
+            try fm.createDirectory(at:path,withIntermediateDirectories:false)
+            return Location(path:path.path)
+        }
+        let source = try folder("source"), dest = try folder("dest"), back = try folder("back")
+        var remote = try folder("remote")
+        remote.provider = .sftp
+        remote.account = "fixture.invalid"
+        for location in [source,remote] {
+            try location.makeFolder("Week 01")
+            let rows = try location.list()
+            precondition(rows.contains { $0.name == "Week 01" && $0.folder })
+            rejects { try location.makeFolder("Week 01") }
+            for name in ["","..","inside/folder","/tmp", "   ", "a\nb"] {
+                rejects { try location.makeFolder(name) }
+            }
+        }
+        let batch = [Entry("a.csv",false),Entry("a copy.csv",false),Entry("b.pdf",false)]
+        let existing = [Entry("a.csv",false),Entry("a copy 2.csv",false)]
+        let renamed = CopyItem.plan(batch,existing:existing,keepBoth:true)
+        precondition(renamed.map(\.target) == ["a copy 3.csv","a copy.csv","b.pdf"])
+        precondition(CopyItem.plan(batch,existing:existing,keepBoth:false).count == 2)
+        print("PASS local and SFTP mkdir, invalid paths, duplicate folders and batch conflict rules")
+        let payload = Data((0..<90000).map { UInt8(truncatingIfNeeded:$0) })
+        for (name,data) in [("café test.bin",payload),("empty",Data())] {
+            try data.write(to:URL(fileURLWithPath:source.child(name)))
+            let entry = try source.list().first { $0.name == name }!
+            try source.copy(entry,to:dest)
+            rejects { try source.copy(entry,to:dest) }
+            try source.copy(entry,to:dest,as:"renamed "+name)
+            let result = try Data(contentsOf:URL(fileURLWithPath:dest.child("renamed "+name)))
+            precondition(result == data)
+            rejects { try source.copy(entry,to:dest,as:"../invalid") }
+            try source.copy(entry,to:remote)
+            rejects { try source.copy(entry,to:remote) }
+            let uploaded = try remote.list().first { $0.name == name }!
+            try remote.copy(uploaded,to:back)
+            let downloaded = try Data(contentsOf:URL(fileURLWithPath:back.child(name)))
+            precondition(downloaded == data)
+            let target = URL(fileURLWithPath:back.child(name))
+            let before = try back.list().first { $0.name == name }!.version!
+            try Data("edited".utf8).write(to:target)
+            rejects { try remote.copy(uploaded,to:back,replacing:before) }
+            let current = LocalVersion(target.path)!
+            rejects { try remote.copy(Entry(name,false,1000),to:back,replacing:current) }
+            let saved = try Data(contentsOf:target)
+            precondition(saved == Data("edited".utf8))
+            try remote.copy(uploaded,to:back,replacing:current)
+            let replaced = try Data(contentsOf:target)
+            precondition(replaced == data)
+        }
+        print("PASS local and SFTP copies, no overwrite, multi-packet and empty round trips")
+        rejects { try checkHost("-oBad") }
+        rejects { try checkHost("a\nb") }
+        rejects { try validateName("../unsafe") }
+        try checkHost("user@dev-server")
+        var short = Packet(data:Data([1]))
+        rejects { _ = try short.uint() }
+        print("PASS input validation and truncated packet handling")
+        let bucket = Location(provider:.s3,path:"").entering("sample")
+        let prefix = bucket.entering("a")
+        precondition(prefix.parent() == bucket)
+        print("PASS S3 prefix and folder parsing")
+    }
+}

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Check the release allowlist, staged Git objects and extracted release data. Never print matched values."""
+import argparse
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = 'scripts/release-files.txt'
+BUNDLE = 'Shurongo.app/Contents/'
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', '_CodeSignature/CodeResources',
+             'Resources/Brand.png', 'Resources/Shurongo.icns'} | {
+             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'session.js', 'xterm.css', 'xterm.js')}
+RULES = {
+    'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
+    'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',
+    'service token': rb'(?:gh[pousr]_|github_pat_|glpat-|xox[baprs]-|sk-(?:proj-)?|AIza)[A-Za-z0-9_-]{20,}',
+    'embedded login': rb'(?i)(?:https?|ssh|sftp|postgres|mysql)://[^\s/:@]+:[^\s/@]+@',
+    'secret assignment': rb'''(?i)\b(?:aws_secret_access_key|aws_session_token|api[_-]?key|token|password|passphrase|secret)\s*[:=]\s*["']?[A-Za-z0-9+/._=-]{24,}''',
+    'bearer token': rb'(?i)Bearer [A-Za-z0-9_.+/=-]{20,}',
+    'user directory': rb'/(?:Users|home)/[^\s/]+/|/(?:private/)?var/(?:folders)/[a-z0-9]{2}/',
+}
+FORBIDDEN = re.compile(r'(?i)(?:^|/)(?:\.git/|\.ssh/|\.aws/|\.env(?:\.|$)|\.DS_Store|\._|__MACOSX/|id_(?:rsa|ed25519|ecdsa)|credentials$)|\.(?:key|pem|p12|pfx|cer|ppk|log|sqlite|db|keychain-db)$')
+def require(condition, reason):
+    if not condition:
+        sys.exit('Audit failed: ' + reason)
+
+def check(name, data):
+    require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
+    for rule, pattern in RULES.items():
+        require(not re.search(pattern, data), name + ' · ' + rule)
+    if name.endswith(('.swift','.md','.sh','.html','.js','.py','.yml','.css','.txt')):
+        for token in re.findall(rb'[A-Za-z0-9_+/=-]{36,}',data):
+            if token.startswith(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'):
+                continue
+            entropy = sum(-p * math.log2(p) for p in (token.count(bytes([c])) / len(token) for c in set(token)))
+            require(entropy < 4.65, name + ' · review a high-entropy string')
+
+def git(repo,*args):
+    return subprocess.check_output(['git','-C',str(repo),*args])
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--staged',type=Path)
+    ap.add_argument('--zip',type=Path)
+    ap.add_argument('--source-zip',type=Path)
+    args = ap.parse_args()
+    names = (ROOT / MANIFEST).read_text().splitlines()
+    require(len(names) == len(set(names)) and MANIFEST in names, 'invalid manifest')
+    for name in names:
+        path = ROOT/name
+        require(path.is_file() and not path.is_symlink() and path.resolve() == path and ROOT in path.resolve().parents, 'unsafe path ' + name)
+        check(name,path.read_bytes())
+    print('Source allowlist and patterns passed for',len(names),'files.')
+    if args.staged:
+        tracked = git(args.staged,'ls-files','-z').decode().strip('\0').split('\0')
+        require(sorted(names) == sorted(tracked), 'Git index differs from manifest')
+        for name in names:
+            data = git(args.staged,'show',':'+name)
+            check(name,data)
+            require(data == (ROOT/name).read_bytes(), 'index mismatch in ' + name)
+        print('Staged blobs match the reviewed files.')
+    for path,expected in [(args.zip,{BUNDLE+x for x in APP_FILES}), (args.source_zip,{'Shurongo/'+x for x in names})]:
+        if not path: continue
+        with zipfile.ZipFile(path) as archive:
+            entries = [i for i in archive.infolist() if not i.is_dir()]
+            require(len(entries) == len(expected) and {i.filename for i in entries} == expected,'unexpected archive contents')
+            for item in entries:
+                require((item.external_attr >> 16) & 0o170000 != 0o120000, 'symlink')
+                data = archive.read(item)
+                check(item.filename,data)
+                if path == args.source_zip:
+                    require(data == (ROOT/item.filename[len('Shurongo/'):]).read_bytes(), 'archive mismatch')
+        print('Archive contents and patterns passed for',path.name)
+
+if __name__ == '__main__':
+    main()

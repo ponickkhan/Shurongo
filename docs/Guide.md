@@ -1,0 +1,87 @@
+# Shurongo user guide
+
+Shurongo opens on **Hosts**. Quick connect accepts an SSH alias or an address like `alex@example.org:2222`. Choose **New host → SSH** to save a host. Paste an address into the host field to fill in the username and port, or enter them separately. SFTP also supports a custom port. Choose a saved SSH identity or use OpenSSH configuration for keys and jump hosts. Never enter secrets in host fields. OpenSSH handles authentication interactively. Verify new host fingerprints through a trusted channel.
+
+Use **Save & Connect** to start a session. Opening an active host focuses its terminal. A clean shell exit closes the tab and focuses the other split pane if present. **Disconnect** keeps the terminal visible, and **Reconnect** starts a fresh session with the latest saved settings. Use the palette button at the bottom of the sidebar to choose Midnight, Lagoon, Graphite or Clean. Clean uses light surfaces and native light controls. The default Workspace terminal setting switches to Clean with the light theme and Midnight with the dark themes. An explicit terminal palette takes precedence.
+
+For interactive SSH, file sessions opened from SSH hosts and background tunnels, Shurongo sets a 15-second connection timeout and sends keepalives after 30 seconds of inactivity with a limit of three unanswered probes. To detect successful login, it enables `PermitLocalCommand` and replaces any configured `LocalCommand` for that invocation with a local echo of a random session marker. Your SSH configuration file stays unchanged.
+
+On first successful login to a saved SSH host, Shurongo uses a private OpenSSH control socket for a second channel on the same connection. This overrides the control socket and persistence settings for that session. It runs `uname -s && grep '^ID=' /etc/os-release || ver`, saves a recognized system label locally, and shows a badge on the host card. If the check fails, the host keeps its SSH icon and the app can retry on the next connection. Under **Advanced options**, you can disable detection or clear the result to detect again. Quick connections skip detection.
+
+## Activity log
+
+Open **Activity log** in the sidebar to review SSH connections, file server access, folder creation, transfer batches, tunnels and changes to saved hosts or SSH identities. Search by action, hostname or bucket. Filter by activity type, outcome or today. Right-click an event to copy it. **Export** writes the filtered events to JSON, including server and bucket names.
+
+Recording starts enabled. The sliders button lets you pause recording or clear all events. Shurongo keeps the latest 500 events in a local JSON file at `~/Library/Application Support/Shurongo/Activity/events.json`. This history can be edited or cleared by the Mac account owner. It only covers actions recorded by Shurongo. Terminal commands and output, raw errors, credentials, filenames and paths are excluded. Previously exported files remain when the log is cleared.
+
+## SSH Keychain
+
+- Open **Keychain → Add key → Choose file**. Name the private key and enter its passphrase if encrypted. The file stays where it is. Shurongo records its path, digest, public key, fingerprint and settings in local preferences. Changing or moving the private file requires relinking.
+- **Paste key** accepts an entire OpenSSH or PEM private key with its BEGIN and END lines. Click the paste box and press ⌘V, or use **Paste from clipboard**. Enter the current passphrase for an encrypted key or choose whether to add a passphrase for an unencrypted key. Shurongo uses a private temporary file during import and saves the imported copy under `~/.ssh/shurongo/`. Clearing the clipboard after saving is optional and only applies if its contents haven’t changed.
+- **Generate key** creates an Ed25519 pair with passphrase protection enabled by default in a unique folder inside `~/.ssh/shurongo/`. Back up the file and passphrase. Use **Copy public key** to share the public half with the server administrator.
+- For a new key or an unencrypted paste, you can turn off **Protect this key with a passphrase**. Shurongo then saves the private file with owner-only permissions (0600). Anyone who obtains a readable copy can use it.
+- Choose a named identity on a host or SFTP connection. The plus menu can add a key directly. Standalone SFTP entries need a verified host and noninteractive authentication. Saved SSH hosts can prompt for authentication directly in Files. For encrypted keys, use an unlocked agent or opt in to macOS Keychain and first connect through the SSH terminal.
+- Editing the name preserves links. Change linked hosts and saved connections before unlinking. Unlinking leaves files and any stored passphrase in place.
+- The Midnight icon and sidebar artwork come from the supplied Shurongo design assets.
+
+## Database tunnels
+
+1. From a saved SSH host’s **…** menu, choose **Create database tunnel**. Alternatively, use **Port forwarding → New tunnel**. Choose a saved host or enter an SSH server address, optional user, port and identity. With no saved hosts, the address fields appear automatically. An entered server is stored only within the tunnel.
+2. Choose the database preset. For PostgreSQL, enter the database address reachable from the SSH host and its port (usually 5432). Use `localhost` only if the database is on that host.
+3. Choose **Save & Start** and complete SSH login. Check **Port forwarding** for host verification and password prompts. For a saved tunnel, choose **Start**. Background tunnels use their own SSH process with `-N -T` and no connection sharing. They do not request a remote shell. Keep the workspace window open.
+4. In the database client, use the displayed local address, for example `127.0.0.1` and port `15432`, with the database’s own credentials. Copy the address from **Port forwarding**. Click **Stop** on its row to end forwarding.
+
+Each SSH tunnel needs a server reachable from this Mac. You can connect directly with your database client if the database is already reachable and your environment permits that. Multiple tunnels can use the same login and different local ports. Shurongo suggests ports that avoid other saved rules. If another app occupies the suggested port, edit the tunnel and choose another. Tunnel sessions use their own rule in place of the host’s built-in rule. Ordinary SSH logins keep their original settings. **Custom** offers local, remote and SOCKS forwarding. SSH connection status does not verify database availability.
+
+## Terminal
+
+Press Command-T for a local login shell. Each session runs in its own pseudo-terminal. Switching to Hosts or Files keeps sessions alive. Closing the window ends them.
+
+## Files
+
+On an SSH host card, **Browse files** opens SFTP in the right pane. **Open terminal** starts a shell separately. In Files, the **Saved hosts** menu opens a host on the right. To choose a side, open that pane’s location menu and choose **Saved hosts**. Opening Files alone does not sign in to a remote host.
+
+For a saved SSH host, Shurongo uses its username, port, identity and SSH configuration for an independent file connection. It requests no remote shell and disables forwarding for this connection. Verify fingerprints and answer authentication prompts in the pane. The server must allow SFTP. Folder navigation and transfers share a private SSH control socket. Disconnect releases the pane’s connection while an ongoing transfer can keep it alive until finished.
+
+Under **Hosts → … → Edit → Starting folders**, set separate absolute paths for **Files · SFTP** and **Terminal · SSH**. Blank fields keep server defaults. Setting a terminal path runs a quoted directory change and starts a login shell on a Unix server. Leave this blank on restricted shells, non-Unix systems or hosts with a configured remote command. Changes apply on the next connection.
+
+Use **Disconnect** beside the path in either SFTP or S3 pane to cancel its listing and return to its previous local folder. This clears pane navigation history. Saved hosts, active SSH tabs, tunnels, and queued or running transfers are separate. Use **Transfers** to stop a copy.
+
+1. Use the location menu at the top of each pane to choose a local folder, an SFTP server or an S3 bucket. The separate terminal button opens a shell tab or focuses the host’s existing session.
+2. Choose **New folder** on the destination side. The dialog shows where the folder will be created. Leave **Open after creating** on to go straight into it. For S3, open a bucket first. Creating a folder writes an empty object whose key ends in a slash.
+3. Check individual files, Command-click to toggle them, or Shift-click to select a range. Choose **Select all files** or press **⌘A** with the file list focused to select every file matching the current filter. Folders and their contents are excluded. Use the bottom transfer button to copy the selection in one batch.
+4. Review the filenames and destination. For downloads, use **Change save folder** to choose or create a local folder. **Keep both** suggests a unique name. **Skip existing** skips conflicts in a batch. **Replace** requires confirmation and is available for existing regular local files. Shurongo checks the original file’s identity and metadata again before renaming the finished download into place.
+5. Browse Files, use Hosts or switch to a shell while the queue runs. Use the sidebar progress indicator to return to Files. Select more files and use **Queue** to add another batch. Each batch keeps its own destination. **Show in Finder** reveals the last successful local copy.
+
+### S3 downloads to this Mac
+
+- Choose **Parallel requests** in the download review. The default is eight, with options for one, four or twelve. Up to four files can run at once and share the request limit. With spare connections, AWS objects of at least 32 MiB with an ETag use parallel 8 MiB ranges. This can increase GET request counts. Custom endpoints use whole-file requests. A listed ETag is sent with If-Match. Each range must match the ETag, expected byte offsets and length. The completed file is checked against its listed size when available.
+- **Pause** and **Resume** control the active batch while the app stays open. **Stop** cancels its requests, discards unfinished downloads and continues with the next queued batch. Open **Queue → Stop all** to also clear waiting batches. Completed files stay in place. Temporary network and server failures get up to two retries. **Retry failed** starts failed S3 downloads again.
+- Other transfer types run one file at a time. **Stop after file** allows the active file to finish.
+
+- Standalone SFTP entries use the system SSH client with strict known-host checking, batch authentication and SFTP v3. Choose an SSH identity or use OpenSSH configuration. Set a custom port in the connection editor. The list shows regular files and directories with mode information.
+- S3 works without AWS CLI. Shurongo uses URLSession and CryptoKit to sign and send HTTPS requests. Enter keys in Hosts or select an existing static-key profile. Temporary keys require their session token. SSO, role assumption and external credential helpers are unsupported. A profile requiring one of these may need temporary keys after upgrading.
+- The native client lists buckets and object prefixes, follows pagination, downloads files and uploads with an overwrite guard. Files above 16 MiB use sequential multipart upload with up to 10,000 parts. After a failure it attempts to abort the upload. It cannot resume after a restart.
+- For an S3-compatible service, expand the advanced settings under **Access keys**, enter a trusted HTTPS endpoint without a path and set the signing region. Use keys issued specifically by that provider. The client uses path-style addressing for these servers. The provider must support the requested operations and conditional writes.
+- Automated tests use synthetic data and an injected transport. AWS, third-party endpoints and Keychain prompts still need live verification.
+- Copies use temporary storage for remote sources. Uploads and ordinary copies refuse existing targets. An interrupted SFTP upload may leave a partial file. The queue is in memory. Restart recovery, recursive directory copy and independent checksum verification are unavailable. Use disposable data during evaluation.
+- The smoke suite uses temporary files and the local macOS SFTP server over pipes. It tests S3 parsing with fixtures and makes no cloud requests.
+
+The bundled xterm.js renderer and FitAddon come from the locally cached Playwright trace viewer, with an adapted module wrapper. See [MIT license](../Terminal/LICENSE).
+
+## Terminal workspace
+
+- Choose **Split** to add a local shell or pair the active terminal with an existing tab. **Rotate** switches between side-by-side and stacked layouts. **Unsplit** keeps both tabs running.
+- Use **Reconnect** on an ended session to start a fresh process with the latest saved host settings. **Recent** lists up to 30 launches per window, including unsuccessful attempts. It clears when the window closes. Reopening a host also reapplies its original forwarding settings.
+- Use **Snippets** to save and filter single-line commands. Return in the search field inserts the first match into the current pane. Check the prompt before inserting anything. Snippets are stored in plain text. Shell Tab completion is provided by the running shell.
+- Open the tab bar’s ellipsis menu to choose Workspace, Clean, Graphite, Forest, Midnight or Paper and adjust the font from 10 to 26 points. Settings apply across terminal tabs.
+- **New host** and **Edit** can reference an existing identity file. Other hosts can reuse the path. The private key stays on disk. The Keychain toggle opts in to OpenSSH's UseKeychain option. When off, the system SSH configuration applies.
+- Each host can also request one built-in local, remote or dynamic SOCKS forward. Local and dynamic modes request a listener on this Mac’s loopback interface. Remote mode requests loopback on the SSH server, whose configuration controls the final binding. The rule starts with SSH. A binding failure can prevent login. The forwarding label shows the requested configuration, not live tunnel health.
+
+## Saved file hosts
+
+Choose **Hosts → New host → Amazon S3** or **SFTP**. Name and save the connection. Click its card to open the folder on the right side of Files. Filter by service or favorites. Existing connections from Vault appear here automatically.
+
+For S3, paste a folder address like `s3://example-bucket/Team/Reports/`. You can also paste a simple `aws s3 ls` command. Shurongo parses the address without executing the pasted command. Choose an existing AWS profile or enter access keys. **Check identity** contacts AWS STS to show the account number. It does not validate bucket permissions. **Save** alone makes no remote request.
+
+Connection names, profile names, addresses and regions are local preferences. AWS keys supplied in Hosts are stored separately in macOS Keychain. **Files → location menu → Amazon S3** supports one-time use without saving keys to Keychain. Pasting export lines is optional and leaves the clipboard unchanged. Temporary credentials must be replaced when expired. Removing a shortcut deletes its saved key entry but does not revoke AWS access or clear already open panes. Switch those panes to a local folder or quit Shurongo to end use.

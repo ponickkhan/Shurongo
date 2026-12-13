@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Shurongo brings SSH, SFTP, S3 transfers and database tunnels together on macOS.">
+<meta name="color-scheme" content="dark">
+<title>Shurongo · SSH and files for Mac</title>
+<link rel="icon" href="brand.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d131b;color:#f5f7fb;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;--mint:#7eead2;--line:#293644;--muted:#acbbcc}
+main,header,footer{width:min(1140px,89%);margin:auto}header,nav,footer,.brand,.actions,.top,.row,.progress{display:flex;align-items:center;gap:20px}header,footer,.row,.progress{justify-content:space-between}
+header{padding:26px 0;border-bottom:1px solid var(--line)}a{color:inherit;text-underline-offset:4px}nav a,.brand,.button{text-decoration:none}
+a:hover{color:var(--mint)}a:focus-visible{outline:3px solid var(--mint);outline-offset:5px}.brand{font-size:21px;letter-spacing:-.7px;font-weight:600;gap:11px}img{width:40px;height:40px}
+nav,footer{font-size:14px;color:var(--muted)}.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:6%;align-items:center;padding:95px 0}
+small,.caps{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--mint)}
+h1{font-size:clamp(42px,5.2vw,72px);line-height:1.05;letter-spacing:-.055em;margin:20px 0}h1 span{color:var(--mint)}p{margin:0;color:var(--muted)}.intro{max-width:470px;font-size:18px}.actions{margin:30px 0 12px;flex-wrap:wrap;font-size:14px}
+.button{display:inline-flex;align-items:center;gap:9px;padding:14px 21px;color:#092b25;background:var(--mint);border-radius:11px;font-weight:650;font-size:16px}.button:hover{background:#a5ffea;color:#092b25}.note{font-size:13px;margin:8px 0;max-width:465px}
+figure{margin:0;min-width:0;position:relative}figure:before{content:"";position:absolute;inset:-15% -6%;background:radial-gradient(ellipse,#18776b47,transparent 70%);z-index:-1}
+.window{background:#161f2c;border:1px solid #394757;border-radius:18px;box-shadow:0 34px 54px #02050a70;overflow:hidden}.top{background:#1d2837;height:51px;border-bottom:1px solid #354352;font-size:14px;font-weight:500}.traffic{display:flex;gap:7px;margin-left:19px}.traffic i{width:11px;height:11px;background:#ff7168;border-radius:50%}.traffic i+i{background:#ffcc60}.traffic i+i+i{background:#62d890}.terminal{background:#0f1823;padding:24px;color:#bbcce2;font:14px/1.85 ui-monospace,Menlo,monospace}
+b,em{color:var(--mint);font-style:normal}code{font:inherit;color:white}.cursor{display:inline-block;background:var(--mint);width:8px;height:15px;vertical-align:middle}.files{padding:20px 24px}.row{padding:12px 0;font-size:14px;border-bottom:1px solid #293746}.row span:last-child{font-size:12px;color:var(--muted)}.progress{margin-top:20px;font-size:13px}.track{background:#314052;height:5px;border-radius:4px;margin:11px 0 4px}.track:before{content:"";display:block;border-radius:4px;background:var(--mint);height:100%;width:72%}
+figcaption{margin-top:19px;text-align:center;color:var(--muted);font-size:12px}.features{border-top:1px solid var(--line);padding:45px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:5%}h2,h3{letter-spacing:-.03em;line-height:1.25}h3{font-size:21px;margin:9px 0}
+#beta{padding:34px 36px;border-radius:18px;border:1px solid var(--line);background:#151e29}h2{font-size:28px;margin:0 0 14px}#beta p+p{margin-top:14px}footer{padding:32px 0 50px}
+@media(max-width:900px){.hero{grid-template-columns:1fr;gap:42px;padding:48px 0}.intro,.note{max-width:100%}figure{width:100%;max-width:620px}.features{grid-template-columns:1fr;gap:30px}#beta{padding:25px}.terminal{font-size:12px;padding:16px}.files{padding:16px}nav a:first-child{display:none}.actions{gap:14px}.brand{font-size:19px}footer{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><a class="brand" href="./"><img src="brand.png" alt="">Shurongo</a><nav><a href="#features">Features</a><a href="#beta">Beta notes</a></nav></header>
+<main>
+<section class="hero">
+<div>
+<small>macOS 14+ &nbsp; / &nbsp; Beta 1</small>
+<h1>Your servers.<br>Your files.<br><span>One Mac app.</span></h1>
+<p class="intro">Open an SSH session, browse a server over SFTP, or move files between your Mac and S3. Start a database tunnel without opening a terminal.</p>
+<div class="actions">
+<a class="button" download href="Shurongo-0.1.0-beta.1-macOS-universal.zip"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download Beta 1</a>
+<a download href="Shurongo-0.1.0-beta.1-macOS-universal.zip.sha256">SHA-256</a>
+</div>
+<p class="note">Universal ZIP for Apple silicon and Intel. This preview uses an ad hoc signature. Apple has not notarized it, so macOS may block it.</p>
+</div>
+<figure>
+<div class="window">
+<div class="top"><span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>Shurongo &nbsp; / &nbsp; Studio</div>
+<div class="terminal"><b>studio</b> &nbsp;~ &nbsp;<code>pwd</code><br>/srv/studio<br><b>studio</b> &nbsp;~ &nbsp;<code>ls</code><br>exports &nbsp; notes &nbsp; releases<br><b>studio</b> &nbsp;~ &nbsp;<span class="cursor"></span></div>
+<div class="files"><span class="caps">S3 &nbsp; / &nbsp; studio-archive &nbsp; / &nbsp; exports</span>
+<div class="row"><span>field-recordings.zip</span><span>1.2 GB</span></div>
+<div class="row"><span>session-notes.pdf</span><span>4 MB</span></div>
+<div class="progress"><span>Downloading to this Mac</span><em>72%</em></div><div class="track"></div>
+</div></div><figcaption>Illustration of terminal and transfer activity with sample data</figcaption>
+</figure>
+</section>
+<section id="features" class="features" aria-label="Features">
+<article><small>01 &nbsp; SSH</small><h3>Start where you work</h3><p>Save a host once. Set different starting folders for its terminal and file browser. Split two shells side by side.</p></article>
+<article><small>02 &nbsp; Files</small><h3>Review before you copy</h3><p>Choose files in two panes. Keep both copies or skip a conflict. Pause and resume S3 downloads during the session.</p></article>
+<article><small>03 &nbsp; Tunnels</small><h3>Use your database client</h3><p>Choose a database preset, start a background SSH tunnel and copy the local address into your client.</p></article>
+</section>
+<section id="beta"><h2>Before you try Beta 1</h2>
+<p>Test with disposable data and least-privilege accounts. Back up your keys. Keep the workspace open until transfers finish. The queue does not survive a restart.</p>
+<p>Verify the ZIP against its checksum before opening it. If your Mac blocks the preview, follow <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a>. The source build instructions are in the project README.</p>
+<p>Activity history is local and includes server and bucket names. Use Activity log settings to pause or clear it.</p></section>
+</main>
+<footer><span>Shurongo &nbsp; · &nbsp; 0.1.0-beta.1</span><a href="BETA.md">Release notes</a></footer>
+</body>
+</html>

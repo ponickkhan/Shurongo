@@ -1,0 +1,235 @@
+import Foundation
+
+struct Host: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name = ""
+    var address = ""
+    var port = ""
+    var group = ""
+    var favorite = false
+    var keyPath: String?
+    var identityID:UUID?
+    var keychain: Bool?
+    var forwarding: Forward?
+    var system:HostOS?
+    var detectOS:Bool?
+    var filesFolder:String?
+    var terminalFolder:String?
+    var title: String { name.isEmpty ? address : name }
+    func arguments() throws -> [String] {
+        try checkHost(address)
+        var args = ["/usr/bin/ssh","-oStrictHostKeyChecking=ask"]
+        if !port.isEmpty {
+            guard let p = UInt16(port), p > 0 else { throw Failure("Port must be between 1 and 65535.") }
+            args += ["-p",String(p)]
+        }
+        if let identityID {
+            args += try SSHIdentity.resolve(identityID).options()
+        } else {
+            if let path = keyPath { args += try SSHIdentity.fileOptions(path) }
+            if keychain == true { args.append("-oUseKeychain=yes") }
+        }
+        if let forwarding { args += try forwarding.arguments() }
+        return args + [address]
+    }
+}
+
+struct Forward: Codable, Equatable {
+    enum Kind: String,Codable,CaseIterable { case local = "Local", remote = "Remote", dynamic = "SOCKS" }
+    var kind = Kind.local
+    var listen = ""
+    var destination = "localhost"
+    var port = ""
+    func arguments() throws -> [String] {
+        guard let n = UInt16(listen), n > 0 else { throw Failure("Choose a listening port from 1 to 65535.") }
+        var spec = "127.0.0.1:\(n)"
+        if kind != .dynamic {
+            guard let p = UInt16(port), p > 0, !destination.contains("@") else {
+                throw Failure("Check the destination hostname and port.")
+            }
+            try checkHost(destination)
+            spec += ":\(destination):\(p)"
+        }
+        return ["-oExitOnForwardFailure=yes",kind == .local ? "-L" : kind == .remote ? "-R" : "-D", spec]
+    }
+}
+
+struct Recent: Identifiable {
+    let id = UUID()
+    let date = Date()
+    let host: Host?
+    let path: String
+}
+
+struct Snippet: Codable,Identifiable {
+    var id = UUID()
+    var name: String
+    var command: String
+    static func allowed(_ text:String) -> Bool {
+        !text.trimmingCharacters(in:.whitespaces).isEmpty &&
+        text.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil
+    }
+}
+
+extension Host {
+    var hostname:String { String(address.split(separator:"@",omittingEmptySubsequences:false).last ?? "") }
+    var username:String { address.contains("@") ? String(address.prefix { $0 != "@" }) : "" }
+
+    // Keep the saved user@host representation compatible with older versions.
+    mutating func setEndpoint(_ text:String,username:String,port:String) throws {
+        func trim(_ value:String) -> String { value.trimmingCharacters(in:.whitespacesAndNewlines) }
+        var server = trim(text), user = trim(username), service = trim(port)
+        if server.hasPrefix("ssh://") { server = String(server.dropFirst(6)) }
+        if let at = server.firstIndex(of:"@") {
+            let pasted = String(server[..<at])
+            guard !pasted.isEmpty, user.isEmpty || user == pasted else { throw Failure("Check the username. The pasted address has a different login.") }
+            user = pasted
+            server = String(server[server.index(after:at)...])
+        }
+        if let colon = server.firstIndex(of:":") {
+            let pasted = String(server[server.index(after:colon)...])
+            guard !pasted.isEmpty, service.isEmpty || service == pasted else { throw Failure("Check the port in the address and the Port field.") }
+            service = pasted
+            server = String(server[..<colon])
+        }
+        guard !server.isEmpty,!server.contains("@"),!user.contains("@") else { throw Failure("Enter a hostname, IP address or SSH alias.") }
+        let destination = user.isEmpty ? server : user+"@"+server
+        try checkHost(destination)
+        guard service.isEmpty || (service.allSatisfy(\.isNumber) && (UInt16(service) ?? 0) > 0) else { throw Failure("Port must be between 1 and 65535.") }
+        address = destination
+        self.port = service
+    }
+}
+
+// OpenSSH runs this fixed local notification after authentication. No host text enters the command.
+struct LoginSignal {
+    let token = "SHURONGO_READY_" + UUID().uuidString
+    private var pending = Data()
+    private(set) var connected = false
+    var options:[String] {
+        ["-oConnectTimeout=15","-oServerAliveInterval=30","-oServerAliveCountMax=3",
+         "-oPermitLocalCommand=yes","-oLocalCommand=/bin/echo -n "+token]
+    }
+    mutating func consume(_ bytes:Data) -> Data {
+        guard !connected else { return bytes }
+        pending.append(bytes)
+        let needle = Data(token.utf8)
+        if let range = pending.range(of:needle) {
+            pending.removeSubrange(range)
+            connected = true
+            return flush()
+        }
+        var retain = min(needle.count-1,pending.count)
+        while retain > 0 && !pending.suffix(retain).elementsEqual(needle.prefix(retain)) { retain -= 1 }
+        let ready = Data(pending.dropLast(retain))
+        pending = Data(pending.suffix(retain))
+        return ready
+    }
+    mutating func flush() -> Data {
+        defer { pending.removeAll() }
+        return pending
+    }
+}
+
+enum HostOS:String,Codable {
+    case ubuntu = "Ubuntu", debian = "Debian", fedora = "Fedora", alpine = "Alpine", arch = "Arch Linux"
+    case rhel = "Red Hat", rocky = "Rocky Linux", centos = "CentOS", amazon = "Amazon Linux"
+    case linux = "Linux", mac = "macOS", windows = "Windows", freebsd = "FreeBSD", openbsd = "OpenBSD"
+
+    static func parse(_ response:String) -> HostOS? {
+        let lines = response.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in:.whitespaces) }
+        if lines.contains("Darwin") { return .mac }
+        if lines.contains("FreeBSD") { return .freebsd }
+        if lines.contains("OpenBSD") { return .openbsd }
+        if lines.contains(where: { $0.hasPrefix("Microsoft Windows [") }) { return .windows }
+        guard lines.contains("Linux") else { return nil }
+        let id = lines.first { $0.hasPrefix("ID=") }?.dropFirst(3).trimmingCharacters(in:CharacterSet(charactersIn:"\"'")) ?? ""
+        let systems:[String:HostOS] = ["ubuntu":.ubuntu,"debian":.debian,"fedora":.fedora,"alpine":.alpine,"arch":.arch,"rhel":.rhel,"rocky":.rocky,"centos":.centos,"amzn":.amazon]
+        return systems[id] ?? .linux
+    }
+}
+
+extension Host {
+    var endpointID:String { address + ":" + port }
+    static func saved() -> [Host] {
+        (try? JSONDecoder().decode([Host].self,from:UserDefaults.standard.data(forKey:"savedHosts.v1") ?? Data())) ?? []
+    }
+    func remember(_ system:HostOS) {
+        var hosts = Host.saved()
+        guard let i = hosts.firstIndex(where:{ $0.id == id && $0.endpointID == endpointID && $0.detectOS != false }) else { return }
+        hosts[i].system = system
+        if let encoded = try? JSONEncoder().encode(hosts) { UserDefaults.standard.set(encoded,forKey:"savedHosts.v1") }
+    }
+}
+
+struct Tunnel:Identifiable,Codable {
+    static let storage = "savedTunnels.v1"
+    var id = UUID()
+    var hostID:UUID
+    var name = ""
+    var rule = Forward(listen:"15432",port:"5432")
+    var database:Bool = true
+    var server:Host?
+    var endpoint:String { "127.0.0.1:"+rule.listen }
+    var target:String { rule.kind == .dynamic ? "SOCKS" : rule.destination+":"+rule.port }
+    var title:String { name.isEmpty ? target : name }
+    static func decode(_ data:Data) -> [Tunnel] {
+        (try? JSONDecoder().decode([Tunnel].self,from:data)) ?? []
+    }
+    static func suggestedPort(for port:String,excluding used:Set<UInt16>) -> String {
+        guard var candidate = UInt16("1"+port) else { return "" }
+        while used.contains(candidate) {
+            guard candidate < UInt16.max else { return "" }
+            candidate += 1
+        }
+        return String(candidate)
+    }
+    func launch(using hosts:[Host]) throws -> Host {
+        guard var host = server ?? hosts.first(where:{ $0.id == hostID }) else { throw Failure("Choose a saved SSH host for this tunnel.") }
+        _ = try rule.arguments()
+        host.id = id
+        host.name = title
+        host.forwarding = rule
+        return host
+    }
+}
+extension Host {
+    func tunnelArguments(_ signal:LoginSignal) throws -> [String] {
+        guard forwarding != nil else { throw Failure("Add a forwarding rule.") }
+        var args = try arguments()
+        // The tunnel must own its connection so stopping it also releases its listeners.
+        let options = ["-N","-T","-oControlMaster=no","-oControlPath=none","-oControlPersist=no",
+                       "-oForkAfterAuthentication=no","-oRemoteCommand=none","-oClearAllForwardings=no"]
+        args.insert(contentsOf:options + signal.options,at:1)
+        return args
+    }
+}
+
+extension Host {
+    static func startingFolder(_ value:String?) throws -> String? {
+        guard let value,!value.isEmpty,value != ".",value != "~" else { return nil }
+        guard value.hasPrefix("/"), value.rangeOfCharacter(from:.controlCharacters) == nil else {
+            throw Failure("Use an absolute starting folder such as /srv/app, or leave it blank for home.")
+        }
+        return value
+    }
+    func terminalArguments() throws -> [String] {
+        var args = try arguments()
+        guard let folder = try Self.startingFolder(terminalFolder) else { return args }
+        // Quote the path as one literal. No commands are typed into the interactive prompt.
+        let literal = "'" + folder.replacingOccurrences(of:"'",with:"'\\''") + "'"
+        args.insert("-tt",at:1)
+        args.append("cd " + literal + " || printf '%s\\n' 'Shurongo could not open the starting folder. Using the login directory.' >&2; exec \"$SHELL\" -l")
+        return args
+    }
+    func fileLoginArguments(socket:String,signal:LoginSignal) throws -> [String] {
+        var login = self
+        login.forwarding = nil
+        var args = try login.arguments()
+        let options = ["-N","-T","-S",socket,"-oControlMaster=yes","-oControlPersist=no",
+                       "-oClearAllForwardings=yes","-oForwardAgent=no","-oForwardX11=no",
+                       "-oForkAfterAuthentication=no","-oRemoteCommand=none"]
+        args.insert(contentsOf:options + signal.options,at:1)
+        return args
+    }
+}
