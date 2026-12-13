@@ -122,8 +122,10 @@ import CryptoKit
         code = sending ? secret : ""
         input = ""
         phase = .waiting
-        // Drain both streams off the main thread. Never display or log raw output, which contains the code.
-        Task.detached { [self] in
+        // Pipe reads and waitUntilExit block. Keep them off Swift's cooperative pool
+        // so a waiting transfer can't starve another transfer's progress or stop.
+        // Never display or log raw output, which contains the code.
+        DispatchQueue.global(qos: .utility).async { [self] in
             var tail = ""
             var relayError = false
             var progress:Int?
@@ -135,12 +137,13 @@ import CryptoKit
                 if let range = output.range(of:#"\b(?:100|[0-9]{1,2})%"#,options:[.regularExpression,.backwards]),
                    let value = Int(output[range].dropLast()),value != progress {
                     progress = value
-                    await self.update(child,value)
+                    DispatchQueue.main.async { self.update(child,value) }
                 }
                 tail = String(output.suffix(96))
             }
             child.waitUntilExit()
-            await self.finish(child,relayError:relayError)
+            // Enqueue completion after the last progress update for this process.
+            DispatchQueue.main.async { [relayError] in self.finish(child,relayError:relayError) }
         }
     }
     private func update(_ child:Process,_ value:Int) {

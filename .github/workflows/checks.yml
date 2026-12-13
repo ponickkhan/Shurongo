@@ -19,6 +19,11 @@ jobs:
         run: python3 scripts/audit.py --staged .
       - name: Run offline smoke tests
         run: bash test.sh
+      - name: Set up Go for the bundled croc helper
+        uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version: '1.27.x'
+          cache: false
       - name: Build and verify the native app
         run: |
           bash build.sh
