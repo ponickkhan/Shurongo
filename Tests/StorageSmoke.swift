@@ -9,6 +9,22 @@ final class StalledRequest:URLProtocol {
     override func stopLoading() { Self.stopped.signal() }
 }
 
+final class RangeFixture:URLProtocol {
+    override class func canInit(with request:URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request:URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let url = request.url!, mode = url.lastPathComponent
+        let response = HTTPURLResponse(url:url,statusCode:mode == "ignored" ? 200 : mode == "busy" ? 503 : 206,
+            httpVersion:nil,headerFields:["ETag":mode == "stale" ? "old" : "fresh",
+                "Content-Range":mode == "wrong" ? "bytes 0-3/8" : "bytes 2-5/8"])!
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:Data([1,2]))
+        if mode != "short" { client?.urlProtocol(self,didLoad:Data(mode == "long" ? [3,4,5] : [3,4])) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 @main struct StorageSmoke {
     static func main() throws {
         let keys = SessionKeys(access:"fixture-id",secret:"fixture-only")
@@ -67,6 +83,19 @@ final class StalledRequest:URLProtocol {
             precondition(!fm.fileExists(atPath:target.child(b.lastPathComponent)))
             print("PASS Finder batch, invalid drops, copy and changed source")
         }
+        for lanes in [4,8,12] {
+            for mib:Int64 in [32,64,192,384,385,900,1536,4096,40960] {
+                let size = mib * 1024 * 1024 + 17
+                let bytes = S3Client.rangeBytes(size:size,lanes:lanes)
+                precondition((8*1024*1024...32*1024*1024).contains(Int(bytes)))
+                let count = (size-1)/bytes+1
+                precondition(count >= min(Int64(lanes), (size-1)/(8*1024*1024)+1))
+                precondition(count <= (size-1)/(8*1024*1024)+1)
+            }
+        }
+        let sampleSize:Int64 = 900 * 1024 * 1024
+        precondition(S3Client.rangeBytes(size:sampleSize,lanes:8) * 48 == sampleSize)
+        print("PASS S3 range sizing, bounded retries and lane coverage")
         let chunk = 8*1024*1024, length = chunk*4+27
         let large = Entry("large.bin",false,Int64(length),tag:"\"v1\"")
         let lock = NSLock()
@@ -137,13 +166,33 @@ final class StalledRequest:URLProtocol {
         gate.set(paused:false,cancel:true)
         do { try gate.checkpoint(); fatalError() } catch is CancellationError {}
         print("PASS ignored range, stale tag, wrong range, truncated response, precondition failure, pause/resume and cancellation")
+        let stream = AWSTransport(protocolClass:RangeFixture.self)
+        let segment = scratch.appendingPathComponent("segment")
+        for mode in ["good","ignored","stale","wrong","short","long","busy"] {
+            try Data(repeating:0,count:8).write(to:segment)
+            let req = URLRequest(url:URL(string:"https://fixture.invalid/"+mode)!)
+            do {
+                let response = try stream.sendRange(req,to:segment,range:2..<6,size:8,tag:"fresh",progress:{ _ in },control:DownloadControl())
+                precondition((mode == "good" && response.status == 206) || (mode == "busy" && response.status == 503))
+            } catch { precondition(mode != "good" && mode != "busy") }
+            let bytes = try Data(contentsOf:segment)
+            precondition(bytes.count == 8 && bytes.prefix(2) == Data([0,0]) && bytes.suffix(2) == Data([0,0]))
+            if mode == "good" { precondition(bytes == Data([0,0,1,2,3,4,0,0])) }
+            if ["ignored","stale","wrong","busy"].contains(mode) { precondition(bytes == Data(repeating:0,count:8)) }
+        }
+        print("PASS streaming offsets, header checks, failed status, short and oversized bodies")
         let transport = AWSTransport(protocolClass:StalledRequest.self)
         for pauseFirst in [false,true] {
             let stop = DownloadControl(), finished = DispatchSemaphore(value:0)
-            for _ in 0..<4 {
+            for index in 0..<4 {
                 DispatchQueue.global().async {
                     do {
-                        _ = try transport.send(URLRequest(url:URL(string:"https://fixture.invalid/stalled")!),nil,control:stop)
+                        let req = URLRequest(url:URL(string:"https://fixture.invalid/stalled")!)
+                        if index < 2 {
+                            _ = try transport.sendRange(req,to:segment,range:2..<6,size:8,tag:"fresh",progress:{ _ in },control:stop)
+                        } else {
+                            _ = try transport.send(req,nil,control:stop)
+                        }
                         fatalError()
                     } catch is CancellationError { finished.signal() }
                     catch { fatalError("Unexpected stop result: \(error)") }

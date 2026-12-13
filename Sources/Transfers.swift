@@ -100,7 +100,7 @@ struct ReviewCopy:View {
                 HStack {
                     Text("Parallel requests").foregroundStyle(Ink.quiet)
                     ChoiceStrip("Parallel requests",$plan.parallelism,[1,4,8,12]) { String($0) }
-                }.help("Shared across files and 8 MiB parts. More requests can increase S3 costs.")
+                }.help("Shared across files. Large downloads use 8–32 MiB parts. More requests can increase S3 costs.")
             }
             if conflicts > 0 && (!single || canReplace) {
                 ChoiceStrip("Existing files",$choice,[Conflict.keep] + (single ? [] : [.skip]) + (canReplace ? [.replace] : [])) {

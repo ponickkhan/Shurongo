@@ -40,6 +40,7 @@ Terminal/session.js
 Terminal/xterm.css
 Terminal/xterm.js
 Tests/ActivitySmoke.swift
+Tests/DownloadBenchmark.swift
 Tests/ShellSmoke.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
@@ -47,6 +48,7 @@ build.sh
 docs/Guide.md
 docs/Releasing.md
 scripts/audit.py
+scripts/benchmark.sh
 scripts/release-files.txt
 scripts/release.sh
 scripts/site.sh

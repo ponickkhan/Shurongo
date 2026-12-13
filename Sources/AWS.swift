@@ -179,6 +179,74 @@ final class DownloadControl {
     }
 }
 
+// URLSession delivers one task's callbacks serially. Each range owns an
+// independent descriptor into the private, unpublished destination file.
+private final class RangeWriter:NSObject,URLSessionDataDelegate,@unchecked Sendable {
+    let done = DispatchSemaphore(value:0)
+    private let output:URL
+    private let offset:UInt64
+    private let count:Int
+    private let expectedRange:String
+    private let tag:String
+    private var handle:FileHandle?
+    private var received = 0
+    private var failure:Error?
+    private var reply:AWSReply?
+    private(set) var result:Result<AWSReply,Error> = .failure(Failure("No response from storage."))
+
+    init(output:URL,range:Range<Int64>,size:Int64,tag:String) {
+        self.output = output
+        offset = UInt64(range.lowerBound)
+        count = range.count
+        expectedRange = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(size)"
+        self.tag = tag
+    }
+    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
+                    newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) { completionHandler(nil) }
+
+    func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive response:URLResponse,
+                    completionHandler:@escaping (URLSession.ResponseDisposition)->Void) {
+        guard let http = response as? HTTPURLResponse else {
+            failure = Failure("Storage did not respond.")
+            completionHandler(.cancel)
+            return
+        }
+        let headers = AWSReply(status:http.statusCode,data:Data(),region:http.value(forHTTPHeaderField:"x-amz-bucket-region"),
+            tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"))
+        reply = headers
+        // Let the request layer handle region hints, throttling and retryable errors.
+        guard (200...299).contains(headers.status) else { completionHandler(.allow); return }
+        do {
+            guard headers.status == 206,headers.tag == tag,headers.contentRange == expectedRange,
+                  http.expectedContentLength < 0 || http.expectedContentLength == Int64(count) else {
+                throw Failure("A download part changed or was incomplete. Refresh and retry.")
+            }
+            let file = try FileHandle(forWritingTo:output)
+            handle = file
+            try file.seek(toOffset:offset)
+            completionHandler(.allow)
+        } catch { failure = error; completionHandler(.cancel) }
+    }
+    func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive data:Data) {
+        guard let handle,failure == nil else { return }
+        do {
+            guard data.count <= count - received else { throw Failure("Oversized download part.") }
+            try handle.write(contentsOf:data)
+            received += data.count
+        } catch { failure = error; dataTask.cancel() }
+    }
+    func urlSession(_ session:URLSession,task:URLSessionTask,didCompleteWithError error:Error?) {
+        result = Result {
+            try handle?.close()
+            if let failure { throw failure }
+            if let error { throw error }
+            guard let reply,reply.status != 206 || received == count else { throw Failure("Incomplete download part.") }
+            return reply
+        }
+        done.signal()
+    }
+}
+
 final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     static let shared = AWSTransport()
     // Reuse a separate ephemeral session per slot to avoid a single multiplexed connection.
@@ -188,6 +256,31 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         return try control.withSlot { index in
             try sessions[index].send(request,output,progress:progress,control:control)
         }
+    }
+    static func stream(_ request:URLRequest,to output:URL,range:Range<Int64>,size:Int64,tag:String,
+                       progress:@escaping (Int64)->Void,control:DownloadControl?) throws -> AWSReply {
+        if let control {
+            return try control.withSlot { index in
+                try sessions[index].sendRange(request,to:output,range:range,size:size,tag:tag,progress:progress,control:control)
+            }
+        }
+        return try shared.sendRange(request,to:output,range:range,size:size,tag:tag,progress:progress,control:nil)
+    }
+    func sendRange(_ request:URLRequest,to output:URL,range:Range<Int64>,size:Int64,tag:String,
+                   progress:@escaping (Int64)->Void,control:DownloadControl?) throws -> AWSReply {
+        let writer = RangeWriter(output:output,range:range,size:size,tag:tag)
+        lock.lock()
+        let task = session.dataTask(with:request)
+        lock.unlock()
+        task.delegate = writer
+        if let control { try control.start(task) } else { task.resume() }
+        defer { control?.remove(task) }
+        while writer.done.wait(timeout:.now()+0.16) == .timedOut {
+            try control?.checkpoint(task)
+            progress(task.countOfBytesReceived)
+        }
+        try control?.checkpoint()
+        return try writer.result.get()
     }
     private let protocolClass:URLProtocol.Type?
     init(protocolClass:URLProtocol.Type? = nil) { self.protocolClass = protocolClass; super.init() }
@@ -269,13 +362,27 @@ final class S3Client {
     // Each worker owns its region hint. Only the transport is shared.
     private var control:DownloadControl?
     private var useSession = false
-    private init(worker:S3Client,progress:@escaping (Int64)->Void) {
+    private var rangeTransport:AWSTransport?
+    convenience init(_ location:Location,rangeTransport:AWSTransport) throws {
+        try self.init(location,transport:{ try rangeTransport.send($0,$1) })
+        self.rangeTransport = rangeTransport
+        useSession = true
+    }
+    private init(worker:S3Client,output:URL,range:Range<Int64>,size:Int64,tag:String,progress:@escaping (Int64)->Void) {
         keys = worker.keys
         region = worker.region
         bucket = worker.bucket
         endpoint = worker.endpoint
         control = worker.control
-        if worker.useSession { send = { try AWSTransport.download($0,$1,progress:progress,control:worker.control) } }
+        if let transport = worker.rangeTransport {
+            send = { request,_ in
+                try transport.sendRange(request,to:output,range:range,size:size,tag:tag,progress:progress,control:worker.control)
+            }
+        } else if worker.useSession {
+            send = { request,_ in
+                try AWSTransport.stream(request,to:output,range:range,size:size,tag:tag,progress:progress,control:worker.control)
+            }
+        }
         else { send = worker.send }
     }
     static func validateEndpoint(_ value:String) throws {
@@ -449,6 +556,15 @@ extension S3Client {
         throw Failure("Download failed.")
     }
 
+    // Aim for six rounds of work per lane. Keep retries bounded and round up
+    // to 64 KiB so the final round does not consist of one tiny extra GET.
+    static func rangeBytes(size:Int64,lanes:Int) -> Int64 {
+        let unit:Int64 = 64 * 1024
+        let unitsPerRound = Int64(min(12,max(1,lanes))) * 6 * unit
+        let units = (max(1,size) - 1) / unitsPerRound + 1
+        return min(512,max(128,units)) * unit
+    }
+
     func download(_ key:String,entry:Entry,to file:URL,lanes:Int,progress:@escaping (Int64)->Void) throws {
         var headers = [String:String]()
         if let tag = entry.tag {
@@ -457,8 +573,7 @@ extension S3Client {
             }
             headers["if-match"] = tag
         }
-        let chunk:Int64 = 8*1024*1024
-        guard lanes > 1, endpoint.isEmpty, let size = entry.size, size >= 4*chunk, let tag = entry.tag else {
+        guard lanes > 1, endpoint.isEmpty, let size = entry.size, size >= 32*1024*1024, let tag = entry.tag else {
             let reply = try fetch(key,headers:headers,output:file)
             guard reply.status == 200,entry.tag == nil || reply.tag == entry.tag else {
                 throw Failure("Unexpected response or changed object. Refresh and retry.")
@@ -468,30 +583,39 @@ extension S3Client {
         guard fm.createFile(atPath:file.path,contents:nil,attributes:[.posixPermissions:0o600]) else {
             throw Failure("Cannot prepare the download.")
         }
+        let chunk = Self.rangeBytes(size:size,lanes:lanes)
         let parts = DownloadParts()
-        let workers = (0..<min(lanes,12,Int((size-1)/chunk+1))).map { index in
-            S3Client(worker:self) { parts.update(index,min(chunk,$0),progress:progress) }
-        }
-        DownloadControl.runWorkers(workers.count) { index in
+        let count = min(lanes,12,Int((size-1)/chunk+1))
+        DownloadControl.runWorkers(count) { index in
             do {
-                let destination = try FileHandle(forWritingTo:file)
-                defer { try? destination.close() }
+                var resolvedRegion = self.region
                 while let range = parts.reserve(size:size,chunk:chunk) {
-                    let part = file.deletingLastPathComponent().appendingPathComponent("part-\(index)")
-                    defer { try? fm.removeItem(at:part) }
-                    let bounds = "\(range.lowerBound)-\(range.upperBound-1)"
-                    let reply = try workers[index].fetch(key,headers:["if-match":tag,"range":"bytes="+bounds],output:part)
-                    guard reply.status == 206,reply.tag == tag,reply.contentRange == "bytes \(bounds)/\(size)",
-                          try part.resourceValues(forKeys:[.fileSizeKey]).fileSize == range.count else {
-                        throw Failure("A download part changed or was incomplete. Refresh and retry.")
+                    let worker = S3Client(worker:self,output:file,range:range,size:size,tag:tag) {
+                        parts.update(index,min(Int64(range.count),$0),progress:progress)
                     }
-                    let bytes = try Data(contentsOf:part,options:.mappedIfSafe)
-                    guard bytes.count == range.count else { throw Failure("Incomplete download part.") }
-                    try destination.seek(toOffset:UInt64(range.lowerBound))
-                    try destination.write(contentsOf:bytes)
-                    parts.update(index,Int64(bytes.count),finished:true,progress:progress)
+                    worker.region = resolvedRegion
+                    let bounds = "\(range.lowerBound)-\(range.upperBound-1)"
+                    let headers = ["if-match":tag,"range":"bytes="+bounds]
+                    if self.useSession {
+                        let reply = try worker.fetch(key,headers:headers,output:file)
+                        guard reply.status == 206 else { throw Failure("Unexpected range response.") }
+                    } else {
+                        let part = file.deletingLastPathComponent().appendingPathComponent("part-\(index)")
+                        defer { try? fm.removeItem(at:part) }
+                        let reply = try worker.fetch(key,headers:headers,output:part)
+                        guard reply.status == 206,reply.tag == tag,reply.contentRange == "bytes \(bounds)/\(size)" else {
+                            throw Failure("A download part changed or was incomplete. Refresh and retry.")
+                        }
+                        let bytes = try Data(contentsOf:part,options:.mappedIfSafe)
+                        guard bytes.count == range.count else { throw Failure("Incomplete download part.") }
+                        let destination = try FileHandle(forWritingTo:file)
+                        defer { try? destination.close() }
+                        try destination.seek(toOffset:UInt64(range.lowerBound))
+                        try destination.write(contentsOf:bytes)
+                    }
+                    resolvedRegion = worker.region
+                    parts.update(index,Int64(range.count),finished:true,progress:progress)
                 }
-                try destination.close()
             } catch { parts.fail(error) }
         }
         if let error = parts.failure { throw error }
