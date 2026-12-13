@@ -196,27 +196,15 @@ struct TerminalView: NSViewRepresentable {
     @Published var railVisible = true
     @Published var stacked = false
     @Published var searching = false
-    @Published var tunnels:[UUID:SSHRun] = [:]
+    let workspaceID = UUID()
+    weak var window:NSWindow?
+    @Published var revealTunnel:UUID?
+    func showTunnel(_ id:UUID) {
+        selected = "Port forwarding"
+        revealTunnel = id
+    }
     func startTunnel(_ tunnel:Tunnel) {
-        guard tunnels[tunnel.id]?.phase.active != true else { return }
-        do {
-            let host = try tunnel.launch(using:Host.saved())
-            let run = try SSHRun(host:host)
-            let target = tunnel.logTarget+" via "+host.logTarget
-            ActivityLog.shared.record(.tunnels,"Starting tunnel",target)
-            run.changed = { phase in
-                switch phase {
-                case .running: ActivityLog.shared.record(.tunnels,"Tunnel running",target,.success)
-                case .failed: ActivityLog.shared.record(.tunnels,"Tunnel failed",target,.failed)
-                case .stopped: ActivityLog.shared.record(.tunnels,"Tunnel stopped",target,.stopped)
-                case .starting,.stopping: break
-                }
-            }
-            tunnels[tunnel.id] = run
-        } catch {
-            ActivityLog.shared.record(.tunnels,"Couldn’t start tunnel",tunnel.logTarget,.failed)
-            issue = error.localizedDescription
-        }
+        TunnelManager.shared.start(tunnel,owner:workspaceID)
     }
     @Published var sessions: [Session] = []
     @Published var issue: String?

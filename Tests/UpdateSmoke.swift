@@ -17,6 +17,23 @@ import CryptoKit
         let metadata = Data(#"{"casks":[{"tap":"ponickkhan/tap","token":"shurongo","version":"1.0.0"}]}"#.utf8)
         precondition(ReleaseProof.caskMatches(metadata,version:version))
         precondition(!ReleaseProof.caskMatches(metadata,version:ReleaseVersion("v1.0.1")!))
+        let staleCask = Data(#"{"casks":[{"tap":"ponickkhan/tap","token":"shurongo","version":"0.9.0"}]}"#.utf8)
+        var refreshed = false
+        try ReleaseProof.requireCask(version,info:{ metadata },refresh:{ fatalError("Unnecessary refresh") })
+        try ReleaseProof.requireCask(version,info:{ refreshed ? metadata : staleCask },refresh:{
+            refreshed = true
+            throw URLError(.cannotConnectToHost)
+        })
+        precondition(refreshed)
+        do {
+            try ReleaseProof.requireCask(version,info:{ staleCask },refresh:{})
+            fatalError("Stale cask accepted")
+        } catch is UpgradeError {}
+        do {
+            try ReleaseProof.requireCask(version,info:{ staleCask },refresh:{ throw CancellationError() })
+            fatalError("Cancellation ignored")
+        } catch is CancellationError {}
+        print("PASS current Homebrew cask avoids refresh, partial refresh recovery, stale version rejection and cancellation")
         let runner = UpgradeProcess()
         let output = try runner.run("/usr/bin/printf",["%s","verified"],failure:"test")
         precondition(output == Data("verified".utf8))
@@ -61,22 +78,115 @@ import CryptoKit
         precondition(current == nil)
         var count = 0
         let now = Date()
-        let center = UpdateCenter(defaults:defaults,installed:installed) { count += 1; return feed }
+        let center = UpdateCenter(defaults:defaults,installed:installed) { _ in count += 1; return feed }
         await center.check(now:now)
         await center.check(now:now.addingTimeInterval(86000))
         precondition(count == 1 && center.notice == next)
         center.skip()
         precondition(center.notice == nil && center.latest == next)
-        let reopened = UpdateCenter(defaults:defaults,installed:installed) { count += 1; return newer }
+        let reopened = UpdateCenter(defaults:defaults,installed:installed) { _ in count += 1; return newer }
         precondition(reopened.notice == nil && reopened.latest == next)
         await reopened.check(now:now.addingTimeInterval(86400))
         precondition(count == 2 && reopened.notice?.tag == "v0.2.0-beta.1")
         reopened.automatic = false
-        let offline = UpdateCenter(defaults:defaults,installed:installed) { count += 1; throw URLError(.notConnectedToInternet) }
+        let offline = UpdateCenter(defaults:defaults,installed:installed) { _ in count += 1; throw URLError(.notConnectedToInternet) }
         await offline.check(now:now.addingTimeInterval(172800))
         precondition(count == 2)
         await offline.check(manual:true)
         precondition(count == 3 && offline.failed && offline.notice == reopened.notice && !offline.checking)
+        precondition(offline.failure?.contains("offline") == true)
+        let installedBeta = ReleaseVersion("v0.1.0-beta.5")!
+        func caskFixture(_ number:String) -> Data {
+            Data("cask \"shurongo\" do\n  version \"\(number)\"\nend\n".utf8)
+        }
+        let available = caskFixture("0.1.0-beta.6")
+        precondition(ReleaseRequest.newerCask(available,after:stable) == nil)
+        precondition(ReleaseRequest.newerCask(caskFixture("0.1.0-beta.5"),after:installedBeta) == nil)
+        precondition(ReleaseRequest.newerCask(caskFixture("0.1.0-beta.6/other"),after:installedBeta) == nil)
+        precondition(ReleaseRequest.newerCask(caskFixture("0.1.0-beta.6\"\n  version \"2.0.0"),after:installedBeta) == nil)
+        let sample = Date(timeIntervalSince1970:100)
+        for code in [403,429] {
+            let response = HTTPURLResponse(url:ReleaseRequest.api,statusCode:code,httpVersion:nil,
+                headerFields:["X-RateLimit-Remaining":"0","Retry-After":"45"])!
+            do { try ReleaseRequest.validate(response,now:sample); fatalError("Limit ignored") }
+            catch UpdateCheckError.rateLimited(let date) { precondition(date == sample.addingTimeInterval(45)) }
+        }
+        let denied = HTTPURLResponse(url:ReleaseRequest.api,statusCode:403,httpVersion:nil,headerFields:nil)!
+        do { try ReleaseRequest.validate(denied); fatalError("HTTP denial ignored") }
+        catch UpdateCheckError.status(let code) { precondition(code == 403) }
+        var urls:[URL] = []
+        let fallback = UpdateCenter(defaults:defaults,installed:installedBeta) { url in
+            urls.append(url)
+            if url == ReleaseRequest.api { throw UpdateCheckError.rateLimited(nil) }
+            return available
+        }
+        await fallback.check(manual:true)
+        precondition(urls == [ReleaseRequest.api,ReleaseRequest.tap] && fallback.latest?.tag == "v0.1.0-beta.6" && !fallback.failed)
+        let stale = UpdateCenter(defaults:defaults,installed:installedBeta) { url in
+            if url == ReleaseRequest.api { throw URLError(.cannotFindHost) }
+            return caskFixture("0.1.0-beta.5")
+        }
+        await stale.check(manual:true)
+        precondition(stale.failure?.contains("api.github.com") == true && stale.latest == fallback.latest)
+        let invalid = UpdateCenter(defaults:defaults,installed:installedBeta) { _ in Data("<html>Blocked</html>".utf8) }
+        await invalid.check(manual:true)
+        precondition(invalid.failure?.contains("release list") == true)
+        let valid = UpdateCenter(defaults:defaults,installed:installedBeta) { url in
+            precondition(url == ReleaseRequest.api)
+            return Data("[]".utf8)
+        }
+        await valid.check(manual:true)
+        precondition(!valid.failed && valid.latest == nil)
+        var record = item("v0.1.0-beta.7",true)
+        record["body"] = "# Release\nIntro\n## What’s new\n- Use **Update Now**.\n- Visit [Help](https://example.invalid).\n## Install\nOther text"
+        record["assets"] = [["name":"Shurongo-0.1.0-beta.7-macOS-universal.zip","state":"uploaded","size":1073741824]]
+        let news = try JSONSerialization.data(withJSONObject:[record,item("v0.1.0-beta.6",true)])
+        let promptSuite = "updates.prompt."+UUID().uuidString
+        let preferences = UserDefaults(suiteName:promptSuite)!
+        defer { preferences.removePersistentDomain(forName:promptSuite) }
+        let prompt = UpdateCenter(defaults:preferences,installed:installedBeta) { _ in news }
+        await prompt.check(now:now)
+        precondition(prompt.latest?.notes == ["Use Update Now.","Visit Help."] && prompt.latest?.archiveBytes == 1073741824)
+        precondition(prompt.claimPrompt(now:now) && !prompt.claimPrompt(now:now))
+        prompt.remind(now:now)
+        let relaunch = UpdateCenter(defaults:preferences,installed:installedBeta) { _ in news }
+        precondition(relaunch.latest?.notes == prompt.latest?.notes && !relaunch.claimPrompt(now:now.addingTimeInterval(86399)))
+        precondition(relaunch.claimPrompt(now:now.addingTimeInterval(86400)))
+        relaunch.skip()
+        await relaunch.check(manual:true,now:now)
+        precondition(!relaunch.claimPrompt(now:now) && relaunch.latest != nil && relaunch.notice == nil)
+        let later = UpdateCenter(defaults:preferences,installed:installedBeta) { _ in feed }
+        later.automatic = false
+        await later.check(manual:true,now:now)
+        precondition(!later.claimPrompt(now:now))
+        later.automatic = true
+        precondition(later.claimPrompt(now:now) && later.latest == next)
+        print("PASS single update prompt, notes and size cache, next-day reminder, per-version skip and manual checks")
+        var calls = 0
+        let retrySuite = "updates.retry."+UUID().uuidString
+        let retryDefaults = UserDefaults(suiteName:retrySuite)!
+        defer { retryDefaults.removePersistentDomain(forName:retrySuite) }
+        let broken:ReleaseRequest.Fetch = { _ in calls += 1; throw URLError(.notConnectedToInternet) }
+        let first = UpdateCenter(defaults:retryDefaults,installed:installedBeta,fetch:broken)
+        await first.check(now:now)
+        precondition(first.retryAt == now.addingTimeInterval(300))
+        let retry = UpdateCenter(defaults:retryDefaults,installed:installedBeta,fetch:broken)
+        await retry.check(now:now.addingTimeInterval(299))
+        precondition(calls == 1 && retry.failed && !retry.claimPrompt(now:now))
+        await retry.check(now:now.addingTimeInterval(300))
+        precondition(calls == 2 && retry.retryAt == now.addingTimeInterval(1200))
+        await retry.check(now:now.addingTimeInterval(1200))
+        precondition(calls == 3 && retry.retryAt == now.addingTimeInterval(4800))
+        let limited = UpdateCenter(defaults:retryDefaults,installed:installedBeta) { _ in
+            throw UpdateCheckError.rateLimited(now.addingTimeInterval(9000))
+        }
+        await limited.check(manual:true,now:now)
+        precondition(limited.retryAt == now.addingTimeInterval(9000))
+        let recovery = UpdateCenter(defaults:retryDefaults,installed:installedBeta) { _ in news }
+        await recovery.check(manual:true,now:now)
+        precondition(recovery.retryAt == nil && recovery.claimPrompt(now:now))
+        print("PASS failed check retry schedule persists across launches, respects rate limits and clears after recovery")
+        print("PASS GitHub rate limits, denied requests, invalid feed, DNS errors, fallback version and stale cask")
         print("PASS updates, beta ordering, stable channel, fixed GitHub URL, daily checks, skip, opt-out and offline recovery")
     }
 }

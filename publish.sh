@@ -160,13 +160,13 @@ with tempfile.TemporaryDirectory() as work:
     checkout=tmp/'tap'
     run('git','clone','--quiet','--depth','1','https://github.com/'+tap+'.git',checkout)
     cask=checkout/'Casks/shurongo.rb'
-    text=cask.read_text()
+    text=Path('scripts/homebrew/Casks/shurongo.rb').read_text()
     text=re.sub(r'(?m)^  version "[^"]+"',f'  version "{version}"',text)
     text=re.sub(r'(?m)^  sha256 "[a-f0-9]{64}"',f'  sha256 "{digest(archive)}"',text)
     require(digest(archive) in text and version in text,'Unexpected cask format.')
     cask.write_text(text)
-    doc=checkout/'README.md'
-    doc.write_text(re.sub(r'/releases/tag/v[0-9a-z.-]+','/releases/tag/'+tag,doc.read_text()))
+    instructions=Path('scripts/homebrew/README.md').read_text()
+    (checkout/'README.md').write_text(re.sub(r'/releases/tag/v[0-9a-z.-]+','/releases/tag/'+tag,instructions))
     run('ruby','-c',cask)
     commit_files(checkout,['Casks/shurongo.rb','README.md'],'Update Shurongo to '+version)
     run('git','push','origin','HEAD:main',cwd=checkout)

@@ -28,9 +28,15 @@ The built-in editor keeps unsaved text in memory. Local and SFTP saves stage a t
 - OpenSSH can read your SSH configuration and update known hosts. Confirm fingerprints before trusting new servers. Saved SSH hosts can query the remote operating system on first login. Disable that option under Advanced settings if needed.
 - Use only trusted HTTPS endpoints for S3-compatible storage. Keep credentials scoped to the intended service.
 
+## Saved tunnels
+
+A standalone tunnel can stay active after closing the window if you choose that behavior. Stop it from the menu bar or quit Shurongo. Automatic retries recheck the saved connection, use strict SSH host verification and disable interactive password prompts. Interactive login responses remain outside saved tunnel settings. Reconnect and background settings stay on this Mac.
+
+MySQL checks read a single bounded packet from the configured loopback listener. The app never sends a MySQL login or a query. The result is a protocol indication only. A server may count an incomplete handshake. Activity records the check outcome and local port without the packet contents or raw SSH diagnostics.
+
 ## Update checks
 
-By default, the active app checks the public Shurongo releases feed on api.github.com once a day. GitHub receives normal network metadata such as your IP address. The app compares versions locally and sends no host list, activity history, keys or account credentials. Check times, the available version and any skipped version stay in local preferences. Disable automatic requests in **Shurongo → Check for Updates**. Download and installation are manual.
+By default, the active app checks the public Shurongo releases feed on api.github.com once a day and retries failed checks with increasing delays. GitHub receives normal network metadata such as your IP address. The app compares versions locally and sends no host list, activity history, keys or account credentials. Local preferences store check and retry times, the available version, release highlights, package size, and reminder and skip choices. Disable automatic requests in **Shurongo → Check for Updates**. Download and installation are manual.
 
 ## Reporting issues
 
@@ -38,4 +44,4 @@ For a suspected security issue, use GitHub private vulnerability reporting if en
 
 ## Installing app updates
 
-Daily checks only look for releases. Installing requires your approval. Homebrew installations fetch and verify the cask through Homebrew and check its version again before upgrading. Official ZIP installations use the Ed25519 public key in the installed app to verify a signature covering the release tag and archive digest before extraction. The updater checks bundle identity, version and code integrity. Trust in the first download still matters. A publisher signature does not replace Apple notarization.
+If GitHub’s release list is unavailable, Shurongo can read the version in its official cask on raw.githubusercontent.com. The fallback never runs downloaded code or uses URLs from the cask. Installing requires your approval. Homebrew installations fetch and verify the cask through Homebrew and check its version again before upgrading. Official ZIP installations use the Ed25519 public key in the installed app to verify a signature covering the release tag and archive digest before extraction. The updater checks bundle identity, version and code integrity. Trust in the first download still matters. A publisher signature does not replace Apple notarization.

@@ -57,6 +57,7 @@ PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
 suite smoke -D TESTING "${common[@]}" Sources/HostDirectory.swift Tests/Smoke.swift
+suite tunnel-smoke -D TESTING "${common[@]}" Sources/{HostDirectory,Activity,MySQLCheck,TunnelManager}.swift Tests/TunnelSmoke.swift
 suite share-smoke -D TESTING "${common[@]}" Sources/Share.swift Tests/ShareSmoke.swift
 suite shell-smoke -D TESTING "${common[@]}" Sources/{Browser,Activity}.swift Tests/{ShellSmoke,ActivitySmoke}.swift
 suite storage-smoke "${common[@]}" Tests/StorageSmoke.swift

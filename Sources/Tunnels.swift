@@ -28,6 +28,7 @@ struct TunnelEditor:View {
                 draft.rule.listen = Tunnel.suggestedPort(for:port,excluding:usedPorts)
             }
             draft.rule.port = port
+            if port != "3306" { draft.check = nil }
         } label: {
             Text(title).font(.system(size:12,weight:.medium))
                 .padding(.horizontal,10).frame(height:28)
@@ -63,6 +64,28 @@ struct TunnelEditor:View {
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
 
         }
+    }
+    private func option(_ key:WritableKeyPath<Tunnel,Bool?>) -> Binding<Bool> {
+        Binding(get:{ draft[keyPath:key] == true },set:{ draft[keyPath:key] = $0 })
+    }
+    private var behavior:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("While Shurongo is open").font(.headline)
+                Spacer()
+                Toggle("Pin to menu bar",isOn:option(\.pinned)).help("Show this tunnel in the menu bar even when stopped")
+            }
+            Toggle("Keep running after window closes",isOn:option(\.keepRunning))
+            Toggle("Reconnect after network loss",isOn:option(\.reconnect))
+                .help("Try the same port up to five times. Sign-in may still be required.")
+            if draft.rule.kind == .local {
+                Divider()
+                Picker("Manual destination check",selection:Binding(get:{ draft.check },set:{ draft.check = $0 })) {
+                    Text("None").tag(Tunnel.Check?.none)
+                    Text("MySQL").tag(Tunnel.Check?.some(.mysql))
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }.toggleStyle(.checkbox).padding(13).surface(10,color:Ink.field)
     }
     private var serverForm:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -100,16 +123,21 @@ struct TunnelEditor:View {
                 ChoiceStrip("Tunnel type",service,["Database","Custom"]) { $0 }.frame(width:192)
             }
             ScrollView {
-                VStack(alignment:.leading,spacing:14) {
+                VStack(alignment:.leading,spacing:11) {
                     TextField("Tunnel name (optional)",text:$draft.name).accessibilityLabel("Tunnel name").focused($nameFocused)
                     serverForm
                     Divider()
                     if draft.database { database }
                     else { ForwardEditor(rule:$draft.rule) }
+                    behavior
                 }.padding(2)
-            }.frame(maxHeight:manual ? 416 : 338).scrollBounceBehavior(.basedOnSize)
+            }.frame(maxHeight:manual ? 510 : 444).scrollBounceBehavior(.basedOnSize)
             PortAdvice(rule:$draft.rule,used:usedPorts)
-            TunnelRoute(tunnel:draft,preview:true).padding(12).surface(9,color:Ink.field)
+            HStack(spacing:9) {
+                Text(draft.listenerLabel)
+                Image(systemName:"arrow.right").accessibilityHidden(true)
+                Text(draft.destinationLabel).truncationMode(.middle)
+            }.font(.system(size:12,design:.monospaced)).lineLimit(1).foregroundStyle(Ink.quiet)
             if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
@@ -136,10 +164,13 @@ struct TunnelEditor:View {
     private func commit(_ start:Bool) {
         do {
             var updated = draft
+            if updated.rule.kind != .local { updated.check = nil }
             updated.name = updated.name.trimmingCharacters(in:.whitespacesAndNewlines)
             updated.rule.destination = updated.rule.destination.trimmingCharacters(in:.whitespacesAndNewlines)
             if manual {
-                var server = Host(identityID:identity)
+                var server = draft.server ?? Host()
+                if server.identityID != identity { server.keyPath = nil; server.keychain = nil }
+                server.identityID = identity
                 try server.setEndpoint(address,username:user,port:port)
                 updated.server = server
                 updated.hostID = server.id
@@ -175,7 +206,6 @@ struct TunnelWelcome:View {
 
 private struct TunnelRoute:View {
     let tunnel:Tunnel
-    var preview = false
     var body:some View {
         ViewThatFits(in:.horizontal) {
             horizontal.frame(minWidth:356)
@@ -184,7 +214,7 @@ private struct TunnelRoute:View {
                     Text(tunnel.rule.kind == .remote ? "Server" : "Mac").foregroundStyle(Ink.quiet)
                     HStack(spacing:4) {
                         Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
-                        if !preview && tunnel.rule.kind != .remote {
+                        if tunnel.rule.kind != .remote {
                             CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
                         }
                     }.frame(height:20)
@@ -203,7 +233,7 @@ private struct TunnelRoute:View {
                 Text(tunnel.rule.kind == .remote ? "On server" : "On this Mac").foregroundStyle(Ink.quiet)
                 HStack(spacing:3) {
                     Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
-                    if !preview && tunnel.rule.kind != .remote {
+                    if tunnel.rule.kind != .remote {
                         CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
                     }
                 }.frame(height:20)
@@ -226,31 +256,35 @@ struct TunnelRow:View {
     let duplicate:()->Void
     let remove:()->Void
     @EnvironmentObject private var tabs:Tabs
-    private var run:SSHRun? { tabs.tunnels[tunnel.id] }
+    private var run:TunnelRun? { TunnelManager.shared.runs[tunnel.id] }
     private var status:String {
         if run?.needsReply == true { return "Sign in" }
-        if host == nil && run?.phase.active != true { return "Missing host" }
-        return run?.phase.rawValue ?? "Stopped"
+        if host == nil && run?.active != true { return "Missing host" }
+        return run?.status ?? "Stopped"
     }
     private var stateColor:Color {
-        if run?.needsReply == true || run?.phase == .failed || host == nil { return Ink.warning }
-        return run?.phase == .running ? Ink.live : Ink.quiet
+        if run?.needsReply == true || run?.attention != nil || host == nil { return Ink.warning }
+        return run?.running == true ? Ink.live : Ink.quiet
     }
     @ViewBuilder private var actions:some View {
-        Button("Edit tunnel…",action:edit).disabled(run?.phase.active == true)
+        if run?.attention != nil {
+            Button("Dismiss issue") { TunnelManager.shared.clearInactive(tunnel.id) }
+        }
+        Button("Edit tunnel…",action:edit).disabled(run?.active == true)
         Button("Duplicate tunnel…",action:duplicate)
-        Button("Remove tunnel",role:.destructive,action:remove).disabled(run?.phase.active == true)
+        Button("Remove tunnel",role:.destructive,action:remove)
     }
     private var control:some View {
         HStack(spacing:8) {
-            if let run,run.phase.active {
-                Button(run.phase == .starting ? "Cancel" : run.phase == .stopping ? "Stopping…" : "Stop") {
-                    run.stop()
-                }.disabled(run.phase == .stopping)
+            if let run,run.active {
+                Button(run.status == "Starting" ? "Cancel" : run.status == "Stopping…" ? "Stopping…" : "Stop") {
+                    TunnelManager.shared.stop(tunnel.id)
+                }.disabled(run.status == "Stopping…").accessibilityLabel("Stop tunnel "+tunnel.title)
             } else if host == nil {
                 Button("Edit",action:edit)
             } else {
-                Button(run?.phase == .failed ? "Retry" : "Start") { tabs.startTunnel(tunnel) }
+                Button(run?.attention != nil ? "Retry" : "Start") { tabs.startTunnel(tunnel) }
+                    .accessibilityLabel((run?.attention != nil ? "Retry tunnel " : "Start tunnel ")+tunnel.title)
             }
             Menu { actions } label: { Image(systemName:"ellipsis").frame(width:26,height:26) }
                 .rowOptions(tunnel.title)
@@ -273,11 +307,42 @@ struct TunnelRow:View {
                 HStack(spacing:6) {
                     Circle().fill(stateColor).frame(width:6,height:6)
                     Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor)
-                }.frame(width:82,alignment:.leading).lineLimit(1)
+                }.frame(width:111,alignment:.leading).lineLimit(1).accessibilityLabel(run?.running == true ? status : "SSH "+status)
                 control
             }.frame(minHeight:48).contentShape(Rectangle()).contextMenu { actions }
-            if let run,run.phase == .starting || run.phase == .failed {
-                SSHStatus(run:run,compact:true).id(run.id).padding(.leading,35)
+            if let run,let child = run.child,child.phase == .starting,!run.recovering {
+                SSHStatus(run:child,compact:true).id(child.id).padding(.leading,35)
+            }
+            if let detail = run?.detail {
+                Label(detail,systemImage:run?.attention != nil ? "exclamationmark.circle" : "clock")
+                    .foregroundStyle(run?.attention != nil ? Ink.warning : Ink.quiet)
+                    .font(.callout).padding(.leading,35)
+            }
+            if tunnel.pinned == true || tunnel.keepRunning == true || tunnel.reconnect == true || tunnel.checksMySQL {
+                VStack(alignment:.leading,spacing:9) {
+                    HStack(spacing:15) {
+                        if tunnel.pinned == true { Label("Pinned",systemImage:"pin") }
+                        if tunnel.keepRunning == true { Label("Keep running",systemImage:"macwindow") }
+                        if tunnel.reconnect == true { Label("Auto reconnect",systemImage:"arrow.clockwise") }
+                    }.foregroundStyle(Ink.quiet)
+                    if tunnel.checksMySQL {
+                        HStack {
+                            VStack(alignment:.leading,spacing:3) {
+                                if let report = run?.report {
+                                    Text(report.label).foregroundStyle(report.result == .greeting ? Ink.live : Ink.warning)
+                                    Text(report.date.formatted(date:.abbreviated,time:.standard)).foregroundStyle(Ink.quiet)
+                                } else {
+                                    Text(run?.checking == true ? "Waiting for MySQL…" : "MySQL · Not checked").foregroundStyle(Ink.quiet)
+                                }
+                            }
+                            Spacer()
+                            Button("Check MySQL") { TunnelManager.shared.check(tunnel.id) }
+                                .buttonStyle(ActionStyle(primary:false)).disabled(run?.running != true || run?.checking == true)
+                                .help("Read the greeting once, without signing in or running SQL. The server may log the connection.")
+                                .accessibilityLabel("Check MySQL for "+tunnel.title)
+                        }
+                    }
+                }.font(.system(size:12.5)).padding(.leading,35)
             }
         }.padding(.horizontal,16).padding(.vertical,14).modifier(DirectoryHover())
     }

@@ -162,7 +162,8 @@ extension Host {
     }
 }
 
-struct Tunnel:Identifiable,Codable {
+struct Tunnel:Identifiable,Codable,Equatable {
+    enum Check:String,Codable { case mysql }
     static let storage = "savedTunnels.v1"
     var id = UUID()
     var hostID:UUID
@@ -170,6 +171,12 @@ struct Tunnel:Identifiable,Codable {
     var rule = Forward(listen:"15432",port:"5432")
     var database:Bool = true
     var server:Host?
+    var keepRunning:Bool?
+    var reconnect:Bool?
+    var pinned:Bool?
+    var check:Check?
+    var checksMySQL:Bool { rule.kind == .local && check == .mysql }
+    static func saved() -> [Tunnel] { decode(UserDefaults.standard.data(forKey:storage) ?? Data()) }
     var endpoint:String { "127.0.0.1:"+rule.listen }
     var target:String { rule.kind == .dynamic ? "SOCKS" : rule.destination+":"+rule.port }
     var title:String { name.isEmpty ? target : name }
@@ -194,13 +201,18 @@ struct Tunnel:Identifiable,Codable {
     }
 }
 extension Host {
-    func tunnelArguments(_ signal:LoginSignal) throws -> [String] {
+    func tunnelArguments(_ signal:LoginSignal,background:Bool = false) throws -> [String] {
         guard forwarding != nil else { throw Failure("Add a forwarding rule.") }
         var args = try arguments()
         // The tunnel must own its connection so stopping it also releases its listeners.
         let options = ["-N","-T","-oControlMaster=no","-oControlPath=none","-oControlPersist=no",
                        "-oForkAfterAuthentication=no","-oRemoteCommand=none","-oClearAllForwardings=no"]
         args.insert(contentsOf:options + signal.options,at:1)
+        if background {
+            args.removeAll { $0 == "-oStrictHostKeyChecking=ask" }
+            args.insert(contentsOf:["-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oNumberOfPasswordPrompts=0",
+                                    "-oPasswordAuthentication=no","-oKbdInteractiveAuthentication=no"],at:1)
+        }
         return args
     }
 }

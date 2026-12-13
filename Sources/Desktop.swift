@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct Desktop: View {
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var transfers = Transfers()
     @StateObject private var tabs = Tabs()
     @State private var closing: Session?
@@ -49,13 +50,19 @@ struct Desktop: View {
         .onChange(of:tabs.selected) { _,key in if key == "Files" { filesVisited = true } }
         .onChange(of:Appearance.shared.theme) { _,_ in tabs.sessions.forEach { $0.applyAppearance() } }
         .sheet(isPresented:$tabs.palette) { CommandPalette().environmentObject(tabs) }
+        .modifier(AutomaticUpdates())
         .focusedSceneValue(\.shurongoWorkspace,tabs)
-        .onAppear { AppDelegate.workspaces.setObject(transfers,forKey:tabs) }
+        .background(WorkspaceWindow(tabs:tabs))
+        .onAppear {
+            AppDelegate.workspaces.setObject(transfers,forKey:tabs)
+            TunnelMenu.shared.register(tabs,openWindow)
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in ActivityLog.shared.flush() }
         .onDisappear {
             tabs.sharing.stop()
             tabs.sessions.forEach { $0.stop() }
-            tabs.tunnels.values.forEach { $0.stop() }
+            TunnelManager.shared.close(tabs.workspaceID)
+            AppDelegate.workspaces.removeObject(forKey:tabs)
         }
         .alert("Close terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { closing = nil }})) {
             Button("Cancel",role:.cancel) {}
@@ -324,27 +331,15 @@ struct HostsView: View {
         editingTunnel = databaseTunnel(hosts.first)
     }
     private func saveTunnel(_ tunnel:Tunnel,_ start:Bool) throws {
-        _ = try tunnel.launch(using:hosts)
-        if start,tunnel.rule.kind != .remote,let port = UInt16(tunnel.rule.listen),LocalPort.status(port) == .busy {
-            throw Failure("Port "+String(port)+" is in use. Choose another Mac port or save without starting.")
-        }
-        if tabs.tunnels[tunnel.id]?.phase.active == true {
-            throw Failure("Disconnect this tunnel before changing it.")
-        }
-        var updated = tunnels
-        if let index = updated.firstIndex(where:{ $0.id == tunnel.id }) { updated[index] = tunnel }
-        else { updated.append(tunnel) }
         let editing = tunnels.contains { $0.id == tunnel.id }
-        tunnelData = try JSONEncoder().encode(updated)
+        tunnelData = try TunnelManager.shared.updating(tunnel,in:tunnels,using:hosts,start:start)
         ActivityLog.shared.record(.tunnels,editing ? "Updated tunnel" : "Created tunnel",tunnel.logTarget,.success)
-        tabs.tunnels[tunnel.id] = nil
+        TunnelManager.shared.clearInactive(tunnel.id)
         activeOnly = false
         tunnelQuery = ""
         if start {
-            DispatchQueue.main.async {
-                tabs.selected = "Port forwarding"
-                tabs.startTunnel(tunnel)
-            }
+            tabs.showTunnel(tunnel.id)
+            tabs.startTunnel(tunnel)
         }
     }
     private func newSSH() {
@@ -549,7 +544,7 @@ struct HostsView: View {
                 let host = tunnel.server ?? servers.first { $0.id == tunnel.hostID }
                 return tunnel.matches(term,host:host)
             }
-            let active = matches.filter { tabs.tunnels[$0.id]?.phase.active == true }
+            let active = matches.filter { TunnelManager.shared.active($0.id) }
             let showActive = activeOnly && !saved.isEmpty
             let rows = showActive ? active : matches
             let linked = attached.filter { host in
@@ -571,6 +566,7 @@ struct HostsView: View {
                     tunnelQuery = ""
                 }
             } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:16) {
                         if !rows.isEmpty {
@@ -578,7 +574,7 @@ struct HostsView: View {
                                 ForEach(rows) { tunnel in
                                     if rows.first?.id != tunnel.id { DirectoryDivider() }
                                     TunnelRow(tunnel:tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
-                                        edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel })
+                                        edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel }).id(tunnel.id)
                                 }
                             }.directoryPanel()
                         }
@@ -588,6 +584,14 @@ struct HostsView: View {
                         }
                     }
                 }.scrollBounceBehavior(.basedOnSize)
+                .onChange(of:tabs.revealTunnel,initial:true) { _,id in
+                    guard let id else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(id,anchor:.center)
+                        if tabs.revealTunnel == id { tabs.revealTunnel = nil }
+                    }
+                }
+                }
             }
         }
     }
@@ -595,7 +599,9 @@ struct HostsView: View {
         VStack(alignment:.leading,spacing:16) {
             header
             if forwarding {
-                tunnelPage.onChange(of:Set(tabs.tunnels.values.filter { $0.phase == .failed }.map(\.id))) { old,new in
+                tunnelPage.onChange(of:tabs.revealTunnel,initial:true) { _,id in
+                    if id != nil { activeOnly = false; tunnelQuery = "" }
+                }.onChange(of:Set(TunnelManager.shared.runs.values.filter { $0.attention != nil }.map(\.tunnel.id))) { old,new in
                     if new.contains(where:{ !old.contains($0) }) { activeOnly = false }
                 }
             }
@@ -647,13 +653,13 @@ struct HostsView: View {
         .alert("Remove tunnel?",isPresented:Binding(get:{removingTunnel != nil},set:{ if !$0 { removingTunnel = nil } }),presenting:removingTunnel) { item in
             Button("Cancel",role:.cancel) {}
             Button("Remove",role:.destructive) {
-                tabs.tunnels[item.id] = nil
-                if let data = try? JSONEncoder().encode(tunnels.filter { $0.id != item.id }) {
+                if let data = try? TunnelManager.shared.removing(item.id,from:tunnels) {
                     tunnelData = data
+                    TunnelManager.shared.changed()
                     ActivityLog.shared.record(.tunnels,"Removed tunnel",item.logTarget,.success)
                 }
             }
-        } message: { _ in Text("The saved SSH host will stay in Connections.") }
+        } message: { _ in Text("This stops the tunnel and cancels any retry. The saved SSH host will stay in Connections.") }
     }
     func choice(_ service:ConnectionKind,_ subtitle:String,action:@escaping ()->Void) -> some View {
         Button(action:action) {

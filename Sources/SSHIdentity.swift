@@ -34,7 +34,7 @@ struct SSHIdentity: Identifiable, Codable {
     func options() throws -> [String] {
         try Self.fileOptions(path) + (useKeychain ? ["-oUseKeychain=yes"] : [])
     }
-    private static func digest(_ path:String) throws -> Data {
+    static func digest(_ path:String) throws -> Data {
         _ = try fileOptions(path)
         var info = stat()
         guard lstat(path,&info) == 0,info.st_mode & S_IFMT == S_IFREG,info.st_uid == getuid(),

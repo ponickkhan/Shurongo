@@ -1,57 +1,73 @@
-# Shurongo 0.1.0-beta.6
+# Shurongo 0.1.0-beta.7
 
-This beta is ad hoc signed and has no Apple notarization. macOS may block launch. Use test data and keep backups.
+This release supports Apple silicon and Intel Macs on macOS 14 or later. Use test data and keep backups.
 
 ## What’s new
 
-- Use **⌘K** to find connections, jump to a terminal or start a tunnel.
-- Choose **Test connection** before saving an SSH, SFTP or S3 connection. SFTP supports password login and optional Keychain storage.
-- Duplicate a connection or tunnel, save connection templates, and use **Select** for batch grouping, favorites and copies.
-- Check local and SOCKS listening ports and switch to an available alternative when there’s a conflict.
-- Follow macOS light and dark appearance. Review file properties, edit text files and check the activity log.
-- Save encrypted connection backups to a file or sign in with Google or email for an optional online snapshot. **Stay signed in on this Mac** saves a refresh token in Keychain. Keep your separate backup password safe.
+- Keep a saved SSH tunnel running after closing the workspace. Pin it to the menu bar to start, stop or copy its address.
+- Enable **Reconnect after network loss** to recover on the same port. Shurongo stops after five failed attempts and asks for help when login or host verification is needed.
+- Choose **MySQL** under **Manual destination check** on a local forward. **Check MySQL** reads one greeting and shows when the database answered.
+- Review release notes in Software Update, download in the background and restart when your sessions and transfers finish. Choose a reminder or skip one release.
+- Update through Homebrew with one command. Shurongo also checks the public cask when it can’t reach the GitHub releases list.
 
-## First install
+Existing tunnels keep their original behavior. Both background options start off. Restarting Shurongo leaves all tunnels stopped. After a network drop, open a new client connection and check any interrupted transactions.
 
-[Download the universal disk image](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.dmg) and its matching .dmg.sha256 file. In their folder, run `shasum -a 256 -c Shurongo-0.1.0-beta.6-macOS-universal.dmg.sha256`. Open the DMG, drag Shurongo to Applications, eject the image and launch the app from Applications. Existing Homebrew users should use the upgrade command below.
+## Install on your Mac
 
-## Install with Homebrew
+**Beta 7 · macOS 14 Sonoma or later · Apple silicon and Intel**
 
-On macOS 14 or later, install the app from the [Shurongo tap](https://github.com/ponickkhan/homebrew-tap). If you installed manually, quit Shurongo and move the old copy out of Applications first.
+Shurongo is 100% open source under the [MIT license](https://github.com/ponickkhan/Shurongo/blob/main/LICENSE). It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. [Audit the source](https://github.com/ponickkhan/Shurongo) or [build it yourself](https://github.com/ponickkhan/Shurongo#build-from-source) with Xcode Command Line Tools and Go.
+
+### Homebrew 7+
+
+Run the first line to install. Use the second **only if macOS can’t verify the developer** and you trust the installed copy.
 
 ```sh
 brew install --cask ponickkhan/tap/shurongo
+xattr -dr com.apple.quarantine /Applications/Shurongo.app
 ```
 
-Already installed through Homebrew? Finish transfers, quit the app and run
+Beta 7 is ad hoc signed and hasn’t been notarized by Apple. Homebrew 7 no longer offers the `--no-quarantine` flag. The second line removes the quarantine attribute from Shurongo and its contents, bypassing the usual first-open check for this copy.
+
+Prefer to keep the macOS review step? After trying to open Shurongo, choose [System Settings → Privacy & Security → Open Anyway](https://support.apple.com/en-us/102445). Stop if macOS reports malware or damage.
+
+### Manual install with a DMG or ZIP
+
+1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256). Save both files in Downloads.
+2. In Terminal, run the matching command. Continue only if it reports **OK**.
+
+   **DMG**
+
+   ```sh
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256
+   ```
+
+   **ZIP**
+
+   ```sh
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256
+   ```
+
+3. Open the DMG or extract the ZIP. Drag **Shurongo.app** into **Applications**. Eject the disk image if you used one.
+4. Open Shurongo from Applications. If macOS can’t verify the developer and you trust the download, use **Open Anyway** or run the following command and reopen Shurongo.
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Shurongo.app
+   ```
+
+## Updates
+
+Choose **Shurongo → Check for Updates**. Finish transfers and stop active tunnels before choosing **Install & Restart**. Homebrew installations use the cask. Official DMG and ZIP installations verify the publisher’s signature on the downloaded update.
+
+If the Homebrew refresh fails in Beta 6, quit Shurongo and run
 
 ```sh
-brew update && brew upgrade --cask ponickkhan/tap/shurongo
+brew upgrade --cask ponickkhan/tap/shurongo
 ```
-
-From Beta 5 onward, use **Shurongo → Check for Updates → Download update**. When ready, choose **Install & Restart**. Homebrew manages cask updates in the background. Official ZIP builds verify a signed update before installation.
-
-## Download and verify
-
-The release package contains `Shurongo-0.1.0-beta.6-macOS-universal.zip` and its matching `.zip.sha256` file. Download both files from the [GitHub prerelease](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.6).
-
-Save both files to the same directory. In Terminal, run the following from that directory.
-
-```sh
-shasum -a 256 -c Shurongo-0.1.0-beta.6-macOS-universal.zip.sha256
-```
-
-A matching digest checks the downloaded bytes. It cannot establish the publisher’s identity by itself.
-
-## Install the ZIP manually
-
-This preview is ad hoc signed. It has **no Developer ID signature or Apple notarization**. macOS may block downloaded copies. Follow [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445). You can also build from the reviewed source using the README.
-
-The universal binary targets macOS 14 or later on Apple silicon and Intel. Quit any running development copy after completing transfers. Unzip the download and move Shurongo.app to Applications. Launch it and open **Help → Shurongo Guide**. The beta shares local preferences with earlier Shurongo builds.
 
 ## Limits to consider
 
-- Use test accounts and backups. Live server, third-party storage, Keychain prompt and clean Mac compatibility checks remain outstanding.
+- Use test accounts and backups. Testing covered SSH and MySQL on disposable servers. Third-party storage, Keychain prompts and clean Mac upgrades still need wider testing.
 - Parallel download controls apply to S3 downloads to this Mac. Other transfers finish the current file before stopping. An interrupted upload can leave partial data.
 - Queues and open sessions are in memory. Keep the window open until transfers finish.
 - S3 support covers common object and bucket browsing workflows. Version management, automatic role assumption and SSO are unavailable.

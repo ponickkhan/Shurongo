@@ -72,10 +72,28 @@ To reuse a tunnel, open **Port forwarding**, right-click its row and choose **Du
 
 1. From a saved SSH host’s **…** menu, choose **Create database tunnel**. Alternatively, use **Port forwarding → New tunnel**. Choose a saved host or enter an SSH server address, optional user, port and identity. With no saved hosts, the address fields appear automatically. An entered server is stored only within the tunnel.
 2. Choose the database preset. For PostgreSQL, enter the database address reachable from the SSH host and its port (usually 5432). Use `localhost` only if the database is on that host.
-3. Choose **Save & Start** and complete SSH login. Check **Port forwarding** for host verification and password prompts. For a saved tunnel, choose **Start**. Background tunnels use their own SSH process with `-N -T` and no connection sharing. They do not request a remote shell. Keep the workspace window open.
+3. Choose **Save & Start** and complete SSH login. Check **Port forwarding** for host verification and password prompts. For a saved tunnel, choose **Start**. Background tunnels use their own SSH process with `-N -T` and no connection sharing. They do not request a remote shell. Keep the workspace open unless you enable **Keep running after window closes**.
 4. In the database client, use the displayed local address, for example `127.0.0.1` and port `15432`, with the database’s own credentials. In **Port forwarding**, search by server, destination or port. Choose **Active** to see running and starting tunnels. Click the copy icon beside the local address. Click **Stop** on its row to end forwarding.
 
 Each SSH tunnel needs a server reachable from this Mac. You can connect directly with your database client if the database is already reachable and your environment permits that. Multiple tunnels can use the same login and different local ports. Shurongo suggests ports that avoid other saved rules. For local and SOCKS forwards, the editor also checks whether the Mac port is in use. Click the suggested alternative to switch. The check does not reserve a port. The SSH server determines whether a remote port is available. Tunnel sessions use their own rule in place of the host’s built-in rule. Ordinary SSH logins keep their original settings. **Custom** offers local, remote and SOCKS forwarding. SSH connection status does not verify database availability.
+
+### Keep a tunnel running
+
+In **Port forwarding**, edit a stopped tunnel and choose the options you need. Saved tunnels share one running instance across all windows. You can also use **⌘K** to find and start one. Stop it before editing. A duplicate gets a new ID and starts stopped.
+
+- **Keep running after window closes** leaves this tunnel in the Mac menu bar when the window that started it closes. Otherwise closing that window stops it. An unfinished interactive login needs a window. Forwards attached to a terminal always end with that terminal.
+- **Pin to menu bar** keeps a shortcut available even while stopped. For a pinned rule with background operation off, the menu offers to keep just this run active until quit. Choose **Show in Shurongo** and **Retry** for interactive login or fingerprint review. Check any new fingerprint with the server administrator.
+- **Reconnect after network loss** applies only to an established SSH connection. Once the network returns, retries use the same address after approximately 2, 5, 10, 20 and 30 seconds. A busy port, changed host, authentication failure or exhausted retries requires your attention. Reconnect your database client and check interrupted transactions separately.
+- **Stop** cancels any scheduled retries and checks. Quitting ends all tunnels. Cancelling Quit keeps them running. Launching the app starts none. Stop active and retrying tunnels before installing an update.
+
+These choices are local to this Mac and default to off. Encrypted connection backups exclude tunnel rules and their settings.
+
+### Check a MySQL destination
+
+For a local forward, select **MySQL** under **Manual destination check**, save and start the tunnel. Choosing a database port alone leaves checks off. Select **Check MySQL** in Port forwarding or the menu bar to read one Classic Protocol greeting. Check the timestamp before relying on a result. Sleep, disconnect and edits clear the result.
+
+**Connected** describes SSH. A MySQL reply indicates that a service answered with a greeting. It cannot verify server identity, permissions or queries. A server error, timeout, closed connection or unrecognized reply leaves SSH running. The three-second check sends no credentials or SQL. A server may log an incomplete handshake, so checks only run on request.
+
 
 ## Terminal
 
@@ -156,8 +174,12 @@ Connection names, profile names, addresses and regions are local preferences. AW
 
 ## About and updates
 
-Open **Help → About Shurongo** for the installed version, project and license. Use **Shurongo → Check for Updates** to check GitHub immediately or turn off daily checks. A sidebar notice opens the update window without interrupting your work. **Skip this version** hides that notice until a newer release appears. Manual checks still show the skipped release.
+Open **Help → About Shurongo** to see the installed version, project and license. Choose **Shurongo → Check for Updates** to check immediately or turn off automatic checks. Beta builds include newer betas and stable releases. Stable builds only suggest stable releases.
 
-Beta builds include newer betas and stable versions. Stable builds only suggest stable versions. Choose **Download update** and continue working. The app checks the Homebrew tap for cask installations or verifies a publisher signature for official ZIP installations. If the tap is behind GitHub, try again later.
+By default, Shurongo checks daily while active and opens Software Update once for each new version. Close the window to leave the update in the sidebar. **Remind Me Later** brings the window back after 24 hours. **Skip Version** hides this release until a newer one arrives. Manual checks still show a skipped release.
 
-Choose **Install & Restart** after saving drafts and closing active sessions and transfers. An installer window shows progress and reopens Shurongo. If macOS prevents an update, use the release page and check your Applications folder permissions. A manually built app without the release key links to the GitHub download.
+If GitHub’s release list is unavailable, Shurongo checks the public Homebrew cask for a newer version. If neither source can confirm the result, automatic checks retry after 5 minutes, then 15 minutes, then hourly while active. GitHub may request a longer wait. You can also choose **Try Again** or **View releases on GitHub**.
+
+Choose **Update Now** to download in the background. The sidebar shows progress and reopens Software Update. Homebrew checks the installed tap and fetches the matching cask. Official ZIP installations verify a publisher signature. If the tap is behind GitHub, try again later. To update manually with Homebrew, finish your work, quit Shurongo and run `brew upgrade --cask ponickkhan/tap/shurongo`.
+
+Keep Shurongo open until you’re ready to install. Save edits, finish transfers and shares, and close active sessions and tunnels. Choose **Install & Restart** when the checklist clears. An installer window shows progress and reopens Shurongo. If macOS prevents an update, use the release page and check your Applications folder permissions. A manually built app without the release key links to the GitHub download.

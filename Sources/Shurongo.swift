@@ -5,7 +5,7 @@ import Darwin
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     init() { signal(SIGPIPE, SIG_IGN) }
     var body: some Scene {
-        WindowGroup("Shurongo") { Desktop().frame(minWidth:1000,minHeight:540) }
+        WindowGroup("Shurongo",id:"workspace") { Desktop().frame(minWidth:1000,minHeight:540) }
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width:1200,height:740)
             .commands { WorkspaceCommands() }

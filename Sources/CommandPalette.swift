@@ -39,12 +39,12 @@ struct CommandPalette:View {
             }
         }
         for tunnel in Tunnel.decode(tunnels) {
-            let active = tabs.tunnels[tunnel.id]?.phase.active == true
+            let active = TunnelManager.shared.active(tunnel.id)
             let linked = tunnel.server ?? servers.first { $0.id == tunnel.hostID }
             let start = !active && linked != nil
             let detail = [linked?.title,tunnel.rule.listen,tunnel.target].compactMap { $0 }.joined(separator:" · ")
             commands.append(Command("arrow.left.arrow.right",(start ? "Start tunnel · " : "View tunnel · ")+tunnel.title,detail) {
-                tabs.selected = "Port forwarding"
+                tabs.showTunnel(tunnel.id)
                 if start { tabs.startTunnel(tunnel) }
             })
         }

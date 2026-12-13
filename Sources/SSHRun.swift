@@ -7,7 +7,7 @@ enum SFTPAuth {
     var usesPassword:Bool { if case .password = self { return true }; return false }
 }
 
-// Owned by the workspace independently of terminal tabs. All updates arrive on the main queue.
+// A standalone tunnel or SFTP link owns the run. All updates arrive on the main queue.
 @Observable final class SSHRun {
     enum Phase:String {
         case starting = "Starting", running = "Running", stopping = "Stopping", stopped = "Stopped", failed = "Failed"
@@ -15,6 +15,7 @@ enum SFTPAuth {
     }
     let id = UUID()
     var changed:((Phase)->Void)?
+    var challenge:(()->Void)?
     private(set) var phase = Phase.starting {
         didSet { changed?(phase) }
     }
@@ -34,9 +35,9 @@ enum SFTPAuth {
     private var signal = LoginSignal()
     var needsReply:Bool { secretPrompt || confirmHost }
 
-    init(host:Host) throws {
-        let args = try host.tunnelArguments(signal)
-        try start(args)
+    init(host:Host,background:Bool = false) throws {
+        let args = try host.tunnelArguments(signal,background:background)
+        try start(args,background:background)
     }
     init(files host:Host,socket:String,auth:SFTPAuth,password:String) throws {
         let args = try host.fileLoginArguments(socket:socket,signal:signal,passwordLogin:auth.usesPassword)
@@ -69,9 +70,10 @@ enum SFTPAuth {
     }
     #endif
 
-    private func start(_ args:[String]) throws {
+    private func start(_ args:[String],background:Bool = false) throws {
         try shell.start(args:args,directory:fm.homeDirectoryForCurrentUser.path,cols:112,rows:24,
-                        output:{ [weak self] in self?.receive($0) },
+                        environment:background ? ["SSH_ASKPASS_REQUIRE":"never"] : [:],
+                        deliver:{ [weak self] bytes,done in self?.receive(bytes); done() },
                         ended:{ [weak self] _ in self?.finish() })
     }
     // OpenSSH may prefix a keyboard-interactive prompt with (user@host).
@@ -116,6 +118,7 @@ enum SFTPAuth {
         if phase == .starting {
             confirmHost = message.contains("Are you sure you want to continue connecting") && message.trimmingCharacters(in:.whitespacesAndNewlines).hasSuffix("?")
             secretPrompt = !confirmHost && shell.echoDisabled
+            if needsReply { challenge?() }
             passwordPrompt = secretPrompt && Self.asksForPassword(message,account:passwordAccount)
             guard passwordPrompt else { return }
             replacement = nil

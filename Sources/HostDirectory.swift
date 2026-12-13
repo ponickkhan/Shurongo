@@ -160,6 +160,7 @@ struct ConnectionCopies {
         var copy = source
         copy.id = UUID()
         copy.name = name(source.title,among:tunnels.map(\.title))
+        copy.pinned = nil
         copy.rule = duplicateRule(source.rule)
         if var server = source.server {
             server.id = UUID()
@@ -203,6 +204,9 @@ enum LocalPort {
         let fd = socket(AF_INET,SOCK_STREAM,0)
         guard fd >= 0 else { return .unknown }
         defer { close(fd) }
+        // Match OpenSSH's listener when prior client sockets are in TIME_WAIT.
+        var reuse:Int32 = 1
+        _ = setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&reuse,socklen_t(MemoryLayout<Int32>.size))
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)

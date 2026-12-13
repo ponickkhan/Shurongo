@@ -1,52 +1,77 @@
 <p align="center"><img src="Assets/Shurongo-Midnight.png" width="108" alt="Shurongo"></p>
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>SSH terminals, SFTP, Amazon S3 and database tunnels for Mac</strong></p>
-<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 6 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
-<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.6">Download Beta 6</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 7 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
+<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.7">Download Beta 7</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
 
 Save an SSH host once. Open a shell in your project directory, browse files in a separate pane or forward a database port without a terminal tab. Shurongo uses SwiftUI, system OpenSSH and a local terminal renderer. S3 works without the AWS CLI.
 
-[**Download the Mac disk image (.dmg)**](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.dmg) · [Verify the download](BETA.md)
-
-> **Beta preview** · Use a test account and disposable data. The preview is ad hoc signed and has not been notarized by Apple. macOS may block launch. See [Beta 6 notes](BETA.md) before installing.
-
 ## Install on your Mac
 
-Open the DMG, drag Shurongo onto Applications and eject the disk image. Open Shurongo from Applications. Both Apple silicon and Intel Macs are supported on macOS 14 or later.
+**Beta 7 · macOS 14 Sonoma or later · Apple silicon and Intel**
 
-## Install with Homebrew
+Shurongo is 100% open source under the [MIT license](https://github.com/ponickkhan/Shurongo/blob/main/LICENSE). It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. [Audit the source](https://github.com/ponickkhan/Shurongo) or [build it yourself](https://github.com/ponickkhan/Shurongo#build-from-source) with Xcode Command Line Tools and Go.
 
-On macOS 14 or later, install the app from the [Shurongo tap](https://github.com/ponickkhan/homebrew-tap). If you installed manually, quit Shurongo and move the old copy out of Applications first.
+### Homebrew 7+
+
+Run the first line to install. Use the second **only if macOS can’t verify the developer** and you trust the installed copy.
 
 ```sh
 brew install --cask ponickkhan/tap/shurongo
+xattr -dr com.apple.quarantine /Applications/Shurongo.app
 ```
 
-Already installed through Homebrew? Finish transfers, quit the app and run
+Beta 7 is ad hoc signed and hasn’t been notarized by Apple. Homebrew 7 no longer offers the `--no-quarantine` flag. The second line removes the quarantine attribute from Shurongo and its contents, bypassing the usual first-open check for this copy.
+
+Prefer to keep the macOS review step? After trying to open Shurongo, choose [System Settings → Privacy & Security → Open Anyway](https://support.apple.com/en-us/102445). Stop if macOS reports malware or damage.
+
+### Manual install with a DMG or ZIP
+
+1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.7/Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256). Save both files in Downloads.
+2. In Terminal, run the matching command. Continue only if it reports **OK**.
+
+   **DMG**
+
+   ```sh
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.dmg.sha256
+   ```
+
+   **ZIP**
+
+   ```sh
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.7-macOS-universal.zip.sha256
+   ```
+
+3. Open the DMG or extract the ZIP. Drag **Shurongo.app** into **Applications**. Eject the disk image if you used one.
+4. Open Shurongo from Applications. If macOS can’t verify the developer and you trust the download, use **Open Anyway** or run the following command and reopen Shurongo.
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Shurongo.app
+   ```
+
+## Updates
+
+Choose **Shurongo → Check for Updates**. Finish transfers and stop active tunnels before choosing **Install & Restart**. Homebrew installations use the cask. Official DMG and ZIP installations verify the publisher’s signature on the downloaded update.
+
+If the Homebrew refresh fails in Beta 6, quit Shurongo and run
 
 ```sh
-brew update && brew upgrade --cask ponickkhan/tap/shurongo
+brew upgrade --cask ponickkhan/tap/shurongo
 ```
-
-From Beta 5 onward, use **Shurongo → Check for Updates → Download update**. When ready, choose **Install & Restart**. Homebrew manages cask updates in the background. Official ZIP builds verify a signed update before installation.
-
-### Alternative ZIP download
-
-[Download the universal ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.6/Shurongo-0.1.0-beta.6-macOS-universal.zip), [verify its checksum](BETA.md), unzip and move **Shurongo.app** into Applications. Open it from Finder. The official app checks for updates on GitHub.
 
 <img src="site/hosts.png" alt="Shurongo’s Hosts workspace in Midnight with sample SSH, SFTP and Amazon S3 connections">
 
 Shurongo takes its name from the Bangla word **সুড়ঙ্গ**, meaning tunnel.
 
-## New in Beta 6
+## New in Beta 7
 
-- Press **⌘K** to find a connection, open a terminal, browse files or start a tunnel.
-- Test SSH login, SFTP folder access or S3 listing access before saving. Duplicate connections and port forwards, save a reusable template or select multiple connections to organize together.
-- Check local listening ports before starting a tunnel and choose a suggested alternative when a port is busy.
-- Sign in with Google or email for optional online backups. **Stay signed in on this Mac** uses macOS Keychain. Encrypted file backups work without an account.
-- Follow macOS appearance or choose a theme. The [website](https://ponickkhan.github.io/Shurongo/) includes light and dark screenshots and a 24-second tour.
+Start a saved tunnel with **⌘K**, copy its address and close the workspace. With **Keep running after window closes** enabled, your database client can keep using the tunnel. Use the menu bar to stop it or return to Shurongo.
 
-<img src="site/palette.png" alt="Shurongo’s command palette over sample connections">
+- **Reconnect after network loss** keeps the same port. If the port is taken or SSH needs your attention, review the tunnel in Port forwarding.
+- **Check MySQL** reads a greeting on demand for a local tunnel configured for MySQL. Reopen your client connection after a drop and verify any interrupted work.
+- **Software Update** shows release notes, reminders and download progress. Installation waits for a separate restart confirmation.
+
+<img src="site/tunnels.png" alt="A sample SSH tunnel with a separate MySQL greeting result and local address">
 
 ## Explore the workspace
 

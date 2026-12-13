@@ -29,6 +29,7 @@ Sources/Host.swift
 Sources/HostDirectory.swift
 Sources/HostEditor.swift
 Sources/Keychain.swift
+Sources/MySQLCheck.swift
 Sources/NewTab.swift
 Sources/PTY.c
 Sources/PTY.h
@@ -40,12 +41,15 @@ Sources/Session.swift
 Sources/Share.swift
 Sources/ShareView.swift
 Sources/Shell.swift
+Sources/SoftwareUpdate.swift
 Sources/Shurongo.swift
 Sources/Storage.swift
 Sources/SystemBadge.swift
 Sources/TerminalSettings.swift
 Sources/TextFile.swift
 Sources/Transfers.swift
+Sources/TunnelManager.swift
+Sources/TunnelMenu.swift
 Sources/Tunnels.swift
 Sources/UpdateInstall.swift
 Sources/Updates.swift
@@ -67,12 +71,14 @@ Tests/ShareSmoke.swift
 Tests/ShellSmoke.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
+Tests/TunnelSmoke.swift
 Tests/UpdateSmoke.swift
 ThirdParty/croc-LICENSE
 Tools/SignUpdate.swift
 Tools/Updater.swift
 build.sh
 docs/Accounts.md
+docs/Beta7-Validation.md
 docs/Guide.md
 docs/Releasing.md
 firestore.rules
@@ -81,6 +87,8 @@ scripts/audit.py
 scripts/benchmark.sh
 scripts/dmg.sh
 scripts/firebase_config.py
+scripts/homebrew/Casks/shurongo.rb
+scripts/homebrew/README.md
 scripts/release-files.txt
 scripts/release.sh
 scripts/share-helper.sh

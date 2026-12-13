@@ -37,6 +37,9 @@ import UniformTypeIdentifiers
             editor.window.makeFirstResponder(editor.name)
         }
     }
+    static var pendingForUpdate:Bool {
+        editors.values.contains { $0.busy || $0.dirty || $0.draft != nil }
+    }
     static func allowQuit() -> Bool {
         for editor in Array(editors.values) where editor.busy || editor.dirty || editor.draft != nil {
             editor.window.makeKeyAndOrderFront(nil)

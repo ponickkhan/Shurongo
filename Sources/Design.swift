@@ -240,7 +240,7 @@ struct SiteRail:View {
                 Spacer()
                 if title == "Share" { ShareBadge(share:tabs.sharing) }
                 if title == "Port forwarding" {
-                    let active = tabs.tunnels.values.filter { $0.phase.active }
+                    let active = TunnelManager.shared.runs.values.filter { $0.active }
                     if active.contains(where:{ $0.needsReply }) {
                         Image(systemName:"exclamationmark.circle.fill").foregroundStyle(Ink.warning)
                     } else if !active.isEmpty {

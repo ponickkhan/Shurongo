@@ -48,7 +48,7 @@ extension Location {
     }
 }
 extension Tunnel {
-    var logTarget:String { rule.kind.rawValue + " · Port " + rule.listen }
+    var logTarget:String { rule.kind.rawValue + " · Port " + (UInt16(rule.listen).map(String.init) ?? "invalid") }
 }
 
 @MainActor final class ActivityLog:ObservableObject {

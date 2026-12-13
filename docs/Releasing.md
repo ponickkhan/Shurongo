@@ -1,5 +1,7 @@
 # Publishing Shurongo
 
+For Beta 7, complete the [live tunnel checks](Beta7-Validation.md) before distribution.
+
 Use the same command for every beta from a clean macOS release checkout.
 
 ~~~sh
@@ -15,3 +17,21 @@ The publisher tests, builds both CPU architectures concurrently, checks the pack
 Production notarization remains optional. Set SHURONGO_SIGN_IDENTITY and SHURONGO_NOTARY_PROFILE only with a valid Developer ID certificate and configured notary profile. Update the signing disclosures in the release notes and website accordingly.
 
 Before distribution, test SSH, SFTP, S3, live sharing, Keychain prompts, upgrade and relaunch on clean Macs with test data. Review the manifest, Git diff, archived contents and licenses. Pattern scans cannot prove an archive is free of secrets.
+
+## Homebrew 7 release checklist
+
+Edit the [cask template](../scripts/homebrew/Casks/shurongo.rb) and [tap README](../scripts/homebrew/README.md) together. The publisher fills in the release version, universal ZIP SHA-256 and release notes link after verifying the assets. A DMG has a different checksum.
+
+- Use `depends_on macos: :sonoma` for macOS 14 or later. Homebrew 7 deprecates string comparisons such as `">= :sonoma"` and the `verified:` URL parameter.
+- Remove Ruby `preflight`, `postflight`, `uninstall_preflight` and `uninstall_postflight` blocks. Shurongo needs only the `app` artifact. For other requirements, review the [declarative steps in the Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).
+- Keep any first-launch workaround in `caveats`. Never run it during installation. Remove obsolete `--no-quarantine` examples. Update the caveats and install guides when Apple notarization starts.
+- Keep the release version and SHA-256 pinned. Review every `zap` path before release. Leave SSH keys and Keychain items alone.
+
+Run these checks against the tap containing the candidate cask. Confirm that the reported version and checksum match the intended ZIP.
+
+```sh
+brew info --cask --json=v2 ponickkhan/tap/shurongo
+brew style ponickkhan/tap/shurongo
+brew audit --cask ponickkhan/tap/shurongo
+brew install --dry-run --cask ponickkhan/tap/shurongo
+```

@@ -16,7 +16,7 @@ struct WorkspaceCommands:Commands {
             Button("About Shurongo") { openWindow(id:"about") }
             Button("Check for Updates…") {
                 openWindow(id:"updates")
-                Task { await UpdateCenter.shared.check(manual:true) }
+                if UpdateInstaller.shared.target == nil { Task { await UpdateCenter.shared.check(manual:true) } }
             }
         }
         CommandGroup(replacing:.appSettings) {
@@ -74,18 +74,19 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Beta 5   ·   Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                Text("Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
-                topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Keep the workspace open.")
+                topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Enable Keep running after window closes to manage it from the menu bar.")
+                topic("Recover a tunnel","arrow.clockwise","Enable Reconnect after network loss to retry the same port up to five times. Reopen your database client connection after a drop. For a local tunnel, select MySQL under Manual destination check to test for a greeting.")
                 topic("Activity log   ⌘5","clock.arrow.circlepath","Choose Failed to find errors. Expand a row for the full target and timestamp. Export saves just the visible events. Use the sliders button to pause recording or clear the log.")
                 topic("Share files   ⌘6","arrow.left.arrow.right","Create a code for each send. In Receive, paste a trusted code and click Download. Start more transfers while others run. Keep both apps open until they finish.")
                 topic("SFTP with a password","lock","Choose Connections → New connection → SFTP → Password. Enter your server address, username and password, then choose Save & Connect. Verify new fingerprints with your server administrator.")
                 topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Use ⌘F to find text and ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
                 topic("Browse and transfer files   ⌘4","folder","Choose Saved connections in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
                 topic("Appearance","circle.lefthalf.filled","Choose Auto at the bottom of the sidebar to follow macOS. Use the sun or moon for a fixed appearance. The Theme menu lets you choose your dark palette.")
-                topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates to review releases on GitHub or turn off daily checks. Downloads and installation are manual.")
-                topic("Before you close","exclamationmark.triangle","Closing the workspace ends sessions and tunnels. Wait for transfers to finish before quitting. The queue is cleared on restart.")
+                topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates for release notes and daily checks. Update Now downloads in the background. Install & Restart waits for your approval.")
+                topic("Before you close","exclamationmark.triangle","Closing the workspace ends terminals and their forwards. Saved tunnels with Keep running enabled stay in the menu bar until stopped or you quit. Wait for transfers to finish before quitting. The queue is cleared on restart.")
             }.padding(24)
         }.frame(minWidth:490,minHeight:400).background(Ink.canvas).foregroundStyle(Ink.white)
             .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
@@ -96,8 +97,8 @@ struct QuickGuide:View {
 @MainActor final class AppDelegate:NSObject,NSApplicationDelegate {
     static var upgradeOnQuit = false
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
-    private var updateTimer:Timer?
     private var systemAppearance:NSKeyValueObservation?
+    func applicationDidFinishLaunching(_ notification:Notification) { TunnelMenu.shared.start() }
     func applicationWillFinishLaunching(_ notification:Notification) {
         // Observe the app, not a window whose color scheme the workspace can override.
         followSystemAppearance()
@@ -111,34 +112,45 @@ struct QuickGuide:View {
     }
     func applicationDidBecomeActive(_ notification:Notification) {
         followSystemAppearance()
-        Task { await UpdateCenter.shared.check() }
-        updateTimer?.invalidate()
-        updateTimer = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { _ in
-            Task { @MainActor in
-                if NSApp.isActive { await UpdateCenter.shared.check() }
-            }
-        }
     }
     func applicationWillTerminate(_ notification:Notification) {
+        TunnelManager.shared.quit()
+        ActivityLog.shared.flush()
         UpdateInstaller.shared.cancel()
         UpdateInstaller.shared.discard()
     }
-    func applicationWillResignActive(_ notification:Notification) {
-        updateTimer?.invalidate()
-        updateTimer = nil
+    static var restartBlockers:[String] {
+        let work = workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
+        var reasons:[String] = []
+        if work.contains(where:{ tabs in
+            guard let transfers = workspaces.object(forKey:tabs) else { return false }
+            return transfers.busy || transfers.current != nil || !transfers.queue.isEmpty
+        }) { reasons.append("Finish or stop file transfers") }
+        if work.contains(where:{ $0.sharing.active }) { reasons.append("Finish or stop sharing") }
+        if work.contains(where:{ $0.sessions.contains { !$0.closed } }) { reasons.append("Close active terminals") }
+        if TunnelManager.shared.busy { reasons.append("Stop running tunnels") }
+        if work.contains(where:{ tabs in
+            [tabs.left,tabs.right].contains { $0.location.fileLink?.run.phase.active == true }
+        }) { reasons.append("Disconnect SFTP in Files") }
+        if DraftEditor.pendingForUpdate { reasons.append("Finish editing and save your files") }
+        if NSApp.windows.contains(where:{ $0.isVisible && $0.attachedSheet != nil }) {
+            reasons.append("Finish open dialogs")
+        }
+        return reasons
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         let upgrading = Self.upgradeOnQuit
         Self.upgradeOnQuit = false
         let work = Self.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
         let transferring = work.contains { $0.sharing.active || Self.workspaces.object(forKey:$0)?.busy == true }
-        let connected = work.contains { tabs in
-            tabs.sessions.contains { !$0.closed } || tabs.tunnels.values.contains { $0.phase.active }
+        let connected = TunnelManager.shared.busy || work.contains { tabs in
+            tabs.sessions.contains { !$0.closed }
         }
-        if upgrading && (transferring || connected) {
+        let blockers = upgrading ? Self.restartBlockers : []
+        if !blockers.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Finish your work before updating"
-            alert.informativeText = "Wait for transfers to finish and close active terminals and tunnels. Then try the update again."
+            alert.informativeText = blockers.joined(separator:"\n")
             alert.runModal()
             return .terminateCancel
         }
@@ -161,123 +173,14 @@ struct QuickGuide:View {
             : "Quitting closes active terminals and tunnels. Running commands may be interrupted."
         alert.addButton(withTitle:"Keep Working")
         alert.addButton(withTitle:"Quit")
-        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
-    }
-}
-
-struct UpdateNotice:View {
-    @ObservedObject private var updates = UpdateCenter.shared
-    @Environment(\.openWindow) private var openWindow
-    var body:some View {
-        if let version = updates.notice {
-            Button { openWindow(id:"updates") } label: {
-                HStack(spacing:10) {
-                    Image(systemName:"arrow.down.circle").font(.system(size:16)).frame(width:20)
-                    Text("Update available").font(.system(size:13,weight:.medium))
-                    Spacer()
-                    Image(systemName:"chevron.right").font(.caption)
-                }.padding(.horizontal,12).frame(height:34).foregroundStyle(Ink.mint).contentShape(Rectangle())
-            }.buttonStyle(SidebarStyle()).padding(.top,6).help("Review "+version.label)
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        guard TunnelManager.shared.busy else { return .terminateNow }
+        TunnelManager.shared.quit()
+        Task { @MainActor in
+            while TunnelManager.shared.busy { try? await Task.sleep(for:.milliseconds(50)) }
+            sender.reply(toApplicationShouldTerminate:true)
         }
-    }
-}
-
-struct UpdatePanel:View {
-    @ObservedObject private var updates = UpdateCenter.shared
-    @ObservedObject private var install = UpdateInstaller.shared
-    private var brew:Bool { BrewUpdate.prefix != nil }
-    private var available:ReleaseVersion? { install.ready ?? updates.latest }
-    private var title:String {
-        if install.running { return "Preparing your update" }
-        if install.ready != nil { return "Ready to install" }
-        if install.failure != nil { return "Download interrupted" }
-        if updates.checking { return "Checking for updates…" }
-        if updates.failed { return "Couldn’t check for updates" }
-        if available != nil { return "An update is available" }
-        return updates.checked == nil ? "Software Update" : "You’re up to date"
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:20) {
-            HStack(spacing:16) {
-                Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64)
-                VStack(alignment:.leading,spacing:5) {
-                    Text(title).font(.system(size:21,weight:.semibold)).tracking(-0.4)
-                    Text("Shurongo "+(updates.installed?.label ?? "development build")).foregroundStyle(Ink.quiet)
-                }
-            }
-            VStack(alignment:.leading,spacing:13) {
-                if let version = available {
-                    HStack {
-                        Label(version.label,systemImage:"arrow.down.circle").font(.headline).foregroundStyle(Ink.mint)
-                        Spacer()
-                        Link("Release notes ↗",destination:version.page)
-                    }
-                }
-                if install.running {
-                    if let value = install.progress {
-                        ProgressView(value:value)
-                        Text("Downloaded "+value.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-                    } else {
-                        HStack { ProgressView().controlSize(.small); Text(install.step) }
-                    }
-                    Text("You can keep working until the update is ready.").foregroundStyle(Ink.quiet)
-                } else if install.ready != nil {
-                    Text("The download has been verified. Finish transfers, save your work and close active sessions. Shurongo will reopen automatically.")
-                } else if let message = install.failure {
-                    Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(Ink.warning)
-                } else if updates.checking {
-                    ProgressView().progressViewStyle(.linear)
-                } else if updates.failed {
-                    Text("Check your internet connection and try again.").foregroundStyle(Ink.quiet)
-                } else if available != nil {
-                    Text(brew ? "Shurongo will download the update through Homebrew in the background. You decide when to restart." :
-                         install.publicKey != nil ? "Shurongo will verify the publisher’s signature before offering to restart." :
-                         "This development copy has no release key. Use the official download to enable verified updates.")
-                } else {
-                    Label(updates.checked == nil ? "Check for new versions on GitHub." : "You have the latest available version.",
-                          systemImage:"checkmark.circle").foregroundStyle(Ink.quiet)
-                }
-            }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).padding(18).surface(14,color:Ink.bar)
-            HStack {
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Check automatically").font(.system(size:14,weight:.medium))
-                    Text("Once a day while active. Installs require your approval.").font(.caption).foregroundStyle(Ink.quiet)
-                }
-                Spacer()
-                Toggle("Check automatically",isOn:$updates.automatic).labelsHidden().toggleStyle(.switch)
-            }
-            Divider()
-            HStack {
-                if install.running {
-                    Spacer()
-                    Button("Cancel download") { install.cancel() }.buttonStyle(ActionStyle(primary:false))
-                } else if install.ready != nil {
-                    Button("Discard download") { install.discard() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
-                    Spacer()
-                    Button("Install & Restart") {
-                        AppDelegate.upgradeOnQuit = true
-                        NSApp.terminate(nil)
-                    }.buttonStyle(ActionStyle())
-                } else if let version = available,!updates.failed,!updates.checking {
-                    if updates.notice != nil {
-                        Button("Skip version") { updates.skip(); install.discard() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
-                    }
-                    Spacer()
-                    if brew || install.publicKey != nil {
-                        Button(install.failure == nil ? "Download update" : "Try again") { install.prepare(version) }.buttonStyle(ActionStyle())
-                    } else { Link("Download on GitHub",destination:version.page).buttonStyle(ActionStyle()) }
-                } else {
-                    if let checked = updates.checked {
-                        Text("Checked "+checked.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(Ink.quiet)
-                    }
-                    Spacer()
-                    Button("Check now") { Task { await updates.check(manual:true) } }.buttonStyle(ActionStyle())
-                        .disabled(updates.checking || updates.installed == nil)
-                }
-            }
-        }.fixedSize(horizontal:false,vertical:true).padding(26).frame(width:500)
-            .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.mint)
-            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+        return .terminateLater
     }
 }
 
@@ -297,7 +200,7 @@ struct AboutPanel:View {
             Text("Named after সুড়ঙ্গ, the Bangla word for tunnel.").foregroundStyle(Ink.quiet)
             Button("Check for Updates…") {
                 openWindow(id:"updates")
-                Task { await UpdateCenter.shared.check(manual:true) }
+                if UpdateInstaller.shared.target == nil { Task { await UpdateCenter.shared.check(manual:true) } }
             }.buttonStyle(ActionStyle(primary:false)).padding(.vertical,6)
             Divider()
             HStack(spacing:20) {
