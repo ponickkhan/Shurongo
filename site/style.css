@@ -278,3 +278,22 @@ footer img{max-width:36px;max-height:36px}
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+.repo-link{display:flex;align-items:center;gap:7px;font-weight:550;font-size:14px;margin:3px 0 12px}
+.repo-link,nav .github{color:var(--mint)}
+.repo-link:hover,nav .github:hover{text-decoration:underline;text-underline-offset:4px}
+.gallery{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px;position:relative}
+.gallery>input{position:absolute;opacity:0;width:1px;height:1px}
+.gallery>label{cursor:pointer;color:#bcd0dc;font-size:14px;font-weight:550;padding:8px 16px;border-radius:10px;background:#0a1923}
+.gallery>input:focus-visible+label{outline:3px solid #36b7ee;outline-offset:2px}
+.gallery>input:checked+label{background:#24423f;color:var(--mint)}
+.gallery>label:hover{color:white}
+.capture,.simulation{display:none;min-width:0;width:100%;margin:14px 0 0}
+#shot-hosts:checked~.hosts-shot,#shot-tunnels:checked~.tunnel-shot,#shot-demo:checked~.simulation{display:block}
+.capture .frame,.capture img{display:block}
+.capture img{width:100%;height:auto;border-radius:19px}
+.capture figcaption{text-align:center;color:var(--sub);font-size:13px;padding:16px 0}
+@media(max-width:610px){
+  .gallery>label{font-size:12px;padding:8px 9px}
+  .capture img{border-radius:14px}
+  .capture figcaption{font-size:11px}
+}

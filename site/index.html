@@ -37,7 +37,7 @@
 </svg>
 <header class="wrap">
 <a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a>
-<nav aria-label="Main"><a href="#workspace">Interactive demo</a><a href="#faq">FAQ</a><a href="#release">Release notes</a></nav>
+<nav aria-label="Main"><a href="#workspace">Preview</a><a href="#faq">FAQ</a><a class="github" href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></nav>
 <a class="nav-get" href="#download">Get Beta 1 <svg class="icon"><use href="#down"/></svg></a>
 </header>
 <main>
@@ -62,11 +62,19 @@
 <p>Open SSH terminals, move files over SFTP and S3, and run database tunnels in one native Mac app.</p>
 <div class="actions">
 <a class="cta" download href="Shurongo-0.1.0-beta.1-macOS-universal.zip"><svg class="icon"><use href="#apple"/></svg>Download for Mac</a>
-<a class="secondary" href="#workspace">Try the preview <svg class="icon"><use href="#down"/></svg></a>
+<a class="secondary" href="#workspace">See the app <svg class="icon"><use href="#down"/></svg></a>
 </div>
+<a class="repo-link" href="https://github.com/ponickkhan/Shurongo"><svg class="icon" aria-hidden="true"><use href="#shell"/></svg>Open source on GitHub ↗</a>
 <div class="meta">macOS 14+ <span>·</span> Apple silicon &amp; Intel <span>·</span> <a href="#release">Unnotarized beta</a></div>
 </section>
-<section id="workspace" class="showcase wrap" aria-label="Interactive workspace preview">
+<section id="workspace" class="showcase wrap" aria-label="Workspace preview">
+<div class="gallery">
+<input type="radio" id="shot-hosts" name="preview" checked><label for="shot-hosts">Hosts</label>
+<input type="radio" id="shot-tunnels" name="preview"><label for="shot-tunnels">Port forwarding</label>
+<input type="radio" id="shot-demo" name="preview"><label for="shot-demo">Try demo</label>
+<figure class="capture hosts-shot"><a class="frame" href="hosts.png"><img src="hosts.png" alt="Shurongo Hosts in Midnight with six sample SSH, SFTP and S3 connections" width="2240" height="1520"></a><figcaption>Hosts · Midnight theme · Sample connections</figcaption></figure>
+<figure class="capture tunnel-shot"><a class="frame" href="tunnels.png"><img src="tunnels.png" alt="Shurongo Port forwarding in Clean with three saved database and metrics tunnels" width="2240" height="1520"></a><figcaption>Port forwarding · Clean theme · Sample connections</figcaption></figure>
+<div class="simulation">
 <div class="frame">
 <div class="app" id="demo">
 <div class="bar">
@@ -164,6 +172,7 @@
 </div>
 <div class="caption"><span id="caption" aria-live="polite">Pause a sample S3 download or switch to another workspace view.</span><span>Simplified Beta 1 demo · Sample data only</span></div>
 <noscript>The interactive demo needs JavaScript. The download and FAQ work without it.</noscript>
+</div></div>
 </section>
 </div>
 <section class="lower wrap" id="faq">
@@ -191,6 +200,6 @@
 </div>
 </section>
 </main>
-<footer class="wrap"><a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a><a href="BETA.md">Beta notes</a><a href="SECURITY.md">Privacy</a><a href="#top">Back to top ↑</a></footer>
+<footer class="wrap"><a class="brand" href="#top"><img src="../Assets/Shurongo-Midnight.png" alt="">Shurongo</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a><a href="../LICENSE">MIT license</a><a href="BETA.md">Beta notes</a><a href="SECURITY.md">Privacy</a><a href="#top">Back to top ↑</a></footer>
 </body>
 </html>

@@ -4,4 +4,4 @@ The terminal renderer in `Terminal/xterm.js` bundles xterm.js and FitAddon with 
 
 The macOS OpenSSH tools are invoked from the operating system. They are not distributed in this archive.
 
-The terminal license applies to the identified third-party components. No repository-wide license is granted by this notice.
+The terminal license applies to the identified third-party components. Shurongo is distributed under the [MIT license](LICENSE).

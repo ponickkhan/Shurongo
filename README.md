@@ -1,12 +1,16 @@
 <p align="center"><img src="Assets/Shurongo-Midnight.png" width="108" alt="Shurongo"></p>
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>SSH terminals, SFTP, Amazon S3 and database tunnels for Mac</strong></p>
-<p align="center">Beta 1 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
+<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 1 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
 <p align="center"><a href="BETA.md">Download &amp; installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
 
 Save an SSH host once. Open a shell in your project directory, browse files in a separate pane or forward a database port without a terminal tab. Shurongo uses SwiftUI, system OpenSSH and a local terminal renderer. S3 works without the AWS CLI.
 
 > **Beta preview** · Use a test account and disposable data. The local preview is ad hoc signed and has not been notarized by Apple. macOS may block launch. See [Beta 1 notes](BETA.md) before installing.
+
+<img src="site/hosts.png" alt="Shurongo’s Hosts workspace in Midnight with sample SSH, SFTP and Amazon S3 connections">
+
+Shurongo takes its name from the Bangla word **সুড়ঙ্গ**, meaning tunnel.
 
 ## Explore the workspace
 

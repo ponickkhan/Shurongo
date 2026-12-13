@@ -3,6 +3,7 @@
 Assets/Shurongo-Midnight.icns
 Assets/Shurongo-Midnight.png
 BETA.md
+LICENSE
 NOTICE.md
 README.md
 SECURITY.md
@@ -49,7 +50,9 @@ scripts/audit.py
 scripts/release-files.txt
 scripts/release.sh
 scripts/site.sh
+site/hosts.png
 site/index.html
 site/preview.js
 site/style.css
+site/tunnels.png
 test.sh
