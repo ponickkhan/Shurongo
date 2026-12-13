@@ -23,7 +23,7 @@ RULES = {
     'bearer token': rb'(?i)Bearer [A-Za-z0-9_.+/=-]{20,}',
     'user directory': rb'/(?:Users|home)/[^\s/]+/|/(?:private/)?var/(?:folders)/[a-z0-9]{2}/',
 }
-FORBIDDEN = re.compile(r'(?i)(?:^|/)(?:\.git/|\.ssh/|\.aws/|\.env(?:\.|$)|\.DS_Store|\._|__MACOSX/|id_(?:rsa|ed25519|ecdsa)|credentials$)|\.(?:key|pem|p12|pfx|cer|ppk|log|sqlite|db|keychain-db)$')
+FORBIDDEN = re.compile(r'(?i)(?:^|/)(?:\.git/|\.ssh/|\.aws/|\.env(?:\.|$)|\.DS_Store|\._|__MACOSX/|id_(?:rsa|ed25519|ecdsa)|known_hosts|authorized_keys|credentials(?:\.|$)|\.netrc|secrets\.)|\.(?:key|pem|p12|pfx|p8|cer|crt|ppk|pub|kdbx|jks|log|sqlite|db|keychain-db)$')
 def require(condition, reason):
     if not condition:
         sys.exit('Audit failed: ' + reason)
