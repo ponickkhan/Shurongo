@@ -12,7 +12,7 @@ Use `bash publish.sh --check` after staging changes for local source and site ch
 
 For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
 
-The first signed publication creates an Ed25519 key in the publishing Mac’s login Keychain. Keep using that Mac. The key is device-only. Losing it requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
+The first signed publication creates an Ed25519 key in the publishing Mac’s login Keychain. Keep using that Mac. Access follows the login Keychain’s permissions and lock state. Losing it requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
 
 The publisher tests, builds both CPU architectures concurrently, checks the package and runs the sharing smoke test against a disposable loopback relay. It signs the final ZIP, creates a compressed DMG with an Applications link and verifies all five public assets before updating the cask and Pages. It never force-pushes. Repeating the command reuses a matching archive after validating the source fingerprint, signing key and package checksum. Keep the build cache and original release ZIP and DMG until publishing finishes. Never replace a public asset with a different build of the same version.
 
@@ -26,7 +26,8 @@ Edit the [cask template](../scripts/homebrew/Casks/shurongo.rb) and [tap README]
 
 - Use `depends_on macos: :sonoma` for macOS 14 or later. Homebrew 7 deprecates string comparisons such as `">= :sonoma"` and the `verified:` URL parameter.
 - Remove Ruby `preflight`, `postflight`, `uninstall_preflight` and `uninstall_postflight` blocks. Shurongo needs only the `app` artifact. For other requirements, review the [declarative steps in the Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).
-- Keep any first-launch workaround in `caveats`. Never run it during installation. Remove obsolete `--no-quarantine` examples. Update the caveats and install guides when Apple notarization starts.
+- Preserve Gatekeeper checks. Explain the macOS Open Anyway flow for verified copies and the ZIP signature check.
+- Beta 9.1 uses `v0.1.1-beta.9` so older updaters can parse it. Use `v0.1.1-beta.10` or higher next.
 - Keep the release version and SHA-256 pinned. Review every `zap` path before release. Leave SSH keys and Keychain items alone.
 
 Run these checks against the tap containing the candidate cask. Confirm that the reported version and checksum match the intended ZIP.

@@ -52,6 +52,7 @@ Sources/Shurongo.swift
 Sources/SoftwareUpdate.swift
 Sources/Storage.swift
 Sources/SystemBadge.swift
+Sources/TerminalMount.swift
 Sources/TerminalSettings.swift
 Sources/TextFile.swift
 Sources/Transfers.swift
@@ -91,6 +92,7 @@ Tests/UpdateSmoke.swift
 ThirdParty/croc-LICENSE
 Tools/SignUpdate.swift
 Tools/Updater.swift
+Tools/VerifyUpdate.swift
 build.sh
 docs/Accounts.md
 docs/Beta7-Validation.md
@@ -108,6 +110,7 @@ scripts/homebrew/Casks/shurongo.rb
 scripts/homebrew/README.md
 scripts/release-files.txt
 scripts/release.sh
+scripts/share-helper-check.sh
 scripts/share-helper.sh
 scripts/site.sh
 site/account-light.png

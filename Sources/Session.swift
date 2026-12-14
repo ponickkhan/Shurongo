@@ -14,6 +14,23 @@ enum SessionPhase:String {
     }
 }
 
+private struct PasteReview:View {
+    let preview:String
+    @State private var revealed = false
+    var body:some View {
+        Group {
+            if revealed {
+                ScrollView {
+                    Text(verbatim:preview).font(.system(.body,design:.monospaced))
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }.padding(8).background(.quaternary,in:RoundedRectangle(cornerRadius:6))
+            } else {
+                Button("Review pasted text") { revealed = true }
+            }
+        }.frame(width:340,height:112)
+    }
+}
+
 private final class TerminalWebView: WKWebView {
     weak var session: Session?
     override func mouseDown(with event: NSEvent) {
@@ -23,7 +40,7 @@ private final class TerminalWebView: WKWebView {
     override func keyDown(with event: NSEvent) {
         // While AppKit installs the field editor or moves to a result, never
         // give an outgoing pane a chance to interpret search keys as commands.
-        if let session, let search = session.owner?.search, !search.acceptsKeys(session) { return }
+        guard let session,session.owner?.search.acceptsKeys(session) == true else { return }
         super.keyDown(with:event)
     }
 
@@ -221,7 +238,10 @@ private final class TerminalWebView: WKWebView {
             reportedFolder = host?.reportedDirectory(directory)
             return
         }
-        if let input = body["input"] as? String { receiveInput(input,paste:body["paste"] as? Bool == true); return }
+        if let input = body["input"] as? String {
+            receiveInput(input,paste:body["paste"] as? Bool == true,reply:body["reply"] as? Bool == true)
+            return
+        }
         guard let cols = body["cols"] as? Int32, let rows = body["rows"] as? Int32,
               (3...4096).contains(cols), (2...4096).contains(rows) else { return }
         if started {
@@ -254,8 +274,30 @@ private final class TerminalWebView: WKWebView {
         if !paste && ["\r","\n","\u{1b}\r"].contains(input) { return false }
         return input.rangeOfCharacter(from:.newlines) != nil
     }
-    private func receiveInput(_ input:String,paste:Bool) {
-        guard !awaitingPaste else { return }
+    static func pastePreview(_ input:String) -> String {
+        // Bound rendering cost, show line endings, and escape invisible formatting.
+        let prefix = input.unicodeScalars.prefix(1024)
+        var result = ""
+        for scalar in prefix {
+            switch scalar {
+            case "\r","\n": result += "↵\n"
+            case "\t": result += "⇥"
+            default:
+                if CharacterSet.controlCharacters.contains(scalar) || scalar.properties.generalCategory == .format {
+                    result += scalar.escaped(asASCII:true)
+                } else { result.unicodeScalars.append(scalar) }
+            }
+        }
+        if prefix.endIndex != input.endIndex { result += "\n… Preview truncated" }
+        return result
+    }
+    private func receiveInput(_ input:String,paste:Bool,reply:Bool) {
+        guard !closed,!awaitingPaste else { return }
+        // A WebKit message can arrive after a tab, project or split changed.
+        // Terminal status replies still belong to the PTY that requested them.
+        if !reply || paste {
+            guard owner?.search.acceptsKeys(self) == true,web.window?.isKeyWindow == true else { return }
+        }
         if input.rangeOfCharacter(from:.newlines) != nil { reportedFolder = nil }
         guard Self.needsConfirmation(input,paste:paste,environment:host?.environment) else {
             shell.send(input)
@@ -267,7 +309,10 @@ private final class TerminalWebView: WKWebView {
         let state = phase
         let alert = NSAlert()
         alert.messageText = "Paste multiple lines into production?"
-        alert.informativeText = "The paste contains a line break. Commands may run immediately on "+host.address+"."
+        alert.informativeText = "Commands may run immediately on "+host.projectAddress+"."
+        let review = NSHostingView(rootView:PasteReview(preview:Self.pastePreview(input)))
+        review.frame.size = review.fittingSize
+        alert.accessoryView = review
         alert.addButton(withTitle:"Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle:"Paste")
         alert.beginSheetModal(for:window) { [weak self,weak window] response in
@@ -279,7 +324,7 @@ private final class TerminalWebView: WKWebView {
         }
     }
     func insert(_ text:String) {
-        guard !closed, started, Snippet.allowed(text) else { return }
+        guard !closed, started, owner?.search.acceptsKeys(self) == true, Snippet.allowed(text) else { return }
         web.window?.makeFirstResponder(web)
         web.callAsyncJavaScript("window.activate(); window.insertSnippet(command)",arguments:["command":text],in:nil,in:.page)
     }
@@ -311,15 +356,10 @@ private final class TerminalWebView: WKWebView {
 
 struct TerminalView: NSViewRepresentable {
     let session: Session
-    func makeNSView(context:Context) -> WKWebView {
-        let web = session.web
-        DispatchQueue.main.async {
-            guard let search = session.owner?.search, search.shouldFocus(session) else { return }
-            search.focus(session)
-        }
-        return web
+    func makeNSView(context:Context) -> TerminalMount {
+        TerminalMount(session:session,search:session.owner?.search)
     }
-    func updateNSView(_ view:WKWebView,context:Context) {}
+    func updateNSView(_ view:TerminalMount,context:Context) {}
 }
 
 @MainActor final class FileTab:Identifiable {

@@ -20,37 +20,79 @@ struct VaultError:LocalizedError {
     }
 }
 
-enum VaultKeychain {
-    private static func query(_ id:UUID) -> [String:Any] {
+// The ad hoc build uses the same macOS file-based Keychain as previous releases.
+// Access follows that keychain's lock state and ACLs. Data Protection accessibility
+// classes do not apply here. Keep service/account stable for all CRUD operations.
+enum MacKeychain {
+    static func query(service:String,account:String) -> [String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"local.shurongo.workspace.s3",
-         kSecAttrAccount as String:id.uuidString]
+         kSecUseDataProtectionKeychain as String:false,
+         kSecAttrService as String:"local.shurongo.workspace."+service,
+         kSecAttrAccount as String:account]
     }
-    static func save(_ keys:SessionKeys, id:UUID) throws {
+}
+
+struct S3BindingError:LocalizedError {
+    var errorDescription:String? {
+        "These keys can’t be verified for this server. Check the address and enter your keys again."
+    }
+}
+
+enum VaultKeychain {
+    private struct Record:Codable {
+        let version:Int
+        let connection:UUID
+        let provider:Provider
+        let endpoint:String
+        let access:String
+        let secret:String
+        let token:String
+    }
+    private static func query(_ id:UUID) -> [String:Any] {
+        MacKeychain.query(service:"s3",account:id.uuidString)
+    }
+    static func encode(_ keys:SessionKeys,id:UUID,for location:Location) throws -> Data {
         try keys.validate()
-        let data = try JSONEncoder().encode([keys.access,keys.secret,keys.token])
+        guard location.provider == .s3 else { throw S3BindingError() }
+        let endpoint = location.endpoint ?? ""
+        try S3Client.validateEndpoint(endpoint)
+        return try JSONEncoder().encode(Record(version:1,connection:id,provider:.s3,endpoint:endpoint,
+                                              access:keys.access,secret:keys.secret,token:keys.token))
+    }
+    static func save(_ keys:SessionKeys,id:UUID,for location:Location) throws {
+        let data = try encode(keys,id:id,for:location)
         var request = query(id)
         request[kSecValueData as String] = data
         request[kSecAttrLabel as String] = "Shurongo • Amazon S3"
-        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         var status = SecItemAdd(request as CFDictionary,nil)
         if status == errSecDuplicateItem {
             status = SecItemUpdate(query(id) as CFDictionary,[kSecValueData as String:data] as CFDictionary)
         }
         guard status == errSecSuccess else { throw VaultError(status:status) }
     }
-    static func read(_ id:UUID) throws -> SessionKeys {
+    static func read(_ id:UUID,for location:Location) throws -> SessionKeys {
         var request = query(id)
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary,&result)
-        return try decode(status:status,data:result as? Data)
+        return try decode(status:status,data:result as? Data,id:id,for:location)
     }
-    static func decode(status:OSStatus,data:Data?) throws -> SessionKeys {
+    static func decode(status:OSStatus,data:Data?,id:UUID,for location:Location) throws -> SessionKeys {
         guard status == errSecSuccess else { throw VaultError(status:status) }
-        guard let data,let values = try? JSONDecoder().decode([String].self,from:data),
-              values.count == 3 else { throw VaultError(status:errSecDecode) }
-        let keys = SessionKeys(access:values[0],secret:values[1],token:values[2])
+        guard let data else { throw VaultError(status:errSecDecode) }
+        // Legacy arrays have no trusted destination. Never infer one from editable preferences.
+        let decoder = JSONDecoder()
+        guard let record = try? decoder.decode(Record.self,from:data) else {
+            if let legacy = try? decoder.decode([String].self,from:data),legacy.count == 3,
+               !legacy[0].isEmpty,!legacy[1].isEmpty { throw S3BindingError() }
+            throw VaultError(status:errSecDecode)
+        }
+        let endpoint = location.endpoint ?? ""
+        guard record.version == 1,record.connection == id,record.provider == .s3,
+              location.provider == .s3,record.endpoint.utf8.elementsEqual(endpoint.utf8)
+        else { throw S3BindingError() }
+        try S3Client.validateEndpoint(endpoint)
+        let keys = SessionKeys(access:record.access,secret:record.secret,token:record.token)
         guard (try? keys.validate()) != nil else { throw VaultError(status:errSecDecode) }
         return keys
     }
@@ -63,9 +105,7 @@ enum VaultKeychain {
 // Distinct service and endpoint binding prevent credential reuse after an address change.
 enum SFTPKeychain {
     private static func query(_ id:UUID) -> [String:Any] {
-        [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"local.shurongo.workspace.sftp",
-         kSecAttrAccount as String:id.uuidString]
+        MacKeychain.query(service:"sftp",account:id.uuidString)
     }
     static func save(_ password:String,id:UUID,host:Host) throws {
         try FileLogin.validatePassword(password)
@@ -73,7 +113,6 @@ enum SFTPKeychain {
         var request = query(id)
         request[kSecValueData as String] = data
         request[kSecAttrLabel as String] = "Shurongo • SFTP"
-        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         var status = SecItemAdd(request as CFDictionary,nil)
         if status == errSecDuplicateItem {
             status = SecItemUpdate(query(id) as CFDictionary,[kSecValueData as String:data] as CFDictionary)

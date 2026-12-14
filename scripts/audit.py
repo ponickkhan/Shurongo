@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the release allowlist, staged Git objects and extracted release data. Never print matched values."""
 import argparse
+import hashlib
 import plistlib
 from firebase_config import configuration
 import math
@@ -30,7 +31,16 @@ def require(condition, reason):
     if not condition:
         sys.exit('Audit failed: ' + reason)
 
+# Exact vendored assets. Verify both source and the files inside the final app.
+RENDERER = {
+    'Terminal/xterm.js': 'b23c1ec29a6108d85f9cfdc5ed1fa8502cb23b858cec500ad61eb81935a5ffa2',
+    'Terminal/xterm.css': '0dd60056134e6a2994a86b59a1e9789b9f04e92924da109aef8c923acaf08ce5',
+}
+
 def check(name, data):
+    for asset,digest in RENDERER.items():
+        if name in (asset,BUNDLE+'Resources/'+asset):
+            require(hashlib.sha256(data).hexdigest() == digest, 'unreviewed renderer asset ' + name)
     require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
     if name == BUNDLE+'Info.plist':
         # Only the Firebase Apple API key supplied to this build is a public client identifier.

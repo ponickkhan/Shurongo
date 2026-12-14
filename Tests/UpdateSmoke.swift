@@ -61,6 +61,13 @@ import CryptoKit
             ["tag_name":tag,"draft":draft,"prerelease":beta,"html_url":"https://example.invalid",
              "assets":[["name":"Shurongo-"+tag.dropFirst()+"-macOS-universal.zip","state":state]]]
         }
+        let beta9 = ReleaseVersion("v0.1.0-beta.9")!
+        let patch = ReleaseVersion("v0.1.1-beta.9")!
+        let patchFeed = try JSONSerialization.data(withJSONObject:[item(patch.tag,true),item(beta9.tag,true)])
+        let availablePatch = try ReleaseVersion.newest(in:patchFeed,after:beta9)
+        precondition(availablePatch == patch && patch.label.contains("Beta 9.1"))
+        precondition(patch < ReleaseVersion("v0.1.1-beta.10")!)
+        print("PASS Beta 9 discovers the Beta 9.1 security update")
         for bad in ["v1.0.0-beta.0","v1.0.0-beta.2/other","v1.1","v1.02.3","v0.1.0\n","v1.0.0-rc.1"] {
             precondition(ReleaseVersion(bad) == nil)
         }
@@ -99,6 +106,7 @@ import CryptoKit
         func caskFixture(_ number:String) -> Data {
             Data("cask \"shurongo\" do\n  version \"\(number)\"\nend\n".utf8)
         }
+        precondition(ReleaseRequest.newerCask(caskFixture("0.1.1-beta.9"),after:beta9) == patch)
         let available = caskFixture("0.1.0-beta.6")
         precondition(ReleaseRequest.newerCask(available,after:stable) == nil)
         precondition(ReleaseRequest.newerCask(caskFixture("0.1.0-beta.5"),after:installedBeta) == nil)

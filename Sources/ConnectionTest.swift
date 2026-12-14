@@ -77,7 +77,7 @@ private struct ConnectionTest:View {
                     let request = location
                     try await Task.detached {
                         var storage = request
-                        if let savedID { storage.credentials = try VaultKeychain.read(savedID) }
+                        if let savedID { storage.credentials = try VaultKeychain.read(savedID,for:storage) }
                         try S3Client(storage,control:listing.network).checkFolder(storage.path)
                     }.value
                     status = "S3 accepted the listing request."

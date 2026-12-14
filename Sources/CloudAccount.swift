@@ -210,9 +210,7 @@ struct RememberedLogin {
     private var flag:String { "restoreLogin."+account }
     var enabled:Bool { UserDefaults.standard.bool(forKey:flag) }
     private var query:[String:Any] {
-        [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"local.shurongo.workspace.firebase",
-         kSecAttrAccount as String:account]
+        MacKeychain.query(service:"firebase",account:account)
     }
     func read() throws -> String {
         var request = query
@@ -229,7 +227,6 @@ struct RememberedLogin {
         let value = [kSecValueData as String:Data(token.utf8)]
         var request = query.merging(value) { _,new in new }
         request[kSecAttrLabel as String] = "Shurongo account"
-        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         var status = SecItemAdd(request as CFDictionary,nil)
         if status == errSecDuplicateItem {
             status = SecItemUpdate(query as CFDictionary,value as CFDictionary)

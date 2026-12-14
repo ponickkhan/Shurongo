@@ -25,15 +25,20 @@ cp -X Terminal/Studio/.zshrc "$app/Resources/Terminal/Studio/.zshrc"
 for file in LICENSE index.html search.js session.js xterm.css xterm.js; do
   cp -X "Terminal/$file" "$app/Resources/Terminal/$file"
 done
-bash scripts/share-helper.sh "$app" "${archs[@]}"
-helper="$app/Helpers/croc"
-if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
-  codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$helper"
+if [[ $# == 1 && $1 == --without-share ]]; then
+  echo "Local preview only. Share is disabled."
+  mkdir -p "$app/Helpers"
 else
-  codesign --force --options runtime --sign - "$helper"
+  bash scripts/share-helper.sh "$app" "${archs[@]}"
+  helper="$app/Helpers/croc"
+  if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
+    codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$helper"
+  else
+    codesign --force --options runtime --sign - "$helper"
+  fi
+  codesign --verify --strict "$helper"
+  "$helper" --version
 fi
-codesign --verify --strict "$helper"
-"$helper" --version
 compile_arch() {
   local arch="$1" target start=$SECONDS
   echo "Building Shurongo for ${arch}..."
@@ -90,9 +95,9 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>Shurongo</string>
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>ShurongoReleaseTag</key><string>v0.1.0-beta.9</string>
-<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>0.1.1</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.9</string>
+<key>CFBundleVersion</key><string>10</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

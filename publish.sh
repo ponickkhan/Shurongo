@@ -135,6 +135,7 @@ with tempfile.TemporaryDirectory() as work:
     run('codesign','--verify','--deep','--strict',app)
     for name in ['MacOS/Shurongo','Helpers/croc','Helpers/ShurongoUpdater']:
         run('lipo',app/'Contents'/name,'-verify_arch','arm64','x86_64')
+    run('bash','scripts/share-helper-check.sh',app/'Contents/Helpers/croc','arm64','x86_64')
     info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp)
@@ -159,7 +160,7 @@ with tempfile.TemporaryDirectory() as work:
     require(git('rev-parse',tag)==commit,'Local tag mismatch.')
     run('git','push','--atomic','origin',commit+':refs/heads/main','refs/tags/'+tag)
     if sp.run(['gh','release','view',tag,'-R',repo],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
-        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title','Shurongo '+version+' for macOS','--notes-file',tmp/'notes')
+        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title',('Shurongo Beta 9.1 for macOS' if tag=='v0.1.1-beta.9' else 'Shurongo '+version+' for macOS'),'--notes-file',tmp/'notes')
     status=json.loads(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease,assets'))
     require(status['isPrerelease'] and not status['isDraft'],'Check the prerelease status on GitHub before retrying.')
     existing={asset['name'] for asset in status['assets']}

@@ -23,9 +23,5 @@ cask "shurongo" do
       System Settings → Privacy & Security → Open Anyway
     next to Shurongo and confirm when prompted.
     Stop if macOS reports malware or damage.
-
-    Alternatively, for a trusted copy in /Applications, this command
-    removes quarantine from Shurongo and its contents.
-      xattr -dr com.apple.quarantine /Applications/Shurongo.app
   EOS
 end

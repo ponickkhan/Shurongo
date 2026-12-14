@@ -43,9 +43,24 @@
   screen.addEventListener('paste',markPaste,true);
   screen.addEventListener('drop',markPaste,true);
   screen.addEventListener('beforeinput',event => {
+    markGesture();
     if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') markPaste();
   },true);
-  terminal.onData(input => send(paste ? {input,paste:true} : {input}));
+  // xterm also emits device replies through onData when a background PTY
+  // asks for status. Never classify a paste, key, IME event or snippet as a reply.
+  let gesture = false;
+  function markGesture() {
+    gesture = true;
+    setTimeout(() => { gesture = false; },0);
+  }
+  for (const event of ['keydown','input','compositionend']) {
+    screen.addEventListener(event,markGesture,true);
+  }
+  terminal.onData(input => {
+    if (paste) send({input,paste:true});
+    else if (!gesture && /^\x1b(?:\[[?>0-9;]*[cnR]|\][0-9;]+rgb:[0-9a-f/]+\x1b\\)$/.test(input)) send({input,reply:true});
+    else send({input});
+  });
   terminal.parser.registerOscHandler(7,location => {
     send({directory:location.length <= 4096 ? location : ''});
     return true;
@@ -82,7 +97,7 @@
     for (let i=0; i<raw.length; i++) bytes[i] = raw.charCodeAt(i);
     terminal.write(bytes, () => resolve(true));
   });
-  window.insertSnippet = command => terminal.paste(command);
+  window.insertSnippet = command => { markPaste(); terminal.paste(command); };
   const graphite = {...terminal.options.theme};
   const palettes = {
     Graphite: graphite,

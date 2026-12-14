@@ -2,6 +2,25 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Verify a release ZIP
+
+Obtain the Ed25519 **public** update key over a separate trusted channel, for example from an administrator who has already verified a previous install. A checksum or key served beside a download cannot independently identify its publisher. If you have no trusted key, publisher identity remains unverified.
+
+Download the ZIP and its matching `.zip.sig` from the release. Keep them together. From a reviewed source checkout, use the expected release tag and a trusted key. This example reads the key from a **previously trusted** installation before replacing it. For a first install, substitute the independently obtained Base64 public key for the first line.
+
+```sh
+publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
+swift Tools/VerifyUpdate.swift v0.1.1-beta.9 ~/Downloads/Shurongo-0.1.1-beta.9-macOS-universal.zip "$publisher"
+```
+
+Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.
+
+## Saved credentials
+
+This build uses the file-based macOS Keychain for SFTP passwords, S3 keys and optional account refresh tokens. Access follows the item's permissions and the Keychain lock state. Locking the screen alone does not guarantee that Keychain is locked. Use session-only credentials if you require that protection.
+
+Beta 9.1 checks the S3 connection ID, provider and exact custom HTTPS endpoint before returning credentials. The default AWS endpoint allows region changes. Older entries have no server binding, so check the destination and enter keys again. **Connect once** leaves the old record untouched. Saving replacement keys updates the existing item.
+
 ## Terminal search
 
 Find across sessions and Follow read normal terminal buffers in the current workspace. Switching projects keeps running sessions and their in-memory search state. A search sends the literal query to included local renderers. They return temporary excerpts and line references. These actions do not write to a shell, start another login or store queries and excerpts in Activity, preferences or connection backups. Excerpts can reveal sensitive output from background tabs. Close the panel before sharing your screen. Closing search leaves the original scrollback and any shell history intact.

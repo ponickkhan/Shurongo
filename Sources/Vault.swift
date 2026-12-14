@@ -185,7 +185,10 @@ struct ConnectionEditor: View {
             Task {
                 defer { checking = false }
                 do {
-                    if let savedID { location.credentials = try await Task.detached { try VaultKeychain.read(savedID) }.value }
+                    if let savedID {
+                        let destination = location
+                        location.credentials = try await Task.detached { try VaultKeychain.read(savedID,for:destination) }.value
+                    }
                     let request = location
                     let account = try await Task.detached { try S3Client(request).accountID() }.value
                     issue = "Signed in to AWS account " + account
@@ -214,7 +217,7 @@ struct ConnectionEditor: View {
                 if item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { item.name = host.hostname }
             }
             let keepKeys = location.provider == .s3 && mode != .profile
-            if let credentials = location.credentials { try VaultKeychain.save(credentials,id:item.id) }
+            if let credentials = location.credentials { try VaultKeychain.save(credentials,id:item.id,for:location) }
             if item.hasKeys && !keepKeys { try VaultKeychain.remove(item.id) }
             location.credentials = nil
             item.group = HostDirectory.groupName(item.group ?? "",among:groups)
@@ -339,13 +342,14 @@ struct S3UnlockSheet:View {
             let saved = try JSONDecoder().decode([SavedConnection].self,from:stored)
             guard saved.contains(where:request.matches) else { throw Failure("This connection changed. Open it again to continue.") }
             let credentials:SessionKeys
+            let destination = entry.location
             if read {
-                credentials = try await Task.detached(priority:.userInitiated) { try VaultKeychain.read(id) }.value
+                credentials = try await Task.detached(priority:.userInitiated) { try VaultKeychain.read(id,for:destination) }.value
             } else {
                 credentials = keys
                 try credentials.validate()
                 if remember {
-                    try await Task.detached(priority:.userInitiated) { try VaultKeychain.save(credentials,id:id) }.value
+                    try await Task.detached(priority:.userInitiated) { try VaultKeychain.save(credentials,id:id,for:destination) }.value
                     if entry.askForKeys == true {
                         var entries = try JSONDecoder().decode([SavedConnection].self,from:stored)
                         guard let index = entries.firstIndex(where:{ request.matches($0) && $0.askForKeys == true }) else {
@@ -366,6 +370,11 @@ struct S3UnlockSheet:View {
             request.pane.load(target,usageID:id)
             tabs.showFiles(opening:request.opening)
             tabs.unlock = nil
+        } catch let error as S3BindingError {
+            entering = true
+            remember = false
+            keys = SessionKeys()
+            issue = error.localizedDescription
         } catch { issue = error.localizedDescription }
     }
 }

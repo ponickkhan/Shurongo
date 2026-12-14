@@ -58,7 +58,7 @@ PYTHON
 }
 suite pty-lifecycle -D TESTING "${common[@]}" Tests/PTYLifecycle.swift
 suite project-smoke -D PROJECT_TEST -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift
-suite search-smoke -parse-as-library Sources/SessionSearch.swift Tests/SearchWorkspaceSmoke.swift
+suite search-smoke -parse-as-library Sources/SessionSearch.swift Sources/TerminalMount.swift Tests/SearchWorkspaceSmoke.swift
 if command -v node >/dev/null; then
   node Tests/SessionSearch.js
   node Tests/TerminalViewport.js

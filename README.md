@@ -1,14 +1,14 @@
 <p align="center"><img src="Assets/Shurongo-Midnight.png" width="108" alt="Shurongo"></p>
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>SSH terminals, SFTP, Amazon S3 and database tunnels for Mac</strong></p>
-<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 9 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
-<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.9">Download Beta 9</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="LICENSE">Open source · MIT</a> &nbsp; · &nbsp; Beta 9.1 &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Apple silicon and Intel</p>
+<p align="center"><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.9">Download Beta 9.1</a> &nbsp;·&nbsp; <a href="BETA.md">Installation</a> &nbsp;·&nbsp; <a href="docs/Guide.md">User guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security and privacy</a></p>
 
 Save an SSH host once. Open a shell in your project directory, browse files in a separate pane or forward a database port without a terminal tab. Shurongo uses SwiftUI, system OpenSSH and a local terminal renderer. S3 works without the AWS CLI.
 
 ## Install on your Mac
 
-**Beta 9 · macOS 14 Sonoma or later · Apple silicon and Intel**
+**Beta 9.1 · macOS 14 Sonoma or later · Apple silicon and Intel**
 
 Shurongo is 100% open source under the [MIT license](https://github.com/ponickkhan/Shurongo/blob/main/LICENSE). It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. [Audit the source](https://github.com/ponickkhan/Shurongo) or [build it yourself](https://github.com/ponickkhan/Shurongo#build-from-source) with Xcode Command Line Tools and Go.
 
@@ -20,38 +20,29 @@ brew install --cask ponickkhan/tap/shurongo
 
 **First launch** — Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
 
+For a manual ZIP install, [verify the publisher signature](https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#verify-a-release-zip) before opening the app.
+
 This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
 
 ### Manual install with a DMG or ZIP
 
-1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256). Save both files in Downloads.
+1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256). Save both files in Downloads.
 2. In Terminal, run the matching command. Continue only if it reports **OK**.
 
    **DMG**
 
    ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256
    ```
 
    **ZIP**
 
    ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256
    ```
 
 3. Open the DMG or extract the ZIP. Drag **Shurongo.app** into **Applications**. Eject the disk image if you used one.
 4. Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
-
-<details>
-<summary>Optional Terminal alternative for a trusted copy</summary>
-
-If macOS can’t verify the developer, this removes the quarantine attribute from Shurongo and its contents. It bypasses the first-open check for this copy.
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Shurongo.app
-```
-
-</details>
 
 ## Updates
 
@@ -65,7 +56,11 @@ brew upgrade --cask ponickkhan/tap/shurongo
 
 [![Shurongo project overview with saved SSH terminals, file locations and a PostgreSQL tunnel](site/overview.png)](https://ponickkhan.github.io/Shurongo/)
 
-## New in Beta 9
+## Upgrading to Beta 9.1
+
+Have your S3 keys available before updating. Verify the server address and re-enter your keys the first time you open each saved S3 connection. Choose **Save replacement keys in macOS Keychain** to remember them. AWS profiles are unchanged.
+
+## Projects in Beta 9
 
 **Projects** keep the tools for one service together. Add a pair of SSH hosts, a Studio shell, several S3 and SFTP locations, and a database tunnel. Opening a project restores the layout offline. Choose **Start workspace** to review what to connect.
 
@@ -102,7 +97,7 @@ Click the icon beside **Account** or choose **Workspace → Appearance**. The su
 
 ## Build from source
 
-Install Apple Command Line Tools with Swift 6. The app builds in Swift 5 language mode. For the bundled sharing helper, install Go and allow the build to fetch pinned croc sources and Go modules. Native development builds can also reuse a matching local croc 11.5.4 executable. Both paths embed the helper in the app. End users need no separate tools.
+Install Apple Command Line Tools with Swift 6. The app builds in Swift 5 language mode. For Share, install Go and allow the build to fetch Go 1.27.5, the pinned croc 11.5.4 source and its modules. The app bundles the helper. For an offline development build without Share, use `bash build.sh --without-share`.
 
 ```sh
 bash test.sh

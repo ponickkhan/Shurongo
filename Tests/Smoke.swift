@@ -9,20 +9,47 @@ func rejects(_ operation: () throws -> Void) {
 @main struct Smoke {
     static func testVault() throws {
         // Never touch a real Keychain during smoke tests.
-        let payload = try JSONEncoder().encode(["fixture-id","fixture-only",""])
-        let decoded = try VaultKeychain.decode(status:errSecSuccess,data:payload)
-        precondition(decoded == SessionKeys(access:"fixture-id",secret:"fixture-only"))
+        let id = UUID()
+        let aws = Location(provider:.s3,path:"")
+        let custom = Location(provider:.s3,path:"",endpoint:"https://store.invalid")
+        let keys = SessionKeys(access:"fixture-id",secret:"fixture-only",token:"temporary")
+        let payload = try VaultKeychain.encode(keys,id:id,for:aws)
+        func read(_ data:Data?,_ location:Location,connection:UUID = id,status:OSStatus = errSecSuccess) throws -> SessionKeys {
+            try VaultKeychain.decode(status:status,data:data,id:connection,for:location)
+        }
+        let decoded = try read(payload,aws)
+        let bound = try VaultKeychain.encode(keys,id:id,for:custom)
+        let restored = try read(bound,custom)
+        precondition(decoded == keys && restored == keys)
+        rejects { _ = try read(payload,aws,connection:UUID()) }
+        rejects { _ = try read(bound,aws) }
+        rejects { _ = try read(payload,custom) }
+        rejects { _ = try read(payload,Location(provider:.sftp)) }
+        rejects { _ = try read(bound,Location(provider:.s3,endpoint:"https://store.invalid:9443")) }
+        rejects { _ = try VaultKeychain.encode(keys,id:id,for:Location(provider:.s3,endpoint:"http://store.invalid")) }
+        let legacy = try JSONEncoder().encode([keys.access,keys.secret,keys.token])
+        for data in [legacy,payload] {
+            do { _ = try read(data,custom); fatalError("Unbound credentials accepted") }
+            catch let error as S3BindingError { precondition(!error.localizedDescription.contains("fixture")) }
+        }
+        for service in ["s3","sftp","firebase"] {
+            let query = MacKeychain.query(service:service,account:id.uuidString)
+            precondition(query[kSecAttrService as String] as? String == "local.shurongo.workspace."+service)
+            precondition(query[kSecUseDataProtectionKeychain as String] as? Bool == false)
+            precondition(query[kSecAttrAccessible as String] == nil)
+        }
+        print("PASS file-based Keychain policy and saved S3 identity, server, provider and legacy rejection")
         let statuses = [errSecUserCanceled,errSecItemNotFound,errSecAuthFailed,errSecInteractionNotAllowed,
                         errSecInteractionRequired,errSecDecode,errSecNotAvailable,errSecMissingEntitlement]
         for status in statuses {
-            do { _ = try VaultKeychain.decode(status:status,data:payload); fatalError("Expected Keychain failure") }
+            do { _ = try read(payload,aws,status:status); fatalError("Expected Keychain failure") }
             catch let error as VaultError {
                 precondition(error.status == status && error.localizedDescription.contains(String(status)))
                 precondition(!error.localizedDescription.contains("fixture"))
             }
         }
         for malformed:Data? in [nil,Data(),Data("[]".utf8),Data(#"["","",""]"#.utf8)] {
-            do { _ = try VaultKeychain.decode(status:errSecSuccess,data:malformed); fatalError("Invalid item accepted") }
+            do { _ = try read(malformed,aws); fatalError("Invalid item accepted") }
             catch let error as VaultError { precondition(error.status == errSecDecode) }
         }
         print("PASS saved S3 credential format, Keychain status handling and redacted errors")

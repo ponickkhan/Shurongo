@@ -110,7 +110,30 @@ import WebKit
         tabs.expandedPane = true
         search.didFocus(a)
         precondition(!search.focus(a) && search.selectedPane === b)
+        // SwiftUI can create the new placement before detaching the old split.
+        // Wait a whole run-loop turn before attaching to expose early focus attempts.
+        let old = TerminalMount(session:b, search:search)
+        split.addSubview(old)
+        let expanded = TerminalMount(session:b, search:search)
+        _ = window.makeFirstResponder(field)
+        try await Task.sleep(for:.milliseconds(25))
+        precondition(window.firstResponder === field)
+        expanded.frame = size
+        split.addSubview(expanded)
+        old.removeFromSuperview()
+        try await Task.sleep(for:.milliseconds(25))
+        precondition(b.web.superview === expanded && window.firstResponder === b.web)
+        ping()
+        precondition(b.web.keys.count == 7 && a.web.keys.isEmpty)
         tabs.expandedPane = false
+        let replacement = TerminalMount(session:b,search:search)
+        split.addSubview(replacement)
+        search.choosePane(a)
+        _ = window.makeFirstResponder(a.web)
+        try await Task.sleep(for:.milliseconds(25))
+        precondition(window.firstResponder === a.web)
+        print("PASS delayed split attachment, outgoing view teardown and newer explicit pane selection")
+        search.choosePane(b)
         _ = window.makeFirstResponder(b.web)
         search.open()
         _ = window.makeFirstResponder(field)

@@ -1,11 +1,11 @@
 # Third-party notices
 
-The terminal renderer in `Terminal/xterm.js` bundles xterm.js and FitAddon with a wrapper adapted for the local web view. The renderer and CSS were obtained from a locally cached Playwright trace viewer. The [xterm.js copyright and MIT permission notice](Terminal/LICENSE) is included in source and under `Contents/Resources/Terminal/LICENSE` in the app.
+The terminal renderer in `Terminal/xterm.js` bundles xterm.js and FitAddon with a wrapper adapted for the local web view. The renderer and CSS were obtained from a locally cached Playwright trace viewer. Exact upstream package versions are unconfirmed. The source and ZIP audit in scripts/audit.py pins both files by SHA-256. The [xterm.js copyright and MIT permission notice](Terminal/LICENSE) is included in source and under `Contents/Resources/Terminal/LICENSE` in the app.
 
 The macOS OpenSSH tools are invoked from the operating system. They are not distributed in this archive.
 
 The terminal license applies to the identified third-party components. Shurongo is distributed under the [MIT license](LICENSE).
 
-Shurongo Beta 5 embeds [croc 11.5.4](https://github.com/schollz/croc/tree/v11.5.4) as a separate executable. Its [MIT license](ThirdParty/croc-LICENSE) is also included in the app under `Contents/Resources/croc-LICENSE`.
+Shurongo embeds [croc 11.5.4](https://github.com/schollz/croc/tree/v11.5.4) as a separate executable. Its [MIT license](ThirdParty/croc-LICENSE) is also included in the app under `Contents/Resources/croc-LICENSE`.
 
 The light and dark [Sign in with Google buttons](https://developers.google.com/identity/branding-guidelines) are provided by Google and used unmodified. The Google name and logo are trademarks of Google LLC.

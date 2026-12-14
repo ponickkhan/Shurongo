@@ -232,6 +232,9 @@ import AppKit
         precondition(bad.problem != nil && right.problem == nil)
         print("PASS offline builder, split, drag reorder, focus, removal and file-only layout")
 
+        let preview = Session.pastePreview("hello\rworld\u{1b}\u{202e}")
+        precondition(preview.hasPrefix("hello↵\nworld") && !preview.contains("\u{1b}") && !preview.contains("\u{202e}"))
+        precondition(Session.pastePreview(String(repeating:"x",count:1025)).hasSuffix("Preview truncated"))
         func confirm(_ input:String,_ paste:Bool = false) -> Bool {
             Session.needsConfirmation(input,paste:paste,environment:.production,defaults:prefs)
         }

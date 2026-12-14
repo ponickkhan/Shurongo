@@ -28,7 +28,11 @@ struct ReleaseVersion: Comparable {
         guard let b = rhs.beta else { return true }
         return a < b
     }
-    var label:String { String(tag.dropFirst()).replacingOccurrences(of:"-beta.",with:" Beta ") }
+    var label:String {
+        // Beta 9 understands only a single integer after "-beta.".
+        if tag == "v0.1.1-beta.9" { return "0.1.1 Beta 9.1" }
+        return String(tag.dropFirst()).replacingOccurrences(of:"-beta.",with:" Beta ")
+    }
     var page:URL { URL(string:"https://github.com/ponickkhan/Shurongo/releases/tag/"+tag)! }
     static var installed:Self? {
         guard let version = Bundle.main.object(forInfoDictionaryKey:"ShurongoReleaseTag") as? String else { return nil }
