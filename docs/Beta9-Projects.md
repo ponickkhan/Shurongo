@@ -78,7 +78,8 @@ Use ⌘F for individual occurrences in the current terminal, including alternate
 ## Release candidate checks
 
 - Both architectures built with optimizations. The app, updater and bundled sharing helper contain Apple silicon and Intel slices. The release suite reported 119 passes. The archive audit, strict ad hoc signature verification and disk image verification passed.
-- The isolated Homebrew 7.0.21 tap passed the installation dry run, cask audit and style checks. The loopback relay test was blocked before transfer by a sandbox restriction on binding a local socket. Repeat it outside the sandbox before distribution.
+- The isolated Homebrew 7.0.21 tap passed the installation dry run, cask audit and style checks.
+- The maintainer ran `Check-Share.command` outside the sandbox against the Beta 9 universal ZIP. The checksum and strict app signature checks passed. The bundled relay transferred two disposable files concurrently over loopback, and both received files matched their sources byte for byte. This test covers local transfers only.
 - The light and dark workflow videos use sample SwiftUI views, with captions and visual highlights. Each runs for 28 seconds. The staged page passed local WebKit checks at 320, 390, 760, 1100 and 1440 points, including the embedded screenshot and direct download link without JavaScript.
 
 ## Remaining live walkthrough
