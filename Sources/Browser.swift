@@ -58,11 +58,11 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     init(_ path: String) { location = Location(path:path); localPath = path }
     private var localPath:String
     private var listing:ListingControl?
-    func browseSFTP(_ location:Location,name:String = "",savedID:UUID? = nil,password:String = "") throws {
+    func browseSFTP(_ location:Location,name:String = "",savedID:UUID? = nil,password:String = "",usageID:UUID? = nil) throws {
         let host = Host(name:name,address:location.account,port:location.sftpPort.map(String.init) ?? "",identityID:location.identityID)
-        try browse(host,folder:location.path,auth:location.passwordLogin == true ? .password(savedID) : .ssh,password:password)
+        try browse(host,folder:location.path,auth:location.passwordLogin == true ? .password(savedID) : .ssh,password:password,usageID:usageID)
     }
-    func browse(_ host:Host,folder:String? = nil,auth:SFTPAuth = .ssh,password:String = "") throws {
+    func browse(_ host:Host,folder:String? = nil,auth:SFTPAuth = .ssh,password:String = "",usageID:UUID? = nil) throws {
         let path = try folder ?? Host.startingFolder(host.filesFolder) ?? "."
         let link = try FileLink(host,auth:auth,password:password)
         let next = Location(provider:.sftp,account:host.address,path:path,sftpPort:UInt16(host.port),
@@ -86,7 +86,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             switch phase {
             case .running:
                 self.loading = false
-                self.load(self.location)
+                self.load(self.location,usageID:usageID)
             case .failed,.stopped:
                 ActivityLog.shared.record(.files,"File session closed",self.location.logTarget,phase == .failed ? .failed : .stopped)
                 self.listing?.cancel()
@@ -124,7 +124,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             if selection.isEmpty && filter.isEmpty { reveal = highlight }
         }
     }
-    func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil) {
+    func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil,usageID:UUID? = nil) {
         guard !loading else { return }
         let control = beginListing()
         let hidden = showHidden
@@ -144,6 +144,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             listing = nil
             do {
                 rows = try result.get()
+                if let usageID { ConnectionArrangement.record(usageID) }
                 if next.provider != .local {
                     ActivityLog.shared.record(.files,reset ? "Opened file location" : "Loaded folder",next.logTarget,.success)
                 }

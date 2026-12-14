@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct SavedConnection: Identifiable, Codable {
     var id = UUID()
@@ -44,6 +45,94 @@ enum DirectoryItem:Identifiable,Codable {
     }
 }
 
+enum ConnectionOrder: String, CaseIterable {
+    case manual = "Manual", recent = "Recently used", frequent = "Most used", name = "Name", group = "Group"
+}
+
+struct ConnectionArrangement: Codable {
+    static let storage = "connections.arrangement.v1"
+    static let tunnelStorage = "tunnels.arrangement.v1"
+    static let keyStorage = "keys.arrangement.v1"
+    static let orderKey = "connections.order.v1"
+    struct Usage: Codable {
+        var count = 0
+        var date = Date.distantPast
+    }
+    var manual = [UUID]()
+    var usage = [UUID:Usage]()
+    var track = true
+    static func decode(_ data: Data?) -> Self {
+        guard let data, let value = try? JSONDecoder().decode(Self.self,from:data) else { return Self() }
+        return value
+    }
+    static var current: Self { decode(UserDefaults.standard.data(forKey:storage)) }
+    static var order: ConnectionOrder {
+        UserDefaults.standard.string(forKey:orderKey).flatMap(ConnectionOrder.init(rawValue:)) ?? .manual
+    }
+    @MainActor static func record(_ id: UUID) {
+        let defaults = UserDefaults.standard
+        let hosts = Host.saved()
+        let files = (try? JSONDecoder().decode([SavedConnection].self,from:defaults.data(forKey:"vault.connections.v1") ?? Data())) ?? []
+        let known = Set(hosts.map(\.id) + files.map(\.id))
+        record(id,known:known,storage:storage,defaults:defaults)
+    }
+    static func record(_ id:UUID,known:Set<UUID>,storage:String,defaults:UserDefaults = .standard) {
+        var value = decode(defaults.data(forKey:storage))
+        guard value.track,known.contains(id) else { return }
+        value.usage = value.usage.filter { known.contains($0.key) }
+        value.usage[id,default:Usage()].count += 1
+        value.usage[id]?.date = Date()
+        if let data = try? JSONEncoder().encode(value) { defaults.set(data,forKey:storage) }
+    }
+    func sorted<Item:Identifiable>(_ items:[Item],by order:ConnectionOrder,title:(Item)->String,
+                                   favorite:(Item)->Bool = { _ in false },group:(Item)->String = { _ in "" }) -> [Item] where Item.ID == UUID {
+        let positions = Dictionary(manual.enumerated().map { ($0.element,$0.offset) },uniquingKeysWith:min)
+        return items.sorted {
+            switch order {
+            case .manual:
+                let a = positions[$0.id] ?? Int.max, b = positions[$1.id] ?? Int.max
+                if a != b { return a < b }
+                if favorite($0) != favorite($1) { return favorite($0) }
+            case .recent, .frequent:
+                let a = usage[$0.id] ?? .init(), b = usage[$1.id] ?? .init()
+                if order == .frequent && a.count != b.count { return a.count > b.count }
+                if a.date != b.date { return a.date > b.date }
+            case .group:
+                let byGroup = group($0).localizedStandardCompare(group($1))
+                if byGroup != .orderedSame { return byGroup == .orderedAscending }
+            case .name: break
+            }
+            let order = title($0).localizedStandardCompare(title($1))
+            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
+        }
+    }
+    // Gaps between cells belong to the nearest edge. Ignore releases outside the collection.
+    static func dropTarget(at point:CGPoint,frames:[UUID:CGRect],excluding source:UUID) -> UUID? {
+        if frames[source]?.contains(point) == true { return nil }
+        var best:UUID?
+        var distance:CGFloat = 15
+        for (id,rect) in frames where id != source && !rect.isEmpty {
+            let dx = max(rect.minX-point.x,point.x-rect.maxX,0)
+            let dy = max(rect.minY-point.y,point.y-rect.maxY,0)
+            let d = hypot(dx,dy)
+            if d < distance { best = id; distance = d }
+        }
+        return best
+    }
+    // Only reorder visible slots. A filtered drag cannot rearrange hidden groups.
+    @discardableResult
+    mutating func move(_ id: UUID, to target: UUID, visible: [UUID], all: [UUID]) -> Bool {
+        guard let from = visible.firstIndex(of:id), let to = visible.firstIndex(of:target), from != to else { return false }
+        var changed = visible
+        changed.insert(changed.remove(at:from),at:to)
+        let slots = Set(visible)
+        guard all.filter({ slots.contains($0) }) == visible else { return false }
+        var next = changed.makeIterator()
+        manual = all.map { slots.contains($0) ? (next.next() ?? $0) : $0 }
+        return true
+    }
+}
+
 struct HostDirectory {
     let groups:[String]
     let results:[DirectoryItem]
@@ -55,7 +144,8 @@ struct HostDirectory {
         return groups.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name
     }
 
-    init(hosts:[Host],files:[SavedConnection],query:String,service:String,group:String?,favorites:Bool) {
+    init(hosts:[Host],files:[SavedConnection],query:String,service:String,group:String?,favorites:Bool,
+         order:ConnectionOrder = .manual, arrangement:ConnectionArrangement = .init()) {
         let all = hosts.map(DirectoryItem.ssh) + files.map(DirectoryItem.file)
         let names = Set(all.map(\.group).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         var seen = Set<String>()
@@ -69,11 +159,8 @@ struct HostDirectory {
         var totals = ["All":scoped.count]
         for item in scoped { totals[item.service,default:0] += 1 }
         counts = totals
-        results = scoped.filter { service == "All" || $0.service == service }.sorted {
-            if $0.favorite != $1.favorite { return $0.favorite }
-            let order = $0.title.localizedStandardCompare($1.title)
-            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
-        }
+        results = arrangement.sorted(scoped.filter { service == "All" || $0.service == service },
+                                     by:order,title:\.title,favorite:\.favorite,group:\.group)
     }
 }
 

@@ -35,6 +35,8 @@ small a,.install a{color:var(--blue);text-decoration:underline;text-underline-of
 .window img{width:100%;height:auto;display:block}
 .window:before{content:"";position:absolute;top:3%;left:1.65%;width:1.05%;aspect-ratio:1;border-radius:50%;background:#ff5f57;box-shadow:1.69cqw 0 #febc2e,3.38cqw 0 #28c840}
 .hero-art,figure{container-type:inline-size;min-width:0}
+.hero-art{width:100%}
+.hero-art img{aspect-ratio:30/19;object-fit:contain}
 .band{background:var(--surface);border-block:1px solid var(--line)}
 .principles{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;padding:43px 0 48px}
 .principles h2{font-size:18px;letter-spacing:-.03em;font-weight:620;margin-bottom:9px}
@@ -73,8 +75,6 @@ summary:hover{text-decoration:underline}
 .install .command{flex-wrap:wrap;gap:8px}
 .install .command code{flex:1 0 min(100%,425px)}
 .install .command button{margin-left:auto}
-.install .two-lines code{flex-basis:100%}
-.install .two-lines button+button{margin-left:0}
 details .command{margin-top:11px}
 .command code{min-width:0;word-break:normal}
 .command button{flex:none}
@@ -114,3 +114,11 @@ header{height:70px;gap:15px}.brand{font-size:18px;gap:6px}.brand img{width:35px;
 figcaption{font-size:12px}.links{font-size:13px}footer{padding:28px 0;gap:10px 17px;font-size:13px}footer span{width:100%}
 }
 @media(max-width:374px){.command code{font-size:12px}.command{padding-inline:9px;gap:6px}.brand{font-size:15px}.brand img{width:32px;height:32px}.actions{gap:10px}small{font-size:12px}}
+.follow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,346px);gap:clamp(40px,8vw,128px);max-width:974px;align-items:center;margin:0 auto 84px}
+.follow h2{font-size:clamp(32px,3.3vw,48px);line-height:1.08;letter-spacing:-.045em;margin:14px 0 22px;text-align:left;text-wrap:balance}
+.follow p{font-size:17px;line-height:1.6;margin-top:14px}
+.follow strong{color:var(--blue);font-size:14px;font-weight:600}
+.follow a{display:block;border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:var(--shadow);cursor:zoom-in}
+.follow img{display:block;width:100%;height:auto}
+.follow kbd{white-space:nowrap}
+@media(max-width:740px){.follow{grid-template-columns:minmax(0,1fr);gap:28px;max-width:470px;margin-bottom:62px}.follow a{width:min(100%,346px);margin:auto}}

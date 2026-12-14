@@ -34,7 +34,7 @@ struct TabPicker:View {
     let manage:()->Void
     private var matches:[Host] {
         let hosts = (try? JSONDecoder().decode([Host].self,from:stored)) ?? []
-        return HostDirectory(hosts:hosts,files:[],query:query,service:"SSH",group:nil,favorites:false)
+        return HostDirectory(hosts:hosts,files:[],query:query,service:"SSH",group:nil,favorites:false,order:ConnectionArrangement.order,arrangement:.current)
             .results.compactMap { if case .ssh(let host) = $0 { return host }; return nil }
     }
     private func local(_ studio:Bool) -> some View {

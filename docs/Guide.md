@@ -1,5 +1,13 @@
 # Shurongo user guide
 
+## First launch
+
+Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
+
+This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
+
+## Connections
+
 Shurongo opens on **Connections**. **Quick SSH** accepts an SSH alias or an address like `alex@example.org:2222`. Choose **New connection → SSH** to save a host. Paste an address into the host field to fill in the username and port, or enter them separately. SFTP also supports a custom port. Choose a saved SSH identity or use OpenSSH configuration for keys and jump hosts. Never enter secrets in host fields. OpenSSH handles authentication interactively. Verify new host fingerprints through a trusted channel.
 
 Use **Save & Connect** to start a session. Opening an active host focuses its terminal. A clean shell exit closes the tab and focuses the other split pane if present. **Disconnect** keeps the terminal visible, and **Reconnect** starts a fresh session with the latest saved settings.
@@ -25,6 +33,12 @@ Press **⌘K** or click the command symbol at the top of the sidebar. Search by 
 Choose **Test connection** in an editor to try the current settings without saving. SSH checks authentication without opening a shell or forwarding ports. Verify any new host fingerprint before accepting it. SFTP opens the starting folder. S3 checks listing access at the selected prefix or bucket list. A successful test does not guarantee write access.
 
 Use **••• → Save as template** to keep a preset on this Mac. Choose **New connection → From template** to reuse or remove it. Review the address, starting folders and identity before saving. Templates exclude passwords and S3 keys.
+
+Drag a saved connection, key or standalone tunnel by its name onto another item. The blue line marks the new position. Drop to save it on this Mac. A filtered move leaves hidden items in place. In Connections, exit **Select** before dragging. You can also choose **••• → Manual order** on a connection.
+
+Use the sort menu in Connections or Port forwarding for **Recently used** (latest successful connection first) or **Most used** (most successful connections first). Background tunnel retries do not add uses. A drag switches that directory to **Manual**. Use **Clear usage history** or turn off **Remember usage on this Mac** in each sort menu.
+
+Switch between **List** and **Grid** in Connections, Keychain, Port forwarding, Activity log, Share transfers and either Files pane. Select files with ⌘-click or ⇧-click. Press ⌘A for all visible files. Long addresses show their full value on hover. The pin on a tunnel indicates menu bar access.
 
 Choose **Select**, then pick connections or use **Select all** for the visible results. Move them to a group, update favorites or duplicate the selection. Bulk copies that need passwords or access keys ask for them when opened.
 
@@ -153,7 +167,7 @@ The bundled xterm.js renderer and FitAddon come from the locally cached Playwrig
 
 ## Terminal workspace
 
-- Click **+** in the tab bar or next to Sessions. Choose **Local zsh** for your usual login shell, **Studio** for the bundled profile or a saved SSH host for a new remote tab. Search by name, address or group. Favorites appear first. Use ↑ and ↓ to select a result and Return to open it. File-only S3 and SFTP hosts are in Files.
+- Click **+** in the tab bar or next to Sessions. Choose **Local zsh** for your usual login shell, **Studio** for the bundled profile or a saved SSH host for a new remote tab. Search by name, address or group. The picker follows the Connections sort order. Use ↑ and ↓ to select a result and Return to open it. File-only S3 and SFTP hosts are in Files.
 - **⌘T** opens the default local profile. **⌥⌘T** always opens Studio. Studio is a separate interactive zsh profile that skips personal startup files. It keeps command history in memory for the current session. Use Tab to complete commands and paths. Inline hints come from a small built-in list. Press → at the end of a line to accept a hint without running it.
 - Studio’s two-line prompt shows the current folder, Git branch in ordinary checkouts, nonzero exit status and elapsed time for commands lasting at least two seconds. The compact option uses one line. Studio settings apply to new local shells. SSH hosts retain their own shell configuration.
 
@@ -163,6 +177,18 @@ The bundled xterm.js renderer and FitAddon come from the locally cached Playwrig
 - Open the sliders button or press **⌘,** for Terminal Settings. Choose a color theme, typeface, size, spacing, cursor style and scrollback. Appearance applies across local and SSH tabs. Reducing scrollback discards older output. Optional fonts must already be installed.
 - **New connection → SSH** and **Edit** can reference an existing identity file. Other hosts can reuse the path. The private key stays on disk. The Keychain toggle opts in to OpenSSH's UseKeychain option. When off, the system SSH configuration applies.
 - Each host can also request one built-in local, remote or dynamic SOCKS forward. Local and dynamic modes request a listener on this Mac’s loopback interface. Remote mode requests loopback on the SSH server, whose configuration controls the final binding. The rule starts with SSH. A binding failure can prevent login. The forwarding label shows the requested configuration, not live tunnel health.
+
+### Find across sessions
+
+1. In a terminal window, press **⇧⌘F**, choose **Workspace → Find Across Sessions**, or search for it with **⌘K**. Use **⌘F** for a single pane or the file editor.
+2. Type literal text. **Aa** turns on case matching. The filter beside the count shows which sessions are included. Choose a host to search all its logins or check individual tabs. Duplicate titles include the tab number.
+3. Use **↑** and **↓** in the field, then press **Return**. Shurongo focuses the source pane and selects the first occurrence. The panel stays open. Press **⇧⌘F** to return to the field or **Escape** in the panel to close it.
+4. For live results, choose **Follow**. You can also select a single-line ID and press **⇧⌘L** or choose **Follow across sessions** in the terminal footer. This starts a new, case-insensitive search across all open terminals in this window. Characters such as `*` and `[` are literal. Blank selections and queries over 512 UTF-16 units are excluded.
+5. Scroll up to read. Choose the new-match count to return to the latest line. **Pause** leaves terminals running. **Resume** checks retained output for missed matches. Editing the text, case or scope returns to a snapshot. Choose **Follow** again when ready.
+
+Existing results appear in tab and buffer order. New lines appear in arrival order. A wrapped line counts once even if the text occurs twice. A service must print the same ID for a match to appear. Only the normal buffer is searched. Returning from a full-screen editor resumes that pane. Files, Activity, background tunnels and other windows are excluded.
+
+The panel keeps up to 500 results with 240 UTF-16 units per excerpt. Older output can expire. If a target changes, use **Search again**. Closing or clearing a source removes its matches. New and reconnected sessions need explicit inclusion. Clear the field or close the panel to discard the query and results. Use care when sharing your screen.
 
 ## Saved file connections
 

@@ -1,6 +1,6 @@
 cask "shurongo" do
-  version "0.1.0-beta.6"
-  sha256 "ea07d3c78dca4f89750cbc3c7e738d289c8728b7b6e4c0952c31731f06a950d2"
+  version "0.1.0-beta.8"
+  sha256 "2d59ee36708a4d737857de8a8b14759e5498b4e65d09e655ea487490f1c2d4fa"
 
   url "https://github.com/ponickkhan/Shurongo/releases/download/v#{version}/Shurongo-#{version}-macOS-universal.zip"
   name "Shurongo"
@@ -18,8 +18,11 @@ cask "shurongo" do
 
   caveats <<~EOS
     Shurongo is ad hoc signed and has not been notarized by Apple.
-    If macOS can't verify the developer, check that you trust this copy
-    before choosing Open Anyway in System Settings > Privacy & Security.
+    First, open Shurongo from Applications. If macOS can't verify the
+    developer and you trust this copy, choose
+      System Settings → Privacy & Security → Open Anyway
+    next to Shurongo and confirm when prompted.
+    Stop if macOS reports malware or damage.
 
     Alternatively, for a trusted copy in /Applications, this command
     removes quarantine from Shurongo and its contents.

@@ -14,6 +14,28 @@ enum SessionPhase:String {
     }
 }
 
+private final class TerminalWebView: WKWebView {
+    weak var session: Session?
+    override func mouseDown(with event: NSEvent) {
+        if let session { session.owner?.search.choosePane(session) }
+        super.mouseDown(with:event)
+    }
+    override func keyDown(with event: NSEvent) {
+        // While AppKit installs the field editor or moves to a result, never
+        // give an outgoing pane a chance to interpret search keys as commands.
+        if let session, let search = session.owner?.search, !search.acceptsKeys(session) { return }
+        super.keyDown(with:event)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncAttachment()
+    }
+    func syncAttachment() {
+        evaluateJavaScript(window == nil ? "window.terminalAttached?.(false)" : "window.terminalAttached?.(true)")
+    }
+}
+
 @MainActor final class Session: NSObject, ObservableObject, Identifiable, WKScriptMessageHandler, WKNavigationDelegate {
     let id = UUID()
     let title: String
@@ -26,12 +48,14 @@ enum SessionPhase:String {
     private var probe:SystemProbe?
     weak var owner:Tabs?
     @Published private(set) var hasOutput = false
-    private var started = false
+    @Published private(set) var canFollow = false
+    private(set) var started = false
     private var login = LoginSignal()
     @Published private(set) var phase = SessionPhase.connecting
     var closed:Bool { phase.ended }
     var label:String { host == nil && phase == .connected ? "Local" : phase.rawValue }
     private var terminalError = false
+    private var grid: (cols:Int32,rows:Int32)?
 
     init(host:Host?, path:String? = nil,studio:Bool? = nil) throws {
         self.host = host
@@ -56,8 +80,9 @@ enum SessionPhase:String {
         directory = path ?? fm.homeDirectoryForCurrentUser.path
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        web = WKWebView(frame:CGRect(x:0,y:0,width:900,height:600),configuration:config)
+        web = TerminalWebView(frame:CGRect(x:0,y:0,width:900,height:600),configuration:config)
         super.init()
+        (web as? TerminalWebView)?.session = self
         web.navigationDelegate = self
         web.setValue(false,forKey:"drawsBackground")
         config.userContentController.add(self,name:"pty")
@@ -78,13 +103,17 @@ enum SessionPhase:String {
     private func terminalFailed() {
         guard !closed else { return }
         terminalError = true
+        owner?.search.unavailable(self)
         stop()
     }
     private func receive(_ bytes:Data,ack:@escaping ()->Void) {
         let visible = host == nil ? bytes : login.consume(bytes)
         if login.connected && phase == .connecting {
             phase = .connected
-            if let host { ActivityLog.shared.record(.ssh,"Connected",host.logTarget,.success) }
+            if let host {
+                ConnectionArrangement.record(host.id)
+                ActivityLog.shared.record(.ssh,"Connected",host.logTarget,.success)
+            }
             probe?.start()
         }
         guard !visible.isEmpty else { ack(); return }
@@ -92,6 +121,7 @@ enum SessionPhase:String {
         display(visible,ack:ack)
     }
     private func finish(_ status:Int32) {
+        owner?.search.remove(self)
         let pending = login.flush()
         if !pending.isEmpty { display(pending) }
         probe = nil
@@ -122,14 +152,29 @@ enum SessionPhase:String {
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard !closed, phase != .disconnecting, message.frameInfo.isMainFrame, let body = message.body as? [String:Any] else { return }
+        if let packet = body["search"] as? [String:Any] { owner?.search.receive(packet,from:self); return }
+        if let valid = body["canFollow"] as? Bool { canFollow = valid; return }
+        if body["focused"] as? Bool == true { owner?.search.didFocus(self); return }
         if let input = body["input"] as? String { shell.send(input); return }
         guard let cols = body["cols"] as? Int32, let rows = body["rows"] as? Int32,
-              (1...4096).contains(cols), (1...4096).contains(rows) else { return }
-        if started { shell.resize(cols,rows); return }
+              (3...4096).contains(cols), (2...4096).contains(rows) else { return }
+        if started {
+            guard web.window != nil, web.bounds.width > 0, web.bounds.height > 0,
+                  grid?.cols != cols || grid?.rows != rows else { return }
+            grid = (cols,rows)
+            shell.resize(cols,rows)
+            return
+        }
         guard body["ready"] as? Bool == true else { return }
+        grid = (cols,rows)
         started = true
+        (web as? TerminalWebView)?.syncAttachment()
+        owner?.search.ready(self)
         NotificationCenter.default.addObserver(self,selector:#selector(applyAppearance),name:.terminalSettingsChanged,object:nil)
         applyAppearance()
+        // A newly mounted view may have become first responder before xterm
+        // installed its input field. Only activate the intended visible pane.
+        if let search = owner?.search, search.shouldFocus(self) { search.focus(self) }
         do {
             try shell.start(args:args,directory:directory,cols:cols,rows:rows,environment:shellEnvironment,deliver:{ [weak self] data,ack in
                 guard let self else { ack(); return }
@@ -164,6 +209,7 @@ enum SessionPhase:String {
     }
     func stop() {
         guard !closed, phase != .disconnecting else { return }
+        owner?.search.remove(self)
         phase = .disconnecting
         if started { shell.stop() } else { finish(0) }
     }
@@ -174,8 +220,8 @@ struct TerminalView: NSViewRepresentable {
     func makeNSView(context:Context) -> WKWebView {
         let web = session.web
         DispatchQueue.main.async {
-            web.window?.makeFirstResponder(web)
-            web.evaluateJavaScript("window.activate?.()")
+            guard let search = session.owner?.search, search.shouldFocus(session) else { return }
+            search.focus(session)
         }
         return web
     }
@@ -187,7 +233,14 @@ struct TerminalView: NSViewRepresentable {
     let left = Browser(fm.homeDirectoryForCurrentUser.path)
     let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
     @Published var palette = false
-    @Published var selected = "Connections"
+    @Published var selected = "Connections" {
+        didSet {
+            if let id = UUID(uuidString:selected), let other = pairs[id] {
+                splitLead[id] = id
+                splitLead[other] = id
+            }
+        }
+    }
     @Published var unlock:S3UnlockRequest?
     @Published var hostSearch = ""
     @Published var hostGroup:String?
@@ -206,17 +259,31 @@ struct TerminalView: NSViewRepresentable {
     func startTunnel(_ tunnel:Tunnel) {
         TunnelManager.shared.start(tunnel,owner:workspaceID)
     }
-    @Published var sessions: [Session] = []
+    lazy var search = SessionSearch(self)
+    @Published var sessions: [Session] = [] {
+        didSet { search.sessionsChanged() }
+    }
     @Published var issue: String?
     @Published var pairs: [UUID:UUID] = [:]
+    private var splitLead: [UUID:UUID] = [:]
+    func reveal(_ source: Session) {
+        selected = (splitLead[source.id] ?? source.id).uuidString
+    }
     @Published var recent: [Recent] = []
     func separate(_ session:Session) {
-        if let other = pairs.removeValue(forKey:session.id) { pairs.removeValue(forKey:other) }
+        if let other = pairs.removeValue(forKey:session.id) {
+            pairs.removeValue(forKey:other)
+            splitLead.removeValue(forKey:session.id)
+            splitLead.removeValue(forKey:other)
+        }
     }
     func pair(_ first:Session,_ second:Session) {
         separate(first); separate(second)
         pairs[first.id] = second.id
         pairs[second.id] = first.id
+        let lead = selected == second.id.uuidString ? second.id : first.id
+        splitLead[first.id] = lead
+        splitLead[second.id] = lead
     }
     func partner(_ session:Session) -> Session? {
         sessions.first { $0.id == pairs[session.id] }
@@ -229,7 +296,7 @@ struct TerminalView: NSViewRepresentable {
         do {
             let browser = pane ?? right
             if browser.location.fileLink?.host != host || !browser.ready {
-                try browser.browse(host)
+                try browser.browse(host,usageID:host.id)
             }
             selected = "Files"
         } catch {

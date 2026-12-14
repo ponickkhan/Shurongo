@@ -520,3 +520,132 @@ struct CopyValueButton:View {
             }
     }
 }
+
+struct DirectoryLayout:View {
+    @Binding var cards:Bool
+    var body:some View {
+        HStack(spacing:2) {
+            layoutButton(false,"List","list.bullet")
+            layoutButton(true,"Grid","square.grid.2x2")
+        }.padding(3).background(Ink.subtle,in:RoundedRectangle(cornerRadius:8))
+    }
+    private func layoutButton(_ grid:Bool,_ title:String,_ symbol:String) -> some View {
+        Button { cards = grid } label: {
+            Image(systemName:symbol).font(.system(size:13,weight:.medium))
+                .frame(width:31,height:27).foregroundStyle(cards == grid ? Ink.white : Ink.quiet)
+                .background(cards == grid ? Ink.panel : .clear,in:RoundedRectangle(cornerRadius:6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(title+" view").accessibilityLabel(title+" view")
+            .accessibilityAddTraits(cards == grid ? .isSelected : [])
+    }
+}
+
+struct DirectorySort:View {
+    @Binding var order:ConnectionOrder
+    @Binding var data:Data
+    let grouped:Bool
+    private var arrangement:ConnectionArrangement { .decode(data) }
+    private func saveArrangement(_ value:ConnectionArrangement) {
+        if let encoded = try? JSONEncoder().encode(value) { data = encoded }
+    }
+    var body:some View {
+        Menu {
+            Picker("Sort",selection:$order) {
+                ForEach(ConnectionOrder.allCases.filter { grouped || $0 != .group },id:\.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.inline)
+            Divider()
+            Toggle("Remember usage on this Mac",isOn:Binding(get:{ arrangement.track },set:{ enabled in
+                var next = arrangement
+                next.track = enabled
+                if !enabled { next.usage = [:] }
+                saveArrangement(next)
+            }))
+            Button("Clear usage history") {
+                var next = arrangement
+                next.usage = [:]
+                saveArrangement(next)
+            }.disabled(arrangement.usage.isEmpty)
+        } label: {
+            Label(order.rawValue,systemImage:"arrow.up.arrow.down")
+        }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(Ink.quiet)
+            .help("Sort connections · Drag a row or card to switch to Manual")
+    }
+}
+
+func directoryColumns(_ cards:Bool,minimum:CGFloat = 300) -> [GridItem] {
+    [GridItem(cards ? .adaptive(minimum:minimum) : .flexible(),spacing:14,alignment:.top)]
+}
+
+private struct DirectoryFrames:PreferenceKey {
+    static var defaultValue:[UUID:CGRect] { [:] }
+    static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {
+        value.merge(nextValue(),uniquingKeysWith:{ _,new in new })
+    }
+}
+
+// Keep moves within the current directory. No connection or key goes to the pasteboard.
+struct DirectoryItems<Item:Identifiable,Cell:View>:View where Item.ID == UUID {
+    let items:[Item]
+    let cards:Bool
+    var framed = true
+    let move:(UUID,UUID)->Void
+    @ViewBuilder let cell:(Item)->Cell
+    @State private var frames = [UUID:CGRect]()
+    @GestureState private var drag:(source:UUID,target:UUID?)?
+    private func item(_ entry:Item) -> some View {
+        let gesture = DragGesture(minimumDistance:5,coordinateSpace:.global)
+            .updating($drag) { value,state,_ in
+                state = (entry.id,ConnectionArrangement.dropTarget(at:value.location,frames:frames,excluding:entry.id))
+            }
+            .onEnded { value in
+                if let target = ConnectionArrangement.dropTarget(at:value.location,frames:frames,excluding:entry.id) {
+                    move(entry.id,target)
+                }
+            }
+        return cell(entry)
+            .contentShape(Rectangle())
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key:DirectoryFrames.self,value:[entry.id:proxy.frame(in:.global)])
+                }
+            }
+            .opacity(drag?.source == entry.id ? 0.5 : 1)
+            .overlay {
+                if let drag,drag.target == entry.id,
+                   let from = items.firstIndex(where:{ $0.id == drag.source }),
+                   let to = items.firstIndex(where:{ $0.id == entry.id }) {
+                    if cards {
+                        Capsule().fill(Ink.accent).frame(width:3).padding(.vertical,8)
+                            .frame(maxWidth:.infinity,alignment:from < to ? .trailing : .leading)
+                            .allowsHitTesting(false)
+                    } else {
+                        Rectangle().fill(Ink.accent).frame(height:2)
+                            .frame(maxHeight:.infinity,alignment:from < to ? .bottom : .top)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .highPriorityGesture(gesture,including:items.count > 1 ? .all : .subviews)
+            .id(entry.id)
+    }
+    private var rows:some View {
+        LazyVStack(spacing:0) {
+            ForEach(items) { entry in
+                item(entry)
+                if items.last?.id != entry.id { DirectoryDivider() }
+            }
+        }
+    }
+    var body:some View {
+        Group {
+            if cards {
+                LazyVGrid(columns:directoryColumns(true),spacing:14) {
+                    ForEach(items) { entry in
+                        if framed { item(entry).directoryPanel() } else { item(entry) }
+                    }
+                }
+            } else if framed { rows.directoryPanel() }
+            else { rows }
+        }.onPreferenceChange(DirectoryFrames.self) { frames = $0 }
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ActivityView:View {
+    @AppStorage("activity.cards") private var cards = false
     @ObservedObject var log = ActivityLog.shared
     @State private var query = ""
     @State private var area:ActivityEvent.Area?
@@ -76,9 +77,17 @@ struct ActivityView:View {
                         Spacer()
                         Text(day.events.count == 1 ? "1 event" : "\(day.events.count) events")
                     }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,16).frame(height:36).background(Ink.field)
-                    ForEach(day.events) { event in
-                        if event.id != day.events.first?.id { DirectoryDivider() }
-                        ActivityRow(event:event,expanded:$expanded)
+                    if cards {
+                        LazyVGrid(columns:directoryColumns(true),spacing:14) {
+                            ForEach(day.events) { event in
+                                ActivityRow(event:event,expanded:$expanded,card:true).directoryPanel()
+                            }
+                        }.padding(14)
+                    } else {
+                        ForEach(day.events) { event in
+                            if event.id != day.events.first?.id { DirectoryDivider() }
+                            ActivityRow(event:event,expanded:$expanded)
+                        }
                     }
                 }
             }.directoryPanel()
@@ -92,6 +101,7 @@ struct ActivityView:View {
                 Text("Activity log").pageTitle()
                 Spacer()
                 SearchBox(text:$query,hint:"Search activity")
+                DirectoryLayout(cards:$cards)
                 Button { export(entries) } label: {
                     Label("Export",systemImage:"square.and.arrow.up")
                 }.buttonStyle(ActionStyle(primary:false)).disabled(entries.isEmpty).help("Export visible events as JSON")
@@ -134,6 +144,7 @@ struct ActivityView:View {
 private struct ActivityRow:View {
     let event:ActivityEvent
     @Binding var expanded:UUID?
+    var card = false
     private var icon:String {
         switch event.area {
         case .ssh: return "terminal"
@@ -159,26 +170,27 @@ private struct ActivityRow:View {
         let open = expanded == event.id
         VStack(spacing:0) {
             Button { expanded = open ? nil : event.id } label: {
+                VStack(alignment:.leading,spacing:10) {
                 HStack(spacing:14) {
                     Text(event.date,format:.dateTime.hour().minute().second()).monospacedDigit()
                         .frame(width:95,alignment:.leading).foregroundStyle(Ink.quiet)
                     Image(systemName:icon).font(.system(size:15)).frame(width:22).foregroundStyle(Ink.symbol)
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(event.action).font(.system(size:14,weight:.medium))
-                        Text(event.area.displayName+"  ·  "+event.target).foregroundStyle(Ink.quiet).truncationMode(.middle)
-                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    if card { Spacer(minLength:0) }
+                    if !card { description }
                     HStack(spacing:6) {
                         Image(systemName:statusIcon).frame(width:16)
                         Text(event.outcome.rawValue)
                     }.foregroundStyle(event.outcome == .failed ? Ink.warning : Ink.quiet).frame(width:86,alignment:.leading)
                     Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption).frame(width:10).foregroundStyle(Ink.quiet)
-                }.lineLimit(1).font(.system(size:12.5)).padding(.horizontal,16).frame(height:60).contentShape(Rectangle())
+                }
+                if card { description }
+                }.lineLimit(1).font(.system(size:12.5)).padding(.horizontal,16).frame(height:card ? 96 : 60).contentShape(Rectangle())
             }.buttonStyle(.plain).modifier(DirectoryHover()).help(open ? "Hide event details" : "Show event details")
             if open {
                 VStack(spacing:8) {
                     DetailLine(label:"Action",value:event.action)
                     DetailLine(label:"Target",value:event.target,monospaced:true)
-                    HStack {
+                    (card ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())) {
                         DetailLine(label:"Time",value:event.date.formatted(.dateTime.year().month().day().hour().minute().second().timeZone()))
                         CopyValueButton(value:summary,label:"Copy event").fixedSize()
                     }
@@ -190,5 +202,11 @@ private struct ActivityRow:View {
                 NSPasteboard.general.setString(summary,forType:.string)
             }
         }
+    }
+    private var description:some View {
+        VStack(alignment:.leading,spacing:4) {
+                        Text(event.action).font(.system(size:14,weight:.medium))
+                        Text(event.area.displayName+"  ·  "+event.target).foregroundStyle(Ink.quiet).truncationMode(.middle)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }

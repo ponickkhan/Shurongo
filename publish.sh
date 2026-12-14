@@ -58,7 +58,10 @@ stamp=Path('build')/(filename+'.json')
 commit=git('rev-parse','HEAD')
 step(1,'Checking '+tag+' and the reviewed source')
 require(git('remote','get-url','origin')==base+'.git','Unexpected origin.')
-require(not git('status','--porcelain'),'Commit reviewed changes before publishing.')
+if sys.argv[1:] == ['--check']:
+    require(not git('diff','--name-only'),'Stage reviewed edits before the local check.')
+else:
+    require(not git('status','--porcelain'),'Commit reviewed changes before publishing.')
 run('python3','scripts/audit.py','--staged','.')
 for file in ['site/index.html','README.md','BETA.md']:
     require(filename in Path(file).read_text(),f'Update the release version in {file}.')
@@ -71,7 +74,7 @@ with tempfile.TemporaryDirectory() as work:
         path=Path(name)
         if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['hosts','files','tunnels','palette','share','select','account','tour']:
+    for shot in ['hosts','files','follow','tunnels','palette','share','select','account','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
@@ -85,9 +88,21 @@ with tempfile.TemporaryDirectory() as work:
         require(href.startswith(('https://','#')) or (pages/href).is_file(),'Missing site file '+href)
     downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"',html))
     require(downloads=={a.name for a in assets if a.suffix!='.sig'},'Check landing page download URLs.')
+    for name in ['style.css','install.js']:
+        require((pages/name).read_text().strip() in html,'Refresh the inline copy of '+name)
+    for anchor in re.findall(r'href="#([^"]+)"',html):
+        require('id="'+anchor+'"' in html,'Missing page section '+anchor)
+    # The first screen must survive a missing or stale external screenshot.
+    hero='data-shot="files" src="files.png" data-light-src="files-light.png"'
+    require(html.count(hero)==1,'Check the primary screenshot and its light variant.')
+    image=base64.b64encode((pages/'files.png').read_bytes()).decode('ascii')
+    html=html.replace(hero,hero.replace('src="files.png"',f'src="data:image/png;base64,{image}"'))
     (pages/'index.html').write_text(html)
+    run('swift','Tests/SitePreview.swift',pages)
     if sys.argv[1:]:
-        shutil.copytree(pages,root/'build/site-preview',dirs_exist_ok=True)
+        preview=root/'build/site-preview'
+        if preview.exists(): shutil.move(preview,tmp/'previous-preview')
+        shutil.copytree(pages,preview)
         print('Local publisher checks passed. No network or Keychain access.')
         sys.exit(0)
     print('Checking GitHub access…')
@@ -178,9 +193,24 @@ with tempfile.TemporaryDirectory() as work:
     for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
     commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
     run('git','push','origin','HEAD:gh-pages',cwd=checkout)
-    for i in range(40):
-        if not sp.run(['curl','-fsL','--max-time','10',site+'?v='+tag,'-o',tmp/'live']).returncode and (tmp/'live').read_text()==html: break
-        print(f'Waiting for Pages ({i+1}/40)…'); time.sleep(10)
-    else: sys.exit('Release and tap published. Check the pending GitHub Pages deployment.')
+    # Check the actual URLs visitors receive, including both theme variants.
+    from concurrent.futures import ThreadPoolExecutor
+    waiting={p.name:digest(p) for p in pages.iterdir() if p.name!='.nojekyll'}
+    waiting['']=waiting['index.html']
+    def deployed(path):
+        target=tmp/('live-'+(path or 'home'))
+        result=sp.run(['curl','-fsSL','--compressed','--proto','=https','--max-time','12',site+path,'-o',target])
+        return result.returncode==0 and digest(target)==waiting[path]
+    deadline=time.monotonic()+420
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        while waiting and time.monotonic()<deadline:
+            paths=[''] if '' in waiting else list(waiting)
+            for path,ok in zip(paths,pool.map(deployed,paths)):
+                if ok: del waiting[path]
+            if not waiting: break
+            if paths==[''] and '' not in waiting: continue
+            print('Waiting for Pages · '+(', '.join(waiting) if '' not in waiting else 'landing page'))
+            time.sleep(10)
+    require(not waiting,'Release and tap published. Pages verification pending for '+', '.join(site+p for p in waiting))
 print(f'Published {tag} in {int(time.monotonic()-start)}s. {site}')
 PY

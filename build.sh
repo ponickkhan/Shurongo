@@ -22,7 +22,7 @@ cp -X Assets/Shurongo-Midnight.png "$app/Resources/Brand.png"
 cp -X Assets/GoogleSignIn{,Dark}@2x.png "$app/Resources/"
 mkdir -p "$app/Resources/Terminal/Studio"
 cp -X Terminal/Studio/.zshrc "$app/Resources/Terminal/Studio/.zshrc"
-for file in LICENSE index.html session.js xterm.css xterm.js; do
+for file in LICENSE index.html search.js session.js xterm.css xterm.js; do
   cp -X "Terminal/$file" "$app/Resources/Terminal/$file"
 done
 bash scripts/share-helper.sh "$app" "${archs[@]}"
@@ -91,8 +91,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>ShurongoReleaseTag</key><string>v0.1.0-beta.7</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>ShurongoReleaseTag</key><string>v0.1.0-beta.8</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

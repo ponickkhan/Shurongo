@@ -1,0 +1,86 @@
+// Run on the exact staged Pages directory, with no server or remote requests.
+import AppKit
+import WebKit
+
+func check(_ condition:Bool,_ message:String) {
+    if !condition { print("Site check failed · "+message); exit(1) }
+}
+let dir = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+let url = dir.appendingPathComponent("index.html")
+let html = try String(contentsOf:url,encoding:.utf8)
+let app = NSApplication.shared
+let panel = NSWindow(contentRect:NSRect(x:0,y:0,width:1440,height:960),styleMask:.borderless,backing:.buffered,defer:false)
+let page = WebView(frame:panel.contentView!.bounds,frameName:nil,groupName:nil)!
+panel.contentView = page
+func js(_ code:String) -> String { page.stringByEvaluatingJavaScript(from:code) ?? "" }
+func expect(_ expression:String,_ label:String) {
+    let end = Date().addingTimeInterval(4)
+    repeat {
+        RunLoop.main.run(until:Date().addingTimeInterval(0.05))
+        if js("String(Boolean("+expression+"))") == "true" { return }
+    } while Date() < end
+    check(false,label+" · "+js("JSON.stringify([innerWidth,document.documentElement.scrollWidth,document.readyState,document.documentElement.dataset.theme])"))
+}
+// An offscreen view can report naturalWidth while its backing store is still blank.
+func verifyPaint(_ width:Int,_ theme:String) {
+    let coords = js("(()=>{const r=hero.getBoundingClientRect();return [r.left,r.top,r.width,r.height].join(',')})()")
+        .split(separator:",").compactMap { Double($0) }
+    check(coords.count==4,"hero bounds")
+    let rep = page.bitmapImageRepForCachingDisplay(in:page.bounds)!
+    let sx = Double(rep.pixelsWide)/page.bounds.width, sy = Double(rep.pixelsHigh)/page.bounds.height
+    for _ in 0..<8 {
+        panel.display()
+        RunLoop.main.run(until:Date().addingTimeInterval(0.12))
+        page.cacheDisplay(in:page.bounds,to:rep)
+        var colors = Set<Int>()
+        // Ignore the border and the decorative traffic lights.
+        for row in 6..<94 {
+            for col in 4..<96 {
+                let x = Int(sx*(coords[0]+coords[2]*Double(col)/100))
+                let y = Int(sy*(coords[1]+coords[3]*Double(row)/100))
+                guard x>=0,y>=0,x<rep.pixelsWide,y<rep.pixelsHigh,
+                      let color=rep.colorAt(x:x,y:y)?.usingColorSpace(.sRGB) else { continue }
+                colors.insert(Int(255*color.greenComponent))
+            }
+        }
+        if colors.count>15 { return }
+    }
+    check(false,"blank hero at \(width) in "+theme)
+}
+page.mainFrame.loadHTMLString(html,baseURL:url)
+expect("document.readyState==='complete' && document.styleSheets.length>0 && typeof paint==='function'","page initialization")
+_ = js("document.querySelectorAll('img[loading]').forEach(i=>i.loading='eager')")
+for mode in ["dark","light"] {
+    _ = js("document.querySelector('[data-mode=\(mode)]').click()")
+    let suffix = mode == "dark" ? "" : "-light"
+    let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('files-light.png')"
+    expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
+    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>0","Follow and brand "+mode)
+    _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
+    expect("document.title==='decoded'","image decoding "+mode)
+    for width in [1440,1100,760,390,320] {
+        panel.setContentSize(NSSize(width:width,height:960))
+        expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && document.querySelector('h1').getBoundingClientRect().height>0 && hero.getBoundingClientRect().height>0","layout \(width) "+mode)
+        if width == 1440 || width == 390 { verifyPaint(width,mode) }
+    }
+    _ = js("document.querySelector('#workspace').scrollIntoView()")
+    for feature in ["hosts","palette","select","files","tunnels","share","account"] {
+        _ = js("document.querySelector('[data-feature=\(feature)]').click()")
+        let src = feature == "files" && mode == "dark" ? "preview.src===hero.src" : "preview.src.endsWith('\(feature)\(suffix).png')"
+        expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
+    }
+    for selector in [".hero-art",".follow","figure"] {
+        _ = js("document.querySelector('\(selector) [data-zoom]').click()")
+        expect("modal.open && enlarged.naturalWidth>0 && !enlarged.hidden","zoom "+selector)
+        _ = js("modal.close()")
+    }
+    _ = js("document.querySelector('#watch').click()")
+    expect("modal.open && !video.hidden && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
+    _ = js("modal.close()")
+    print("PASS "+mode+" site at five widths, hero, Follow, seven gallery images, zoom and tour link")
+}
+// Even without the interactive script the main image and direct install links must render.
+let fallback = html.replacingOccurrences(of:"(?s)<script>.*?</script>",with:"",options:.regularExpression)
+page.mainFrame.loadHTMLString(fallback,baseURL:url)
+expect("typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0","static fallback")
+print("PASS static install link and embedded screenshot")

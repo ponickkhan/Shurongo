@@ -242,7 +242,7 @@ private struct TunnelRoute:View {
             VStack(alignment:.leading,spacing:4) {
                 Text(tunnel.rule.kind == .remote ? "From this Mac" : tunnel.rule.kind == .dynamic ? "Proxy" : "Destination")
                     .foregroundStyle(Ink.quiet)
-                Text(tunnel.destinationLabel).monospaced().lineLimit(2).truncationMode(.middle)
+                Text(tunnel.destinationLabel).monospaced().lineLimit(1).truncationMode(.middle)
                     .frame(minHeight:20).textSelection(.enabled).help(tunnel.destinationLabel)
             }.frame(maxWidth:.infinity,alignment:.leading)
         }.font(.system(size:12.5))
@@ -255,6 +255,7 @@ struct TunnelRow:View {
     let edit:()->Void
     let duplicate:()->Void
     let remove:()->Void
+    var card = false
     @EnvironmentObject private var tabs:Tabs
     private var run:TunnelRun? { TunnelManager.shared.runs[tunnel.id] }
     private var status:String {
@@ -290,59 +291,74 @@ struct TunnelRow:View {
                 .rowOptions(tunnel.title)
         }.buttonStyle(ActionStyle(primary:false)).fixedSize()
     }
+    private var identity:some View {
+        HStack(spacing:10) {
+            Image(systemName:tunnel.database ? "cylinder.split.1x2" : tunnel.rule.kind == .dynamic ? "network" : "arrow.left.arrow.right")
+                .font(.system(size:17)).frame(width:23).foregroundStyle(Ink.symbol)
+            VStack(alignment:.leading,spacing:4) {
+                HStack(spacing:5) {
+                    Text(tunnel.title).font(.system(size:14,weight:.semibold)).help(tunnel.title)
+                    if tunnel.pinned == true { marker("pin.fill","Pinned to menu bar") }
+                    if tunnel.keepRunning == true { marker("macwindow","Keep running") }
+                    if tunnel.reconnect == true { marker("arrow.clockwise","Auto reconnect") }
+                }
+                Text(host.map { "Via "+$0.title } ?? "Choose an SSH host")
+                    .font(.system(size:12.5)).foregroundStyle(host == nil ? Ink.warning : Ink.quiet)
+                    .help(host?.address ?? "Edit the tunnel to choose a server.")
+            }.lineLimit(1).truncationMode(.middle)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+    private func marker(_ symbol:String,_ title:String) -> some View {
+        Image(systemName:symbol).font(.system(size:11)).foregroundStyle(Ink.quiet)
+            .fixedSize().help(title).accessibilityLabel(title)
+    }
+    private var state:some View {
+        HStack(spacing:6) {
+            Circle().fill(stateColor).frame(width:6,height:6)
+            Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor).help(status)
+        }.lineLimit(1).accessibilityLabel(run?.running == true ? status : "SSH "+status)
+    }
+    @ViewBuilder private var summary:some View {
+        if card {
+            identity.frame(height:40)
+            TunnelRoute(tunnel:tunnel).frame(height:44)
+            HStack { state; Spacer(minLength:4); control }
+        } else {
+            HStack(spacing:12) {
+                identity.frame(minWidth:120)
+                TunnelRoute(tunnel:tunnel).frame(minWidth:222,maxWidth:.infinity,alignment:.leading)
+                state.frame(width:98,alignment:.leading)
+                control
+            }.frame(height:48)
+        }
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:12) {
-                HStack(spacing:12) {
-                    Image(systemName:tunnel.database ? "cylinder.split.1x2" : tunnel.rule.kind == .dynamic ? "network" : "arrow.left.arrow.right")
-                        .font(.system(size:17)).frame(width:23).foregroundStyle(Ink.symbol)
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(tunnel.title).font(.system(size:14,weight:.semibold)).help(tunnel.title)
-                        Text(host.map { "Via "+$0.title } ?? "Choose an SSH host")
-                            .font(.system(size:12.5)).foregroundStyle(host == nil ? Ink.warning : Ink.quiet)
-                            .help(host?.address ?? "Edit the tunnel to choose a server.")
-                    }.lineLimit(1).truncationMode(.middle)
-                }.frame(minWidth:135,maxWidth:.infinity,alignment:.leading)
-                TunnelRoute(tunnel:tunnel).frame(minWidth:258,maxWidth:.infinity,alignment:.leading)
-                HStack(spacing:6) {
-                    Circle().fill(stateColor).frame(width:6,height:6)
-                    Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor)
-                }.frame(width:111,alignment:.leading).lineLimit(1).accessibilityLabel(run?.running == true ? status : "SSH "+status)
-                control
-            }.frame(minHeight:48).contentShape(Rectangle()).contextMenu { actions }
+            summary.contentShape(Rectangle()).contextMenu { actions }
             if let run,let child = run.child,child.phase == .starting,!run.recovering {
-                SSHStatus(run:child,compact:true).id(child.id).padding(.leading,35)
+                SSHStatus(run:child,compact:true).id(child.id).padding(.leading,card ? 0 : 35)
             }
             if let detail = run?.detail {
                 Label(detail,systemImage:run?.attention != nil ? "exclamationmark.circle" : "clock")
                     .foregroundStyle(run?.attention != nil ? Ink.warning : Ink.quiet)
-                    .font(.callout).padding(.leading,35)
+                    .font(.callout).padding(.leading,card ? 0 : 35)
             }
-            if tunnel.pinned == true || tunnel.keepRunning == true || tunnel.reconnect == true || tunnel.checksMySQL {
-                VStack(alignment:.leading,spacing:9) {
-                    HStack(spacing:15) {
-                        if tunnel.pinned == true { Label("Pinned",systemImage:"pin") }
-                        if tunnel.keepRunning == true { Label("Keep running",systemImage:"macwindow") }
-                        if tunnel.reconnect == true { Label("Auto reconnect",systemImage:"arrow.clockwise") }
-                    }.foregroundStyle(Ink.quiet)
-                    if tunnel.checksMySQL {
-                        HStack {
-                            VStack(alignment:.leading,spacing:3) {
-                                if let report = run?.report {
-                                    Text(report.label).foregroundStyle(report.result == .greeting ? Ink.live : Ink.warning)
-                                    Text(report.date.formatted(date:.abbreviated,time:.standard)).foregroundStyle(Ink.quiet)
-                                } else {
-                                    Text(run?.checking == true ? "Waiting for MySQL…" : "MySQL · Not checked").foregroundStyle(Ink.quiet)
-                                }
-                            }
-                            Spacer()
-                            Button("Check MySQL") { TunnelManager.shared.check(tunnel.id) }
-                                .buttonStyle(ActionStyle(primary:false)).disabled(run?.running != true || run?.checking == true)
-                                .help("Read the greeting once, without signing in or running SQL. The server may log the connection.")
-                                .accessibilityLabel("Check MySQL for "+tunnel.title)
+            if tunnel.checksMySQL {
+                HStack {
+                    VStack(alignment:.leading,spacing:3) {
+                        if let report = run?.report {
+                            Text(report.label).foregroundStyle(report.result == .greeting ? Ink.live : Ink.warning)
+                            Text(report.date.formatted(date:.abbreviated,time:.standard)).foregroundStyle(Ink.quiet)
+                        } else {
+                            Text(run?.checking == true ? "Waiting for MySQL…" : "MySQL · Not checked").foregroundStyle(Ink.quiet)
                         }
                     }
-                }.font(.system(size:12.5)).padding(.leading,35)
+                    Spacer()
+                    Button("Check MySQL") { TunnelManager.shared.check(tunnel.id) }
+                        .buttonStyle(ActionStyle(primary:false)).disabled(run?.running != true || run?.checking == true)
+                        .help("Read the greeting once, without signing in or running SQL. The server may log the connection.")
+                        .accessibilityLabel("Check MySQL for "+tunnel.title)
+                }.font(.system(size:12.5)).padding(.leading,card ? 0 : 35)
             }
         }.padding(.horizontal,16).padding(.vertical,14).modifier(DirectoryHover())
     }

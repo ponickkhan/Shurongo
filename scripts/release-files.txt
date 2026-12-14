@@ -38,6 +38,8 @@ Sources/SFTP.swift
 Sources/SSHIdentity.swift
 Sources/SSHRun.swift
 Sources/Session.swift
+Sources/SessionSearch.swift
+Sources/SearchPanel.swift
 Sources/Share.swift
 Sources/ShareView.swift
 Sources/Shell.swift
@@ -59,6 +61,7 @@ Sources/WorkspaceCommands.swift
 Terminal/LICENSE
 Terminal/Studio/.zshrc
 Terminal/index.html
+Terminal/search.js
 Terminal/session.js
 Terminal/xterm.css
 Terminal/xterm.js
@@ -66,11 +69,17 @@ Tests/AccountSmoke.swift
 Tests/ActivitySmoke.swift
 Tests/AppearanceSmoke.swift
 Tests/DownloadBenchmark.swift
+Tests/FollowFixture.sh
+Tests/PTYLifecycle.swift
+Tests/SearchWorkspaceSmoke.swift
+Tests/SessionSearch.js
 Tests/ShareRelay.py
 Tests/ShareSmoke.swift
 Tests/ShellSmoke.swift
+Tests/SitePreview.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
+Tests/TerminalViewport.js
 Tests/TunnelSmoke.swift
 Tests/UpdateSmoke.swift
 ThirdParty/croc-LICENSE
@@ -79,6 +88,7 @@ Tools/Updater.swift
 build.sh
 docs/Accounts.md
 docs/Beta7-Validation.md
+docs/Beta8-Validation.md
 docs/Guide.md
 docs/Releasing.md
 firestore.rules
@@ -97,6 +107,8 @@ site/account-light.png
 site/account.png
 site/files-light.png
 site/files.png
+site/follow-light.png
+site/follow.png
 site/hosts-light.png
 site/hosts.png
 site/index.html

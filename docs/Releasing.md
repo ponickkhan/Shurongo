@@ -1,6 +1,6 @@
 # Publishing Shurongo
 
-For Beta 7, complete the [live tunnel checks](Beta7-Validation.md) before distribution.
+Review the [Beta 8 walkthrough and remaining checks](Beta8-Validation.md) before distribution.
 
 Use the same command for every beta from a clean macOS release checkout.
 
@@ -8,7 +8,9 @@ Use the same command for every beta from a clean macOS release checkout.
 bash publish.sh
 ~~~
 
-Use `bash publish.sh --check` for local source and site checks without network access or signing. For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
+Use `bash publish.sh --check` after staging changes for local source and site checks without network access or signing. Open `build/site-preview/index.html` in the release checkout to inspect the exact page. The publisher checks both themes and an embedded primary image before upload. It compares the published homepage and every public asset to the staged bytes after deployment.
+
+For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
 
 The first signed publication creates an Ed25519 key in the publishing Mac’s login Keychain. Keep using that Mac. The key is device-only. Losing it requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
 

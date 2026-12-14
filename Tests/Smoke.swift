@@ -1,5 +1,6 @@
 import Security
 import Foundation
+import CoreGraphics
 
 func rejects(_ operation: () throws -> Void) {
     do { try operation(); fatalError("Expected rejection") } catch {}
@@ -49,6 +50,44 @@ func rejects(_ operation: () throws -> Void) {
         precondition(s3.results.map(\.id) == [archive.id] && s3.favoriteCount == 1)
         precondition(list(query:"studio").results.count == 3 && list("SFTP",group:"Studio").results.count == 1)
         print("PASS unified favorites, group filters, counts, search and legacy file host round trip")
+
+        var layout = ConnectionArrangement()
+        layout.usage[server.id] = .init(count:3,date:Date(timeIntervalSince1970:1))
+        layout.usage[archive.id] = .init(count:1,date:Date(timeIntervalSince1970:2))
+        func ids(_ order:ConnectionOrder) -> [UUID] {
+            HostDirectory(hosts:[server],files:[archive,upload],query:"",service:"All",group:nil,
+                          favorites:false,order:order,arrangement:layout).results.map(\.id)
+        }
+        let byUsage = ids(.frequent)
+        precondition(byUsage == [server.id,archive.id,upload.id])
+        precondition(ids(.recent) == [archive.id,server.id,upload.id])
+        precondition(layout.move(upload.id,to:server.id,visible:byUsage,all:byUsage))
+        precondition(ids(.manual) == [upload.id,server.id,archive.id])
+        let shown = [upload.id,archive.id], before = ids(.manual)
+        precondition(layout.move(upload.id,to:archive.id,visible:shown,all:before))
+        layout = .decode(try JSONEncoder().encode(layout))
+        precondition(ids(.manual) == [archive.id,server.id,upload.id] && ids(.frequent) == byUsage)
+        let after = ids(.manual)
+        precondition(!layout.move(upload.id,to:archive.id,visible:shown,all:after))
+        precondition(!layout.move(UUID(),to:archive.id,visible:after,all:after))
+        precondition(!layout.move(server.id,to:server.id,visible:after,all:after))
+        precondition(ids(.manual) == after)
+        let frames = [server.id:CGRect(x:0,y:0,width:100,height:60),archive.id:CGRect(x:114,y:0,width:100,height:60)]
+        precondition(ConnectionArrangement.dropTarget(at:CGPoint(x:107,y:22),frames:frames,excluding:server.id) == archive.id)
+        precondition(ConnectionArrangement.dropTarget(at:CGPoint(x:95,y:22),frames:frames,excluding:server.id) == nil)
+        precondition(ConnectionArrangement.dropTarget(at:CGPoint(x:162,y:99),frames:frames,excluding:server.id) == nil)
+        let suite = "local.shurongo.directory."+UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let store = ConnectionArrangement.tunnelStorage
+        for id in [server.id,server.id,upload.id,archive.id] {
+            ConnectionArrangement.record(id,known:[server.id,archive.id],storage:store,defaults:prefs)
+        }
+        let recent = ConnectionArrangement.decode(prefs.data(forKey:store))
+        precondition(recent.usage.count == 2 && recent.usage[server.id]?.count == 2 && recent.usage[archive.id]?.count == 1)
+        precondition(prefs.data(forKey:ConnectionArrangement.storage) == nil)
+        print("PASS drag gaps, cancelled drops and isolated usage history")
+        print("PASS custom connection order, usage sort, filtered moves, persistence and stale drops")
     }
     static func testDuplicates() throws {
         let identity = UUID()

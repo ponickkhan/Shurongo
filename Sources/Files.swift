@@ -104,6 +104,9 @@ struct Pane:View {
     @EnvironmentObject private var tabs:Tabs
     @EnvironmentObject private var transfers:Transfers
     @State private var confirmDisconnect = false
+    @AppStorage("files.left.cards") private var leftCards = false
+    @AppStorage("files.right.cards") private var rightCards = false
+    private var cards:Bool { left ? leftCards : rightCards }
     @AppStorage("files.showDates") private var showDates = true
     @State private var properties:FileDetails?
     private func inspect(_ entry:Entry) { properties = FileDetails(entry,in:here) }
@@ -233,6 +236,7 @@ struct Pane:View {
             if !pane.filter.isEmpty {
                 Button { pane.filter = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
             }
+            DirectoryLayout(cards:left ? $leftCards : $rightCards)
             Menu {
                 Toggle("Show dates",isOn:$showDates)
                 if here.provider == .local {
@@ -248,11 +252,11 @@ struct Pane:View {
         .onChange(of:pane.filter) { _,_ in pane.selection.removeAll() }
     }
     private var contents:some View {
-        FileTable(pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
+        FileTable(cards:cards,pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
                   left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,showDates:showDates,inspect:inspect,shareFiles:{ urls in
                       tabs.sharing.choose(urls)
                       tabs.selected = "Share"
-                  })
+                  }).id(cards)
             .overlay {
                 if let link = here.fileLink,link.run.phase == .starting {
                     ScrollView {

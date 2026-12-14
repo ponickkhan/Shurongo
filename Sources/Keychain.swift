@@ -278,7 +278,11 @@ struct KeychainView:View {
     private enum Scope { case all, used, unused }
     @State private var scope:Scope = .all
 
-    private var keys:[SSHIdentity] { SSHIdentity.decode(data).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    @AppStorage("keys.cards") private var cards = false
+    @AppStorage(ConnectionArrangement.keyStorage) private var keyOrder = Data()
+    private var keys:[SSHIdentity] {
+        ConnectionArrangement.decode(keyOrder).sorted(SSHIdentity.decode(data),by:.manual,title:\.name)
+    }
     private var usage:[UUID:[String]] {
         var result = [UUID:[String]]()
         for host in (try? JSONDecoder().decode([Host].self,from:hosts)) ?? [] {
@@ -319,6 +323,7 @@ struct KeychainView:View {
                 Spacer()
                 if !all.isEmpty {
                     SearchBox(text:$query,hint:"Find key or connection")
+                    DirectoryLayout(cards:$cards)
                     Button { action = .paste } label: { Label("Add key",systemImage:"plus") }.buttonStyle(ActionStyle())
                 }
             }
@@ -354,12 +359,11 @@ struct KeychainView:View {
             EmptyResults(title:"No matching keys") { scope = .all; query = "" }
         } else {
             ScrollView {
-                LazyVStack(spacing:0) {
-                    ForEach(rows) { key in
-                        if key.id != rows.first?.id { DirectoryDivider() }
-                        row(key,links[key.id] ?? [])
-                    }
-                }.directoryPanel()
+                DirectoryItems(items:rows,cards:cards,move:{ id,target in
+                    var next = ConnectionArrangement.decode(keyOrder)
+                    if next.move(id,to:target,visible:rows.map(\.id),all:all.map(\.id)),
+                       let encoded = try? JSONEncoder().encode(next) { keyOrder = encoded }
+                }) { key in row(key,links[key.id] ?? []) }
             }.scrollBounceBehavior(.basedOnSize)
         }
     }
@@ -367,28 +371,37 @@ struct KeychainView:View {
         let open = inspect == key.id
         let summary = linked.isEmpty ? "Unused" : linked.count == 1 ? linked[0] : "\(linked.count) connections"
         return VStack(spacing:0) {
-            HStack(spacing:10) {
+            let layout = cards ? AnyLayout(VStackLayout(alignment:.leading,spacing:0)) : AnyLayout(HStackLayout(spacing:10))
+            layout {
                 Button { inspect = open ? nil : key.id } label: {
                     HStack(spacing:14) {
                         Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption).frame(width:10).foregroundStyle(Ink.quiet)
                         Image(systemName:"key.horizontal").font(.system(size:19)).foregroundStyle(Ink.symbol)
                         VStack(alignment:.leading,spacing:5) {
-                            Text(key.name).font(.system(size:14,weight:.medium))
+                            Text(key.name).font(.system(size:14,weight:.medium)).help(key.name)
                             HStack(spacing:10) {
                                 Text(key.algorithm).fixedSize()
                                 Text(key.fingerprint).truncationMode(.middle)
                             }.font(.system(size:12,design:.monospaced)).foregroundStyle(Ink.quiet)
                         }.frame(maxWidth:.infinity,alignment:.leading)
-                        Text(summary).foregroundStyle(Ink.quiet).frame(width:126,alignment:.leading).help(linked.joined(separator:", "))
+                        if !cards {
+                            Text(summary).foregroundStyle(Ink.quiet).frame(width:126,alignment:.leading).help(linked.joined(separator:", "))
+                        }
                     }.lineLimit(1).frame(height:70).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(open ? "Hide key details" : "Show key details")
-                CopyValueButton(value:key.publicKey,label:"Copy public key").fixedSize()
-                Menu {
+                HStack {
+                    if cards {
+                        Text(summary).foregroundStyle(Ink.quiet).lineLimit(1).truncationMode(.middle).help(linked.joined(separator:", "))
+                        Spacer(minLength:0)
+                    }
+                    CopyValueButton(value:key.publicKey,label:"Copy public key",iconOnly:cards).fixedSize()
+                    Menu {
                     Button("Edit key…") { action = .edit(key) }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:key.path)]) }
                     Divider()
                     Button("Unlink key…",role:.destructive) { removal = key }.disabled(!linked.isEmpty)
-                } label: { Image(systemName:"ellipsis") }.rowOptions(key.name)
+                    } label: { Image(systemName:"ellipsis") }.rowOptions(key.name)
+                }.padding(.bottom,cards ? 12 : 0)
             }.padding(.horizontal,16).modifier(DirectoryHover())
             if open {
                 VStack(alignment:.leading,spacing:10) {

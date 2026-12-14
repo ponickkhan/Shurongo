@@ -8,6 +8,23 @@ extension FocusedValues {
     }
 }
 
+private struct TerminalSearchCommands: View {
+    @ObservedObject var tabs: Tabs
+    var body: some View {
+        Button("Find Across Sessions…") { tabs.search.open() }
+            .keyboardShortcut("f",modifiers:[.command,.shift]).disabled(tabs.sessions.isEmpty)
+        if let pane = tabs.search.selectedPane { FollowSelectionCommand(pane:pane) }
+    }
+}
+
+private struct FollowSelectionCommand: View {
+    @ObservedObject var pane: Session
+    var body: some View {
+        Button("Follow Selection Across Sessions") { pane.owner?.search.followSelection(pane) }
+            .keyboardShortcut("l",modifiers:[.command,.shift]).disabled(!pane.canFollow || pane.closed)
+    }
+}
+
 struct WorkspaceCommands:Commands {
     @FocusedValue(\.shurongoWorkspace) private var workspace
     @Environment(\.openWindow) private var openWindow
@@ -25,6 +42,7 @@ struct WorkspaceCommands:Commands {
         CommandMenu("Workspace") {
             Button("Command Palette…") { workspace?.palette = true }
                 .keyboardShortcut("k").disabled(workspace == nil)
+            if let workspace { TerminalSearchCommands(tabs:workspace) }
             Button("New Local Shell") { workspace?.open() }
                 .keyboardShortcut("t").disabled(workspace == nil)
             Button("New Studio Shell") { workspace?.open(studio:true) }
@@ -76,6 +94,7 @@ struct QuickGuide:View {
                 Text("Shurongo guide").pageTitle()
                 Text("Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
+                topic("Find across sessions   ⇧⌘F","rectangle.on.rectangle","Search open terminals in this window. Select a single-line ID and press ⇧⌘L to follow new matches. Use ↑ and ↓ in the search field and press Return to open the original line. Press Escape in the panel to clear it. ⌘F searches one terminal.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Enable Keep running after window closes to manage it from the menu bar.")
                 topic("Recover a tunnel","arrow.clockwise","Enable Reconnect after network loss to retry the same port up to five times. Reopen your database client connection after a drop. For a local tunnel, select MySQL under Manual destination check to test for a greeting.")
@@ -85,6 +104,7 @@ struct QuickGuide:View {
                 topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Use ⌘F to find text and ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
                 topic("Browse and transfer files   ⌘4","folder","Choose Saved connections in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
                 topic("Appearance","circle.lefthalf.filled","Choose Auto at the bottom of the sidebar to follow macOS. Use the sun or moon for a fixed appearance. The Theme menu lets you choose your dark palette.")
+                topic("First launch on another Mac","macwindow","Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose System Settings → Privacy & Security → Open Anyway next to Shurongo. Confirm when prompted. Stop if macOS reports malware or damage.")
                 topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates for release notes and daily checks. Update Now downloads in the background. Install & Restart waits for your approval.")
                 topic("Before you close","exclamationmark.triangle","Closing the workspace ends terminals and their forwards. Saved tunnels with Keep running enabled stay in the menu bar until stopped or you quit. Wait for transfers to finish before quitting. The queue is cleared on restart.")
             }.padding(24)

@@ -1,0 +1,93 @@
+import AppKit
+import Darwin
+
+// Use independent AppKit windows so close notifications exercise the
+// same lifetime boundary as a workspace, without launching the full app.
+@MainActor private final class TestWindow: NSObject, NSWindowDelegate {
+    let shell = Shell()
+    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:480),
+                          styleMask:.borderless,backing:.buffered,defer:false)
+    private(set) var closed = false
+    override init() {
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+    }
+    func windowWillClose(_ notification:Notification) {
+        closed = true
+        shell.stop()
+    }
+}
+
+// test.sh launches this executable in its own process group. A libdispatch
+// trap or a blocked reader fails the suite without taking down the app.
+@main struct PTYLifecycle {
+    @MainActor static func main() throws {
+        _ = NSApplication.shared
+        signal(SIGPIPE,SIG_IGN)
+        let cwd = FileManager.default.temporaryDirectory.path
+        func wait(_ label: String, _ ready: () -> Bool) {
+            let deadline = Date().addingTimeInterval(5)
+            while !ready() && deadline.timeIntervalSinceNow > 0 {
+                RunLoop.main.run(until:Date().addingTimeInterval(0.005))
+            }
+            precondition(ready(),label)
+        }
+        let survivor = TestWindow()
+        let peer = survivor.shell
+        var transcript = "", peerEnded = 0
+        try peer.start(args:["/bin/sh","-c","stty -echo; echo READY; while read line; do echo reply-$line; done"],
+                       directory:cwd,cols:80,rows:24,output:{ transcript += String(decoding:$0,as:UTF8.self) },
+                       ended:{ _ in peerEnded += 1 })
+        defer { peer.stop() }
+        wait("peer ready") { transcript.contains("READY") }
+        for n in 0..<12 {
+            let closing = TestWindow()
+            let busy = closing.shell
+            var pending = [()->Void](), ended = 0, delivered = 0
+            try busy.start(args:["/usr/bin/yes","fixture"],directory:cwd,cols:80,rows:24,environment:[:],
+                deliver:{ bytes,ack in
+                    precondition(!bytes.isEmpty && ended == 0)
+                    pending.append(ack)
+                    delivered += 1
+                },ended:{ _ in ended += 1 })
+            wait("fill reader") { pending.count == 8 }
+            RunLoop.main.run(until:Date().addingTimeInterval(0.015))
+            precondition(delivered == 8)
+            if n % 3 == 2 {
+                let done = pending.removeFirst()
+                done(); done()
+                wait("exactly one slot reopened") { delivered >= 9 }
+                RunLoop.main.run(until:Date().addingTimeInterval(0.015))
+                precondition(delivered == 9)
+            }
+            closing.window.close()
+            precondition(closing.closed && !survivor.closed)
+            busy.stop()
+            // Stop with a reader already waiting, then either wake that wait,
+            // keep all acknowledgements pending, or discard a renderer callback.
+            if n % 3 == 0 { pending.removeFirst()() }
+            if n % 3 == 2 { pending.removeAll() }
+            wait("reap despite pending acknowledgements") { ended == 1 }
+            pending.forEach { $0() }
+            pending.removeAll()
+            peer.send("ping\(n)\n")
+            wait("other session survived") { transcript.split(whereSeparator:\.isNewline).contains(Substring("reply-ping\(n)")) }
+            precondition(ended == 1 && peerEnded == 0)
+        }
+        survivor.window.close()
+        precondition(survivor.closed)
+        wait("peer reaped") { peerEnded == 1 }
+        print("PASS PTY capacity, repeated window shutdown, pending, discarded and duplicate acknowledgements, independent peer")
+
+        let ordered = Shell()
+        var bytes = Data(), finished = false
+        try ordered.start(args:["/bin/sh","-c","i=0; while [ $i -lt 5000 ]; do echo $i; i=$((i+1)); done"],
+                          directory:cwd,cols:80,rows:24,environment:[:],
+                          deliver:{ data,_ in bytes.append(data) },ended:{ _ in finished = true })
+        wait("discarded acknowledgements returned capacity") { finished }
+        let lines = String(decoding:bytes,as:UTF8.self).split(whereSeparator:\.isNewline)
+        precondition(lines.map(String.init) == (0..<5000).map(String.init))
+        print("PASS complete ordered PTY delivery across 5000 lines")
+    }
+}

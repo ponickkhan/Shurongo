@@ -5,6 +5,30 @@ final class Shell {
     private var master: FileHandle?
     private let queue = DispatchQueue(label:"shurongo.input")
     private var process:Child?
+
+    // One token owns exactly one successful wait. The renderer can acknowledge
+    // explicitly, discard its callback during teardown, or finish more than once.
+    private final class Delivery {
+        private let lock = NSLock()
+        private var credit: DispatchSemaphore?
+        init?(_ capacity: DispatchSemaphore, child: Child) {
+            while !child.isStopping {
+                if capacity.wait(timeout:.now()+0.05) == .success {
+                    credit = capacity
+                    return
+                }
+            }
+            return nil
+        }
+        func acknowledge() {
+            lock.lock()
+            let acquired = credit
+            credit = nil
+            lock.unlock()
+            acquired?.signal()
+        }
+        deinit { acknowledge() }
+    }
     // Serialize signals with reaping. A stale timer must never signal a reused PID.
     private final class Child {
         let pid:Int32
@@ -26,8 +50,10 @@ final class Shell {
         }
         func terminate(_ fd:Int32) {
             lock.lock(); defer { lock.unlock() }
-            guard alive,!stopping else { return }
+            guard !stopping else { return }
             stopping = true
+            // The leader may already have exited while its output is draining.
+            guard alive else { return }
             let group = tcgetpgrp(fd)
             if group > 0 && group != getpgrp() { kill(-group,SIGHUP) }
             kill(pid,SIGHUP)
@@ -84,11 +110,11 @@ final class Shell {
                             batch.append(contentsOf:bytes.prefix(more))
                         }
                         let data = batch
-                        while capacity.wait(timeout:.now()+0.1) == .timedOut {
-                            if child.isStopping { break }
-                        }
-                        if !child.isStopping {
-                            DispatchQueue.main.async { deliver(data) { capacity.signal() } }
+                        if let delivery = Delivery(capacity,child:child) {
+                            DispatchQueue.main.async {
+                                guard !child.isStopping else { delivery.acknowledge(); return }
+                                deliver(data) { delivery.acknowledge() }
+                            }
                         }
                         if status != nil { drained += data.count; if drained > 1024*1024 { break } }
                         continue

@@ -1,7 +1,7 @@
 (() => {
   const terminal = new xterm.Terminal({
     fontFamily: 'Hack Nerd Font Mono, Hack Nerd Font, Menlo, monospace', fontSize: 16, lineHeight: 1.25,
-    cursorBlink: true, scrollback: 5000,
+    allowProposedApi: true, cursorBlink: true, scrollback: 5000,
     theme: {background:'#111313', foreground:'#f2f2eb', cursor:'#86dfbe',
       blue:'#8fafff', green:'#69deba', magenta:'#bd9afe', red:'#ff808f'}
   });
@@ -10,8 +10,40 @@
   const screen = document.getElementById('screen');
   terminal.open(screen);
   const send = message => window.webkit.messageHandlers.pty.postMessage(message);
+  const search = window.sessionSearch = createSessionSearch(terminal,send,screen);
+  let canFollow = false;
+  terminal.onSelectionChange(() => {
+    const valid = !!search.selection();
+    if (valid !== canFollow) send({canFollow:canFollow = valid});
+  });
+  screen.addEventListener('focusin', () => send({focused:true}));
   terminal.onData(input => send({input}));
-  terminal.onResize(({cols,rows}) => send({cols,rows}));
+  // FitAddon clamps a detached/zero-size view to 2 × 1. Even a single
+  // resize to that sentinel reflows history and makes zsh redraw over it.
+  // Validate before mutating xterm and send the same geometry to the PTY.
+  let attached = false, frame = null;
+  function fitWhenVisible() {
+    if (frame !== null || !attached || document.hidden) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (!attached || document.hidden || !screen.isConnected ||
+          screen.clientWidth <= 0 || screen.clientHeight <= 0) return;
+      const size = fit.proposeDimensions();
+      if (!size) return;
+      const {cols,rows} = size;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows) ||
+          cols <= 2 || rows <= 1 || cols > 4096 || rows > 4096) return;
+      if (cols !== terminal.cols || rows !== terminal.rows) terminal.resize(cols,rows);
+      // Resync even on reattachment at the same size. Native code deduplicates.
+      send({cols,rows});
+    });
+  }
+  window.terminalAttached = value => {
+    attached = value;
+    if (!attached && frame !== null) { cancelAnimationFrame(frame); frame = null; }
+    if (attached) fitWhenVisible();
+  };
+  document.addEventListener('visibilitychange',fitWhenVisible);
   window.display = encoded => new Promise(resolve => {
     const raw = atob(encoded);
     const bytes = new Uint8Array(raw.length);
@@ -44,6 +76,7 @@
   };
   window.appearance = ({theme,size,font,height,cursor,blink,lines}) => {
     const colors = palettes[theme] || graphite;
+    search.theme(theme === 'Clean' || theme === 'Paper');
     terminal.options.theme = colors;
     document.body.style.background = colors.background;
     screen.style.background = colors.background;
@@ -53,7 +86,7 @@
     terminal.options.cursorStyle = ['bar','underline','block'].includes(cursor) ? cursor : 'block';
     terminal.options.cursorBlink = !!blink;
     terminal.options.scrollback = Math.max(1000,Math.min(50000,lines));
-    fit.fit();
+    fitWhenVisible();
   };
   let match = -1, previous = '';
   window.findText = (query, backwards) => {
@@ -75,8 +108,9 @@
     terminal.clearSelection();
     return false;
   };
-  window.activate = () => { fit.fit(); terminal.focus(); };
-  new ResizeObserver(() => fit.fit()).observe(screen);
-  window.activate();
+  window.activate = () => { fitWhenVisible(); terminal.focus(); search.reveal(); };
+  new ResizeObserver(fitWhenVisible).observe(screen);
+  // Ready may precede the first native attachment. Start with xterm's
+  // usable default grid and defer focus to the selected native pane.
   send({ready:true,cols:terminal.cols,rows:terminal.rows});
 })();

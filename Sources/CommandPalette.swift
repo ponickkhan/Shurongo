@@ -22,9 +22,12 @@ struct CommandPalette:View {
     private var matches:[Command] {
         let servers = (try? JSONDecoder().decode([Host].self,from:hosts)) ?? []
         let storage = (try? JSONDecoder().decode([SavedConnection].self,from:files)) ?? []
-        let directory = HostDirectory(hosts:servers,files:storage,query:"",service:"All",group:nil,favorites:false)
+        let directory = HostDirectory(hosts:servers,files:storage,query:"",service:"All",group:nil,favorites:false,order:ConnectionArrangement.order,arrangement:.current)
         var commands = [Command("terminal","New local shell","⌘T") { tabs.open() },
                         Command("terminal.fill","New Studio shell","⌥⌘T") { tabs.open(studio:true) }]
+        if !tabs.sessions.isEmpty {
+            commands.append(Command("rectangle.on.rectangle","Find across sessions","⇧⌘F") { tabs.search.open() })
+        }
         for item in directory.results {
             let group = item.group.isEmpty ? "" : item.group+" · "
             switch item {

@@ -150,7 +150,7 @@ struct TerminalArea:View {
     @State private var missing = false
     @FocusState private var focused:Bool
     func find(_ backwards:Bool) {
-        primary.web.callAsyncJavaScript("return window.findText(query, backwards)",arguments:["query":query,"backwards":backwards],in:nil,in:.page) { result in
+        tabs.search.active(primary).web.callAsyncJavaScript("return window.findText(query, backwards)",arguments:["query":query,"backwards":backwards],in:nil,in:.page) { result in
             missing = (try? result.get() as? Bool) != true
         }
     }
@@ -166,7 +166,7 @@ struct TerminalArea:View {
                     if missing { Text("No match").foregroundStyle(Ink.quiet) }
                     Button { find(true) } label: { Image(systemName:"chevron.up") }
                     Button { find(false) } label: { Image(systemName:"chevron.down") }
-                    Button("Done") { tabs.searching = false; primary.web.window?.makeFirstResponder(primary.web) }.keyboardShortcut(.cancelAction)
+                    Button("Done") { tabs.searching = false; tabs.search.focus(tabs.search.active(primary)) }.keyboardShortcut(.cancelAction)
                 }.padding(9).background(Ink.bar)
             }
             if let second = tabs.partner(primary) {
@@ -195,7 +195,18 @@ struct Console: View {
             Divider()
             HStack(spacing:12) {
                 SessionControls(session:session).frame(maxWidth:225)
-                Text(session.host?.address ?? session.directory).lineLimit(1).truncationMode(.middle)
+                if session.canFollow && !session.closed {
+                    Button { tabs.search.followSelection(session) } label: {
+                        ViewThatFits {
+                            Label("Follow across sessions",systemImage:"waveform.path")
+                            Label("Follow",systemImage:"waveform.path")
+                            Image(systemName:"waveform.path")
+                        }
+                    }.buttonStyle(.plain).foregroundStyle(Ink.accent).help("Follow across sessions")
+                        .accessibilityLabel("Follow across sessions")
+                } else {
+                    Text(session.host?.address ?? session.directory).lineLimit(1).truncationMode(.middle)
+                }
                 if let rule = session.host?.forwarding { Text("\(rule.kind.rawValue) · \(rule.listen)") }
                 Spacer()
                 if !session.closed && session.phase != .disconnecting {

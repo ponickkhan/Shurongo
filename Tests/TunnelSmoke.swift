@@ -60,6 +60,8 @@ import Darwin
         """
         var saved = Tunnel.decode(Data(raw.utf8))
         let manager = TunnelManager()
+        var uses = [UUID]()
+        manager.recordUse = { uses.append($0) }
         manager.saved = { saved }
         manager.hosts = { [host] }
         manager.portStatus = { _ in .free }
@@ -126,7 +128,7 @@ import Darwin
         manager.start(db,owner:nil)
         manager.start(db,owner:owner)
         wait { manager.runs[id]?.running == true }
-        precondition(starts.count == 1)
+        precondition(starts.count == 1 && uses == [id])
         do {
             _ = try manager.updating(db,in:saved,using:[host],start:false)
             fatalError("Active edit accepted")
@@ -191,6 +193,8 @@ import Darwin
         manager.start(saved[1],owner:owner)
         wait { manager.runs[saved[1].id]?.attention == .network }
         manager.stop(saved[1].id)
+        precondition(uses.filter { $0 == id }.count == 3)
+        print("PASS tunnel usage recorded only once per successful start, including recovery")
         print("PASS B7-05 offline deferral, same configured endpoint after repeated wake and recovery disabled")
         drop()
         manager.network(true)

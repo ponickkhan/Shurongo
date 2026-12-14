@@ -1,21 +1,29 @@
 # Shurongo for Homebrew
 
-This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.6)
+This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.0-beta.8)
 
 ## Install
 
 If you installed manually, quit Shurongo and move the old copy out of Applications before switching to Homebrew.
 
-Run the first line to install. Use the second **only if macOS can’t verify the developer** and you trust the installed copy.
-
 ```sh
 brew install --cask ponickkhan/tap/shurongo
+```
+
+**First launch** — Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
+
+This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
+
+<details>
+<summary>Optional Terminal alternative for a trusted copy</summary>
+
+If macOS can’t verify the developer, this removes the quarantine attribute from Shurongo and its contents. It bypasses the first-open check for this copy.
+
+```sh
 xattr -dr com.apple.quarantine /Applications/Shurongo.app
 ```
 
-This beta is ad hoc signed and hasn’t been notarized by Apple. Homebrew 7 no longer offers the `--no-quarantine` flag. The second line removes the quarantine attribute from Shurongo and its contents, bypassing the usual first-open check for this copy.
-
-Prefer to keep the macOS review step? After trying to open Shurongo, choose [System Settings → Privacy & Security → Open Anyway](https://support.apple.com/en-us/102445). Stop if macOS reports malware or damage.
+</details>
 
 ## Update
 

@@ -2,9 +2,15 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Terminal search
+
+Find across sessions and Follow read normal terminal buffers in the current window. A search sends the literal query to included local renderers. They return temporary excerpts and line references. These actions do not write to a shell, start another login or store queries and excerpts in Activity, preferences or connection backups. Excerpts can reveal sensitive output from background tabs. Close the panel before sharing your screen. Closing search leaves the original scrollback and any shell history intact.
+
 ## Optional accounts and backups
 
 Shurongo sends no account requests on launch. Google sign-in uses a regular system browser session, a random state and PKCE. The browser can reuse its Google login. Signing out of Shurongo leaves the browser session intact. Email sign-in sends credentials to Firebase Authentication over HTTPS. Firebase processes account identity, email and login metadata. By default, session tokens stay in memory until sign-out or quit. If you opt into **Stay signed in on this Mac**, the Firebase refresh token is stored in this Mac’s login Keychain. Opening Account uses it to renew the session. Sign out to remove it. Connection templates are local preferences and can contain server details and SSH key references. They exclude passwords and S3 access keys. There is no analytics SDK. The Firebase Apple client configuration is public and cannot replace server-side access controls.
+
+Connections and Port forwarding keep local usage counts and last successful connection times by ID. These preferences are separate from Activity and excluded from connection backups. Turn off **Remember usage on this Mac** in each sort menu to clear and disable that history. Manual ordering stores only item IDs.
 
 Manual backups use AES-256-GCM with a random nonce and a key derived locally from a separate password using PBKDF2-HMAC-SHA256, 600,000 iterations and a random 16-byte salt. Online backups authenticate the Firebase user ID as additional data. Firestore stores an encrypted blob under the account ID and can observe timestamps and size. The supplied rules require verified ownership. Account compromise can still result in deletion, replacement or offline password guessing. Use strong unique passwords and keep a separate copy. Encryption does not protect an unlocked Mac, local preferences or secrets typed into metadata fields. See [configuration and verification](docs/Accounts.md).
 

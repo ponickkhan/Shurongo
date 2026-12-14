@@ -13,6 +13,7 @@ struct ShareBadge:View {
 
 struct ShareView:View {
     @ObservedObject var share:ShareCenter
+    @AppStorage("share.cards") private var cards = false
     @State private var confirmStop = false
     var body:some View {
         ScrollView {
@@ -35,6 +36,7 @@ struct ShareView:View {
                 VStack(alignment:.leading,spacing:10) {
                     HStack {
                         Text("Transfers").font(.system(size:17,weight:.semibold))
+                        DirectoryLayout(cards:$cards)
                         if share.active {
                             Text("\(share.running.count) active").font(.callout).foregroundStyle(Ink.mint)
                         }
@@ -79,13 +81,19 @@ struct ShareView:View {
         Button("Clear recent") { share.clear() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
             .font(.callout).help("Clear the list without deleting any files")
     }
-    private func jobs(_ list:[FileShare]) -> some View {
+    @ViewBuilder private func jobs(_ list:[FileShare]) -> some View {
+        if cards {
+            LazyVGrid(columns:directoryColumns(true,minimum:330),spacing:14) {
+                ForEach(list) { job in ShareRow(job:job,center:share,card:true).directoryPanel() }
+            }
+        } else {
         VStack(spacing:0) {
             ForEach(list) { job in
                 if job !== list.first { Divider().padding(.leading,64) }
                 ShareRow(job:job,center:share)
             }
         }.surface(14,color:Ink.bar)
+        }
     }
 }
 
@@ -222,6 +230,7 @@ private struct ShareReceive:View {
 private struct ShareRow:View {
     @ObservedObject var job:FileShare
     let center:ShareCenter
+    var card = false
     @State private var revealed = false
     @State private var copied = false
     private var sending:Bool { job.mode == .send }
@@ -242,7 +251,9 @@ private struct ShareRow:View {
         }
     }
     var body:some View {
-        HStack(spacing:14) {
+        let layout = card ? AnyLayout(VStackLayout(alignment:.leading,spacing:10)) : AnyLayout(HStackLayout(spacing:14))
+        layout {
+            HStack(spacing:14) {
             Image(systemName:sending ? "arrow.up.right" : "arrow.down.left")
                 .font(.system(size:15,weight:.semibold)).frame(width:34,height:34)
                 .foregroundStyle(job.active ? Ink.mint : Ink.quiet).background(Ink.field,in:Circle())
@@ -262,6 +273,7 @@ private struct ShareRow:View {
                     Text(job.message).font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
+            }
             if job.phase == .waiting && sending {
                 HStack(spacing:9) {
                     Text(revealed ? job.code : String(job.code.prefix(4))+"-•••••-•••••-•••••")
@@ -279,7 +291,7 @@ private struct ShareRow:View {
                             try? await Task.sleep(for:.seconds(2))
                             copied = false
                         }
-                }.fixedSize()
+                }.fixedSize(horizontal:!card,vertical:true)
             }
             if job.active {
                 Button { job.stop() } label: { Image(systemName:"stop.circle").font(.system(size:18)).frame(width:30,height:32) }

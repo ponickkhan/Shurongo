@@ -245,7 +245,7 @@ extension Tabs {
         }
         if item.location.provider == .sftp {
             do {
-                try pane.browseSFTP(item.location,name:item.name,savedID:item.hasPassword == true ? item.id : nil,password:password)
+                try pane.browseSFTP(item.location,name:item.name,savedID:item.hasPassword == true ? item.id : nil,password:password,usageID:item.id)
                 let other = pane === right ? left : right
                 if let path = item.localFolder,other.location.provider == .local,!other.loading {
                     other.load(Location(path:path))
@@ -256,7 +256,7 @@ extension Tabs {
             guard item.location.provider == .s3 else { issue = "Check the saved connection type."; return }
             unlock = S3UnlockRequest(entry:item,pane:pane)
         } else {
-            pane.load(item.location)
+            pane.load(item.location,usageID:item.id)
             selected = "Files"
         }
     }
@@ -351,7 +351,7 @@ struct S3UnlockSheet:View {
             guard tabs.unlock?.id == request.id,!Task.isCancelled else { return }
             var target = entry.location
             target.credentials = credentials
-            request.pane.load(target)
+            request.pane.load(target,usageID:id)
             tabs.selected = "Files"
             tabs.unlock = nil
         } catch { issue = error.localizedDescription }

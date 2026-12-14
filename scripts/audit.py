@@ -15,7 +15,7 @@ MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
 APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
-             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'session.js', 'xterm.css', 'xterm.js')}
+             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
     'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',

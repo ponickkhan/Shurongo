@@ -3,7 +3,7 @@ for (const button of document.querySelectorAll('.command button')) {
   const original = button.textContent;
   let reset;
   button.addEventListener('click', async () => {
-    const command = button.closest('.command').querySelector(button.hasAttribute('data-install-only') ? 'code span' : 'code');
+    const command = button.closest('.command').querySelector('code');
     try {
       await navigator.clipboard.writeText(command.textContent);
       button.textContent = 'Copied';
@@ -21,7 +21,8 @@ for (const button of document.querySelectorAll('.command button')) {
 }
 
 const root = document.documentElement;
-document.querySelector('.brand img').decode().catch(() => {});
+const hero = document.querySelector('.hero-art img');
+const files = { dark: hero.getAttribute('src'), light: hero.dataset.lightSrc };
 const system = matchMedia('(prefers-color-scheme: dark)');
 const controls = document.querySelectorAll('[data-mode]');
 const features = document.querySelectorAll('[data-feature]');
@@ -34,11 +35,37 @@ let preference = ['light','dark'].includes(savedTheme) ? savedTheme : 'auto';
 function asset(name,extension) {
   return name + (root.dataset.theme === 'light' ? '-light' : '') + '.' + extension;
 }
+const pending = new WeakMap();
 function paint(image) {
-  const url = asset(image.dataset.shot,'png');
-  if (image.getAttribute('src') !== url) image.src = url;
-  image.decode().catch(() => {});
-  image.parentElement.href = image.src;
+  const name = image.dataset.shot;
+  const url = name === 'files' ? files[root.dataset.theme] : asset(name,'png');
+  pending.delete(image);
+  if (image.getAttribute('src') === url) {
+    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    return;
+  }
+  // Keep the current screenshot visible until the replacement is ready.
+  const next = new Image();
+  pending.set(image, next);
+  next.onload = async () => {
+    // Keep the previous frame in place while WebKit decodes the replacement.
+    if (next.decode) {
+      try { await next.decode(); } catch { return; }
+    }
+    if (pending.get(image) !== next) return;
+    pending.delete(image);
+    image.src = url;
+    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+  };
+  next.onerror = () => {
+    if (pending.get(image) !== next) return;
+    pending.delete(image);
+    if (!image.naturalWidth && name === 'files') {
+      image.src = url === files.light ? files.dark : files.light;
+      image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    }
+  };
+  next.src = url;
 }
 function appearance() {
   root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
@@ -63,8 +90,9 @@ features.forEach(b => b.addEventListener('click',() => {
 document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal.showModal) return;
   event.preventDefault();
-  enlarged.src = link.href;
-  enlarged.alt = link.querySelector('img').alt;
+  const shot = link.querySelector('img');
+  enlarged.src = shot.currentSrc || shot.src;
+  enlarged.alt = shot.alt;
   enlarged.hidden = false;
   video.hidden = true;
   description.textContent = enlarged.alt;

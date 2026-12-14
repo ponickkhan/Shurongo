@@ -110,6 +110,9 @@ enum TunnelIssue:String {
     @ObservationIgnored var changed:()->Void = {}
     @ObservationIgnored var saved:()->[Tunnel] = Tunnel.saved
     @ObservationIgnored var hosts:()->[Host] = Host.saved
+    @ObservationIgnored var recordUse:(UUID)->Void = { id in
+        ConnectionArrangement.record(id,known:Set(Tunnel.saved().map(\.id)),storage:ConnectionArrangement.tunnelStorage)
+    }
     @ObservationIgnored var portStatus:(UInt16)->LocalPort.Status = LocalPort.status
     @ObservationIgnored var launch:(Host,Bool)throws->SSHRun = { try SSHRun(host:$0,background:$1) }
     @ObservationIgnored var now:()->Date = Date.init
@@ -186,6 +189,7 @@ enum TunnelIssue:String {
         switch phase {
         case .running:
             clearCheck(entry)
+            if !entry.connected { recordUse(entry.tunnel.id) }
             entry.connected = true
             entry.attempt = 0
             entry.recovering = false

@@ -88,7 +88,68 @@ private final class FileCell:NSTableCellView {
     required init?(coder:NSCoder) { fatalError() }
 }
 
+private final class FileGrid:NSCollectionView {
+    weak var controller:FileTable.Controller?
+    var paneID = ""
+    override func selectAll(_ sender:Any?) { controller?.owner.pane.selectFiles() }
+    override func performKeyEquivalent(with event:NSEvent) -> Bool {
+        if window?.firstResponder === self,event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            if event.charactersIgnoringModifiers == "a" { selectAll(nil); return true }
+            if event.charactersIgnoringModifiers == "i",selectionIndexes.count == 1 { controller?.properties(); return true }
+        }
+        return super.performKeyEquivalent(with:event)
+    }
+    override func keyDown(with event:NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76 { controller?.openEntry() }
+        else { super.keyDown(with:event) }
+    }
+    override func mouseDown(with event:NSEvent) {
+        let index = indexPathForItem(at:convert(event.locationInWindow,from:nil))
+        super.mouseDown(with:event)
+        if event.clickCount == 2,let index,selectionIndexPaths.contains(index) { controller?.openEntry() }
+    }
+    override func menu(for event:NSEvent) -> NSMenu? {
+        let index = indexPathForItem(at:convert(event.locationInWindow,from:nil))?.item ?? -1
+        if index >= 0 && !selectionIndexes.contains(index) {
+            selectionIndexes = IndexSet(integer:index)
+            controller?.syncGridSelection()
+        }
+        return controller?.menu(index)
+    }
+}
+
+private final class FileTile:NSCollectionViewItem {
+    let icon = NSImageView()
+    let filename = NSTextField(labelWithString:"")
+    let info = NSTextField(labelWithString:"")
+    override func loadView() {
+        view = NSView()
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 9
+        icon.symbolConfiguration = .init(pointSize:30,weight:.regular)
+        icon.imageScaling = .scaleProportionallyDown
+        filename.font = .systemFont(ofSize:13,weight:.medium)
+        info.font = .systemFont(ofSize:11)
+        let stack = NSStackView(views:[icon,filename,info])
+        stack.orientation = .vertical
+        stack.spacing = 5
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        for field in [filename,info] {
+            field.lineBreakMode = .byTruncatingMiddle
+            field.maximumNumberOfLines = 1
+            field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            field.widthAnchor.constraint(lessThanOrEqualTo:view.widthAnchor,constant:-10).isActive = true
+        }
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo:view.centerYAnchor),icon.heightAnchor.constraint(equalToConstant:38)])
+    }
+    override var isSelected:Bool { didSet { highlight() } }
+    func highlight() { view.layer?.backgroundColor = isSelected ? NSColor(Ink.highlight).cgColor : nil }
+}
+
 struct FileTable:NSViewRepresentable {
+    let cards:Bool
     let pane:Browser
     let other:Browser
     let entries:[Entry]
@@ -109,6 +170,32 @@ struct FileTable:NSViewRepresentable {
     func makeNSView(context:Context) -> NSScrollView {
         let scroll = NSScrollView(), table = FileListTable()
         let controller = context.coordinator
+        if cards {
+            let grid = FileGrid()
+            let layout = NSCollectionViewFlowLayout()
+            layout.itemSize = NSSize(width:142,height:106)
+            layout.sectionInset = NSEdgeInsets(top:8,left:8,bottom:8,right:8)
+            layout.minimumInteritemSpacing = 6
+            layout.minimumLineSpacing = 6
+            grid.collectionViewLayout = layout
+            grid.backgroundColors = [.clear]
+            grid.isSelectable = true
+            grid.allowsMultipleSelection = true
+            grid.register(FileTile.self,forItemWithIdentifier:.init("file-tile"))
+            grid.paneID = pane.dragID
+            grid.controller = controller
+            controller.grid = grid
+            grid.dataSource = controller
+            grid.delegate = controller
+            grid.registerForDraggedTypes([transferType,.fileURL])
+            grid.setDraggingSourceOperationMask(.copy,forLocal:true)
+            grid.setDraggingSourceOperationMask([],forLocal:false)
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.documentView = grid
+            return scroll
+        }
         table.addTableColumn(NSTableColumn(identifier:.init("files")))
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.headerView = nil
@@ -141,7 +228,8 @@ struct FileTable:NSViewRepresentable {
         context.coordinator.update(self)
     }
 
-    @MainActor final class Controller:NSObject,NSTableViewDataSource,NSTableViewDelegate {
+    @MainActor final class Controller:NSObject,NSTableViewDataSource,NSTableViewDelegate,NSCollectionViewDataSource,NSCollectionViewDelegate {
+        fileprivate weak var grid:FileGrid?
         var owner:FileTable
         weak var table:FileListTable?
         var syncing = false
@@ -151,23 +239,32 @@ struct FileTable:NSViewRepresentable {
         var previousTheme:WorkspaceTheme?
         init(_ owner:FileTable) { self.owner = owner }
         func update(_ next:FileTable) {
-            guard let table else { return }
             let path = next.pane.location.label
             let theme = Appearance.shared.theme
             let datesChanged = owner.showDates != next.showDates
-            let reload = datesChanged || theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || owner.canTransfer != next.canTransfer
+            let reload = datesChanged || theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || lastReveal != next.reveal || owner.canTransfer != next.canTransfer
             owner = next
             syncing = true
             defer { syncing = false }
-            if datesChanged { table.rowHeight = next.showDates ? 46 : 36 }
+            if datesChanged { table?.rowHeight = next.showDates ? 46 : 36 }
             if reload {
                 previousTheme = theme
                 loaded = true
-                table.reloadData()
-                if previousPath != path { table.scroll(.zero) }
+                table?.reloadData()
+                grid?.reloadData()
+                if previousPath != path { table?.scroll(.zero); grid?.scroll(.zero) }
                 previousPath = path
             }
             let indexes = IndexSet(owner.entries.indices.filter { owner.selected.contains(owner.entries[$0].id) })
+            if let grid {
+                if indexes != grid.selectionIndexes { grid.selectionIndexes = indexes }
+                if let item = next.reveal,lastReveal != item,let i = owner.entries.firstIndex(where:{ $0.id == item }) {
+                    grid.scrollToItems(at:[IndexPath(item:i,section:0)],scrollPosition:.nearestVerticalEdge)
+                }
+                lastReveal = next.reveal
+                return
+            }
+            guard let table else { return }
             if indexes != table.selectedRowIndexes { table.selectRowIndexes(indexes,byExtendingSelection:false) }
             table.enumerateAvailableRowViews { row,index in
                 if let cell = row.view(atColumn:0) as? FileCell { cell.check.state = indexes.contains(index) ? .on : .off }
@@ -246,8 +343,7 @@ struct FileTable:NSViewRepresentable {
             } else { activate() }
         }
         @objc func properties() {
-            guard let table,table.numberOfSelectedRows == 1,owner.entries.indices.contains(table.selectedRow) else { return }
-            owner.inspect(owner.entries[table.selectedRow])
+            if owner.pane.chosen.count == 1,let entry = owner.pane.chosen.first { owner.inspect(entry) }
         }
         @objc func external() {
             if let file = owner.pane.chosen.first { DraftEditor.open(owner.pane,file,external:true) }
@@ -264,7 +360,7 @@ struct FileTable:NSViewRepresentable {
             func option(_ title:String,_ action:Selector) {
                 menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
             }
-            if index >= 0 {
+            if owner.entries.indices.contains(index) {
                 if owner.entries[index].folder { option("Open folder",#selector(activate)) }
                 else {
                     if owner.pane.chosen.count == 1, owner.pane.location.provider != .s3 {
@@ -277,7 +373,7 @@ struct FileTable:NSViewRepresentable {
                     }
                     if owner.canTransfer { option(actionTitle+"…",#selector(activate)) }
                 }
-                if table?.numberOfSelectedRows == 1 {
+                if owner.pane.selection.count == 1 {
                     menu.addItem(.separator())
                     let info = menu.addItem(withTitle:"Properties…",action:#selector(properties),keyEquivalent:"i")
                     info.target = self
@@ -305,24 +401,70 @@ struct FileTable:NSViewRepresentable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(paths.joined(separator:"\n"),forType:.string)
         }
-        func tableView(_ tableView:NSTableView,pasteboardWriterForRow row:Int) -> NSPasteboardWriting? {
-            guard owner.canTransfer,!owner.entries[row].folder else { return nil }
+        func collectionView(_ collectionView:NSCollectionView,numberOfItemsInSection section:Int) -> Int { owner.entries.count }
+        func collectionView(_ collectionView:NSCollectionView,itemForRepresentedObjectAt indexPath:IndexPath) -> NSCollectionViewItem {
+            let tile = collectionView.makeItem(withIdentifier:.init("file-tile"),for:indexPath) as! FileTile
+            let entry = owner.entries[indexPath.item]
+            let date = entry.metadata.modified ?? entry.metadata.created
+            tile.icon.image = NSImage(systemSymbolName:entry.artwork.0,accessibilityDescription:entry.folder ? "Folder" : "File")
+            tile.icon.contentTintColor = NSColor(entry.artwork.1)
+            tile.filename.stringValue = entry.name.isEmpty ? "(empty prefix)" : entry.name
+            tile.filename.textColor = NSColor(entry.id == owner.reveal ? Ink.mint : Ink.white)
+            let size = entry.size.map(formattedBytes) ?? (entry.folder ? "Folder" : "")
+            let stamp = owner.showDates ? date?.formatted(date:.numeric,time:.omitted) : nil
+            tile.info.stringValue = [size,stamp].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator:" · ")
+            tile.info.textColor = NSColor(Ink.quiet)
+            tile.view.toolTip = entry.name + (date.map { "\n"+$0.formatted(date:.long,time:.standard) } ?? "")
+            tile.highlight()
+            return tile
+        }
+        func syncGridSelection() {
+            guard !syncing,let grid else { return }
+            let ids = Set(grid.selectionIndexes.compactMap { owner.entries.indices.contains($0) ? owner.entries[$0].id : nil })
+            if owner.pane.selection != ids { owner.pane.selection = ids }
+        }
+        func collectionView(_ collectionView:NSCollectionView,didSelectItemsAt indexPaths:Set<IndexPath>) { syncGridSelection() }
+        func collectionView(_ collectionView:NSCollectionView,didDeselectItemsAt indexPaths:Set<IndexPath>) { syncGridSelection() }
+        func collectionView(_ collectionView:NSCollectionView,pasteboardWriterForItemAt indexPath:IndexPath) -> NSPasteboardWriting? {
+            writer(indexPath.item)
+        }
+        func tableView(_ tableView:NSTableView,pasteboardWriterForRow row:Int) -> NSPasteboardWriting? { writer(row) }
+        private func writer(_ row:Int) -> NSPasteboardWriting? {
+            guard owner.canTransfer,owner.entries.indices.contains(row),!owner.entries[row].folder else { return nil }
             let item = NSPasteboardItem()
             item.setString(owner.pane.dragID,forType:transferType)
             return item
         }
         func tableView(_ tableView:NSTableView,validateDrop info:NSDraggingInfo,proposedRow row:Int,proposedDropOperation operation:NSTableView.DropOperation) -> NSDragOperation {
-            guard owner.canDrop, info.draggingSourceOperationMask.contains(.copy) else { return [] }
-            if let source = info.draggingSource as? FileListTable {
-                guard source.paneID == owner.other.dragID else { return [] }
-            } else if info.draggingPasteboard.types?.contains(.fileURL) != true { return [] }
+            guard accepts(info) else { return [] }
             tableView.setDropRow(-1,dropOperation:.on)
             return .copy
         }
+        private func sourcePane(_ info:NSDraggingInfo) -> String? {
+            (info.draggingSource as? FileListTable)?.paneID ?? (info.draggingSource as? FileGrid)?.paneID
+        }
+        private func accepts(_ info:NSDraggingInfo) -> Bool {
+            guard owner.canDrop,info.draggingSourceOperationMask.contains(.copy) else { return false }
+            if let source = sourcePane(info) { return source == owner.other.dragID }
+            return info.draggingPasteboard.types?.contains(.fileURL) == true
+        }
+        func collectionView(_ collectionView:NSCollectionView,validateDrop info:NSDraggingInfo,
+                            proposedIndexPath indexPath:AutoreleasingUnsafeMutablePointer<NSIndexPath>,
+                            dropOperation operation:UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
+            guard accepts(info) else { return [] }
+            operation.pointee = .before
+            return .copy
+        }
+        func collectionView(_ collectionView:NSCollectionView,acceptDrop info:NSDraggingInfo,
+                            indexPath:IndexPath,dropOperation:NSCollectionView.DropOperation) -> Bool {
+            accept(info)
+        }
         func tableView(_ tableView:NSTableView,acceptDrop info:NSDraggingInfo,row:Int,dropOperation:NSTableView.DropOperation) -> Bool {
-            guard owner.canDrop, info.draggingSourceOperationMask.contains(.copy) else { return false }
-            if let source = info.draggingSource as? FileListTable {
-                guard source.paneID == owner.other.dragID else { return false }
+            accept(info)
+        }
+        private func accept(_ info:NSDraggingInfo) -> Bool {
+            guard accepts(info) else { return false }
+            if sourcePane(info) != nil {
                 owner.drop()
             } else {
                 let board = info.draggingPasteboard

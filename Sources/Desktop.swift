@@ -41,7 +41,7 @@ struct Desktop: View {
                 if tabs.selected == "Keychain" { KeychainView() }
                 if tabs.selected == "Account" { AccountView(store:.shared) }
                 if let session = tabs.sessions.first(where: { $0.id.uuidString == tabs.selected }) {
-                    TerminalArea(primary:session).id(session.id)
+                    SearchWorkspace(primary:session,search:tabs.search)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
@@ -59,6 +59,7 @@ struct Desktop: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in ActivityLog.shared.flush() }
         .onDisappear {
+            tabs.search.close(restore:false)
             tabs.sharing.stop()
             tabs.sessions.forEach { $0.stop() }
             TunnelManager.shared.close(tabs.workspaceID)
@@ -86,6 +87,7 @@ struct Desktop: View {
                 Label { Text(title).foregroundStyle(active ? Ink.white : Ink.quiet) } icon: { Image(systemName:icon).foregroundStyle(active ? Ink.mint : Ink.quiet) }.font(.system(size:15,weight:.medium)).lineLimit(1).frame(maxWidth:180,alignment:.leading).fixedSize(horizontal:true,vertical:false)
             }
             if let session {
+                SearchBadge(search:tabs.search,id:session.id)
                 Button { if session.closed { tabs.close(session) } else { closing = session } } label: {
                     Image(systemName:"xmark").font(.caption)
                 }.help("Close terminal")
@@ -122,8 +124,38 @@ struct HostsView: View {
         get { (try? JSONDecoder().decode([SavedConnection].self,from:connectionsData)) ?? [] }
         nonmutating set { if let encoded = try? JSONEncoder().encode(newValue) { connectionsData = encoded } }
     }
+    @AppStorage(ConnectionArrangement.orderKey) private var order = ConnectionOrder.manual
+    @AppStorage(ConnectionArrangement.storage) private var arrangementData = Data()
+    @AppStorage("tunnels.cards") private var tunnelCards = false
+    @AppStorage("tunnels.order.v1") private var tunnelOrder = ConnectionOrder.manual
+    @AppStorage(ConnectionArrangement.tunnelStorage) private var tunnelArrangement = Data()
+    private var arrangement: ConnectionArrangement { .decode(arrangementData) }
+    @discardableResult private func move(_ id:UUID, to target:UUID) -> Bool {
+        var value = arrangement
+        // Start from the displayed sort, including any hidden slots. Otherwise
+        // dragging in Recently used could jump back to an old manual order.
+        let all = HostDirectory(hosts:hosts,files:saved,query:"",service:"All",group:nil,favorites:false,
+                                order:order,arrangement:value)
+        guard value.move(id,to:target,visible:directory.results.map(\.id),all:all.results.map(\.id)) else { return false }
+        arrangementData = (try? JSONEncoder().encode(value)) ?? arrangementData
+        order = .manual
+        return true
+    }
+    @ViewBuilder private func arrangeMenu(_ item:DirectoryItem) -> some View {
+        if !forwarding {
+            let ids = directory.results.map(\.id)
+            if let i = ids.firstIndex(of:item.id), ids.count > 1 {
+                Menu("Manual order") {
+                    Button("Move to Top") { move(item.id,to:ids[0]) }.disabled(i == 0)
+                    Button("Move Up") { move(item.id,to:ids[max(0,i-1)]) }.disabled(i == 0)
+                    Button("Move Down") { move(item.id,to:ids[min(ids.count-1,i+1)]) }.disabled(i+1 == ids.count)
+                    Button("Move to Bottom") { move(item.id,to:ids[ids.count-1]) }.disabled(i+1 == ids.count)
+                }
+            }
+        }
+    }
     private var directory:HostDirectory {
-        HostDirectory(hosts:hosts,files:saved,query:query,service:kind,group:group,favorites:favorites)
+        HostDirectory(hosts:hosts,files:saved,query:query,service:kind,group:group,favorites:favorites,order:order,arrangement:arrangement)
     }
     private var filtered:Bool { !query.isEmpty || group != nil || favorites || kind != "All" }
     private var fresh:Bool { !forwarding && hosts.isEmpty && saved.isEmpty && query.isEmpty }
@@ -376,6 +408,7 @@ struct HostsView: View {
             if forwarding {
                 if !tunnels.isEmpty || !visible.isEmpty {
                     SearchBox(text:$tunnelQuery,hint:"Find tunnel or port")
+                    DirectoryLayout(cards:$tunnelCards)
                 }
                 Button(action:newTunnel) {
                     Label("New tunnel",systemImage:"plus")
@@ -383,13 +416,11 @@ struct HostsView: View {
             } else {
                 if !tabs.railVisible { SearchBox(text:$tabs.hostSearch,hint:"Search connections") }
                 if !fresh {
+                    DirectorySort(order:$order,data:$arrangementData,grouped:true)
                     Button(selecting ? "Done" : "Select") {
                         if selecting { endSelection() } else { selecting = true }
                     }.buttonStyle(ActionStyle(primary:false))
-                    HStack(spacing:2) {
-                        layoutButton(false,"List","list.bullet")
-                        layoutButton(true,"Cards","square.grid.2x2")
-                    }.padding(3).background(Ink.subtle,in:RoundedRectangle(cornerRadius:8))
+                    DirectoryLayout(cards:$cards)
                 }
                 Button { choosing.toggle() } label: {
                     Label("New connection",systemImage:"plus")
@@ -416,15 +447,6 @@ struct HostsView: View {
                 }
             }
         }
-    }
-    private func layoutButton(_ grid:Bool,_ title:String,_ symbol:String) -> some View {
-        Button { cards = grid } label: {
-            Image(systemName:symbol).font(.system(size:13,weight:.medium))
-                .frame(width:31,height:27).foregroundStyle(cards == grid ? Ink.white : Ink.quiet)
-                .background(cards == grid ? Ink.panel : .clear,in:RoundedRectangle(cornerRadius:6))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(title+" view").accessibilityLabel(title+" view")
-            .accessibilityAddTraits(cards == grid ? .isSelected : [])
     }
     private var quickConnect:some View {
         HStack(spacing:12) {
@@ -528,7 +550,8 @@ struct HostsView: View {
     @State private var tunnelQuery = ""
     @State private var activeOnly = false
     @ViewBuilder private var tunnelPage:some View {
-        let saved = tunnels
+        let arrangement = ConnectionArrangement.decode(tunnelArrangement)
+        let saved = arrangement.sorted(tunnels,by:tunnelOrder,title:\.title)
         let attached = visible
         if saved.isEmpty && attached.isEmpty {
             TunnelWelcome(database:newTunnel,custom:{
@@ -557,7 +580,7 @@ struct HostsView: View {
                     ScopeButton("All tunnels",matches.count,selected:!activeOnly) { activeOnly = false }
                     ScopeButton("Active",active.count,selected:activeOnly) { activeOnly = true }
                     Spacer()
-                    Text("Runs without a terminal tab").font(.callout).foregroundStyle(Ink.quiet)
+                    DirectorySort(order:$tunnelOrder,data:$tunnelArrangement,grouped:false)
                 }
             }
             if rows.isEmpty && (showActive || linked.isEmpty) {
@@ -570,17 +593,23 @@ struct HostsView: View {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:16) {
                         if !rows.isEmpty {
-                            VStack(spacing:0) {
-                                ForEach(rows) { tunnel in
-                                    if rows.first?.id != tunnel.id { DirectoryDivider() }
-                                    TunnelRow(tunnel:tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
-                                        edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel }).id(tunnel.id)
+                            DirectoryItems(items:rows,cards:tunnelCards,move:{ id,target in
+                                var next = arrangement
+                                if next.move(id,to:target,visible:rows.map(\.id),all:saved.map(\.id)),
+                                   let data = try? JSONEncoder().encode(next) {
+                                    tunnelArrangement = data
+                                    tunnelOrder = .manual
                                 }
-                            }.directoryPanel()
+                            }) { tunnel in
+                                TunnelRow(tunnel:tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
+                                    edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel },card:tunnelCards)
+                            }
                         }
                         if !linked.isEmpty && !showActive {
                             Text("Starts with SSH login").font(.headline).padding(.top,4)
-                            ForEach(linked) { host in card(host) }
+                            LazyVGrid(columns:directoryColumns(tunnelCards),spacing:14) {
+                                ForEach(linked) { host in card(host) }
+                            }
                         }
                     }
                 }.scrollBounceBehavior(.basedOnSize)
@@ -633,12 +662,10 @@ struct HostsView: View {
                         connectionList(model.results)
                     } else {
                         ScrollView {
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:300),spacing:14)],spacing:14) {
-                                ForEach(model.results) { item in
-                                    switch item {
-                                    case .ssh(let host): card(host)
-                                    case .file(let entry): fileCard(entry)
-                                    }
+                            DirectoryItems(items:model.results,cards:true,framed:false,move:{ move($0,to:$1) }) { item in
+                                switch item {
+                                case .ssh(let host): card(host)
+                                case .file(let entry): fileCard(entry)
                                 }
                             }
                         }
@@ -745,6 +772,7 @@ struct HostsView: View {
         } catch { tabs.issue = error.localizedDescription }
     }
     @ViewBuilder private func itemActions(_ item:DirectoryItem) -> some View {
+        arrangeMenu(item)
         switch item {
         case .ssh(let host):
             Button("Edit") { draft = host }
@@ -787,13 +815,8 @@ struct HostsView: View {
                 .padding(.horizontal,16).frame(height:34).background(Ink.subtle.opacity(0.42))
             Rectangle().fill(Ink.line).frame(height:1)
             ScrollView {
-                LazyVStack(spacing:0) {
-                    ForEach(items) { item in
-                        connectionRow(item,session:sessions[item.id])
-                        if items.last?.id != item.id {
-                            Rectangle().fill(Ink.line).frame(height:1).padding(.horizontal,16)
-                        }
-                    }
+                DirectoryItems(items:items,cards:false,framed:false,move:{ move($0,to:$1) }) { item in
+                    connectionRow(item,session:sessions[item.id])
                 }
             }.frame(maxHeight:rowsHeight).scrollBounceBehavior(.basedOnSize)
         }.surface(12).clipShape(RoundedRectangle(cornerRadius:12))
