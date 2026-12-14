@@ -8,72 +8,27 @@
 - The terminal checks the active pane again when input arrives. On production hosts, choose **Review pasted text** to inspect a multiline paste before sending it. Longer previews are truncated.
 - The bundled Share helper now uses Go 1.27.5 on Apple silicon and Intel.
 - For manual installs, you can [verify the ZIP signature](https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#verify-a-release-zip) with a trusted publisher key.
-
-## Projects in Beta 9
-
-Save a working layout once. Open it later with your terminal pairs, file locations and tunnel shortcuts in place. Opening a saved project starts no connections. Choose **Start workspace** to review terminals and tunnels, then open the file locations you need separately.
-
-[Watch the workflow](https://ponickkhan.github.io/Shurongo/#tour) · [Project guide](docs/Beta9-Projects.md)
-
-### Workspace features
-
-- Switch projects in the same window. Running sessions and transfers continue in the background. Closing a saved terminal leaves its slot available for reconnecting.
-- Bookmark several S3 prefixes, SFTP paths or Mac folders. Use **+** in Files to open another pair of panes.
-- Cycle terminals with **Control-Tab**, focus the other pane with **⌥⌘]** and maximize or restore it with **⇧⌘Return**. Change text size per pane and use **Latest** to return to live output.
-- **⌘F** in a terminal finds individual occurrences, including repeats on wrapped lines. **⇧⌘F** searches matching lines across terminals in the current workspace.
-- Mark a saved SSH host as **Production** to enable multiline paste confirmation by default. Review each command before you approve it.
-- Choose separate light and dark themes and select **System** to follow macOS. Use **⌘F** in Connections to filter saved items without replacing your Quick SSH draft.
+- Pasted control characters are removed. Review the warning before sending filtered text, including on local terminals. The confirmation shows when a preview is incomplete.
+- SFTP, S3 and Share downloads receive macOS quarantine metadata. Share uses fresh settings for each transfer.
+- In-app Homebrew updates verify the publisher signature and cask checksum before installation. Direct updates check the signed ZIP again after the app quits.
+- The terminal restores keyboard focus after maximizing and restoring a split. Backup previews highlight the creation date.
 
 ## Before updating
 
-Finish transfers and check active terminals and tunnels in every project. Layouts save references to connections. They do not save running processes, command history or terminal output. Restoring a backup on another Mac can require remapping connections and local folders.
+Finish transfers and check active terminals and tunnels in every project. Saved layouts retain connection references. Running processes, terminal output and queued transfers end when you quit.
 
-## Install on your Mac
+## Install or update
 
-**Beta 9.1 · macOS 14 Sonoma or later · Apple silicon and Intel**
+See the [installation guide](https://github.com/ponickkhan/Shurongo#install-on-your-mac). This beta is ad hoc signed and has no Apple notarization. If macOS can’t verify the developer, verify your download before choosing **System Settings → Privacy & Security → Open Anyway**.
 
-Shurongo is 100% open source under the [MIT license](https://github.com/ponickkhan/Shurongo/blob/main/LICENSE). It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. [Audit the source](https://github.com/ponickkhan/Shurongo) or [build it yourself](https://github.com/ponickkhan/Shurongo#build-from-source) with Xcode Command Line Tools and Go.
-
-### Homebrew 7+
+For a manual install, keep the checksum file beside the matching [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip) or [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg). In Downloads, run the command for your package.
 
 ```sh
-brew install --cask ponickkhan/tap/shurongo
+shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256
 ```
 
-**First launch** — Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
-
-For a manual ZIP install, [verify the publisher signature](https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#verify-a-release-zip) before opening the app.
-
-This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
-
-### Manual install with a DMG or ZIP
-
-1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256). Save both files in Downloads.
-2. In Terminal, run the matching command. Continue only if it reports **OK**.
-
-   **DMG**
-
-   ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256
-   ```
-
-   **ZIP**
-
-   ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256
-   ```
-
-3. Open the DMG or extract the ZIP. Drag **Shurongo.app** into **Applications**. Eject the disk image if you used one.
-4. Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
-
-## Updates
-
-Choose **Shurongo → Check for Updates**. Finish transfers and stop active tunnels before choosing **Install & Restart**. Homebrew installations use the cask. Official DMG and ZIP installations verify the publisher’s signature on the downloaded update.
-
-To update from Terminal, quit Shurongo and run
-
 ```sh
-brew upgrade --cask ponickkhan/tap/shurongo
+shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256
 ```
 
 ## Limits to consider

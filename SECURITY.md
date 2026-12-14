@@ -69,6 +69,16 @@ By default, the active app checks the public Shurongo releases feed on api.githu
 
 For a suspected security issue, use GitHub private vulnerability reporting if enabled or contact the maintainer privately. Do not post credentials, private keys, raw logs or real server details in public. Revoke exposed credentials at their issuer. Removing a local reference does not revoke access.
 
+## Downloaded files
+
+Shurongo applies macOS quarantine metadata to files received over SFTP, S3 or Share before moving them out of the staging folder. Destinations must support this metadata. Share accepts regular files and folders and uses a private temporary home for each transfer. Inspect unfamiliar files before opening them.
+
+SFTP and S3 downloads use the listed file size as a ceiling. For a missing size the limit is 256 MiB. This does not reserve disk space across concurrent jobs. Review a backup’s creation date before restoring. Authentication of encrypted data alone cannot establish that a backup is the newest copy.
+
 ## Installing app updates
 
-If GitHub’s release list is unavailable, Shurongo can read the version in its official cask on raw.githubusercontent.com. The fallback never runs downloaded code or uses URLs from the cask. Installing requires your approval. Homebrew installations fetch and verify the cask through Homebrew and check its version again before upgrading. Official ZIP installations use the Ed25519 public key in the installed app to verify a signature covering the release tag and archive digest before extraction. The updater checks bundle identity, version and code integrity. Trust in the first download still matters. A publisher signature does not replace Apple notarization.
+In-app updates require approval. Shurongo uses the installed Ed25519 public key to check a signature covering the release tag and ZIP digest. Direct installations verify the ZIP again in the helper and extract the verified bytes immediately before replacing the app.
+
+For in-app Homebrew upgrades, Shurongo checks the cached ZIP against the publisher signature and the cask URL, version and SHA-256. The helper repeats those checks before invoking Homebrew. Homebrew still controls cask execution and installation. A standalone brew command does not run Shurongo’s verification. Only use taps you trust.
+
+The initial download requires independent trust. Publisher signatures and Apple notarization serve different purposes.

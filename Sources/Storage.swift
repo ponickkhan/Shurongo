@@ -1,4 +1,49 @@
 import Foundation
+import CoreServices
+
+// Preserve real paths for I/O. Never interpret control characters in UI labels.
+extension String {
+    var safeDisplay:String {
+        var result = ""
+        for scalar in unicodeScalars {
+            switch scalar.value {
+            case 0...31,127...159,0x061c,0x200e,0x200f,0x2028...0x202e,0x2066...0x2069:
+                result += String(format:"\\u{%04X}",scalar.value)
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+}
+
+enum RemoteFile {
+    // A listed size is an upper bound, even when the peer ignores it.
+    static let unknownLimit:Int64 = 256 * 1024 * 1024
+    static func quarantine(_ path:URL) throws {
+        var info = stat()
+        guard lstat(path.path,&info) == 0,
+              info.st_mode & S_IFMT == S_IFDIR || (info.st_mode & S_IFMT == S_IFREG && info.st_nlink == 1)
+        else { throw Failure("Only regular files and folders can be received.") }
+        var file = path
+        var attributes = URLResourceValues()
+        attributes.quarantineProperties = [kLSQuarantineTypeKey as String:kLSQuarantineTypeOtherDownload as String,
+                                            kLSQuarantineAgentNameKey as String:"Shurongo"]
+        try file.setResourceValues(attributes)
+        guard getxattr(path.path,"com.apple.quarantine",nil,0,0,XATTR_NOFOLLOW) > 0 else {
+            throw Failure("This destination can’t store macOS quarantine information. Choose another folder.")
+        }
+    }
+    static func quarantineTree(_ root:URL) throws {
+        var pending = [root]
+        while let path = pending.popLast() {
+            try quarantine(path)
+            let values = try path.resourceValues(forKeys:[.isDirectoryKey])
+            if values.isDirectory == true {
+                pending += try fm.contentsOfDirectory(at:path,includingPropertiesForKeys:nil)
+            }
+        }
+    }
+}
 
 enum Provider: String, CaseIterable, Codable { case local = "Local", sftp = "SFTP", s3 = "S3" }
 
@@ -164,6 +209,11 @@ struct Location: Codable, Equatable {
         let receive:(Int64)->Void = { progress(relay ? $0 / 2 : $0) }
         let downloading = provider != .local && dest.provider == .local
         let base = downloading ? URL(fileURLWithPath:dest.path,isDirectory:true) : fm.temporaryDirectory
+        if provider != .local, let size = entry.size {
+            guard size >= 0 else { throw Failure("The remote file has an invalid size.") }
+            if let free = try? base.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+               size > Int64(free) { throw Failure("Not enough space to download this file.") }
+        }
         let temp = base.appendingPathComponent(".shurongo-"+UUID().uuidString)
         try fm.createDirectory(at: temp,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? fm.removeItem(at:temp) }
@@ -176,9 +226,9 @@ struct Location: Codable, Equatable {
             file = URL(fileURLWithPath:source)
         case .sftp:
             guard fm.createFile(atPath:file.path,contents:nil) else { throw Failure("Cannot stage file.") }
-            try SFTP(self).transfer(source,file,upload:false,progress:receive)
+            try SFTP(self).transfer(source,file,upload:false,limit:entry.size ?? RemoteFile.unknownLimit,progress:receive)
         case .s3:
-            try S3Client(self,progress:receive,control:control).download(source,entry:entry,to:file,lanes:downloading ? lanes : 1,progress:receive)
+            try S3Client(self,progress:receive,control:control,downloadLimit:entry.size ?? RemoteFile.unknownLimit).download(source,entry:entry,to:file,lanes:downloading ? lanes : 1,progress:receive)
         }
         let attributes = try fm.attributesOfItem(atPath:file.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular,
@@ -190,6 +240,7 @@ struct Location: Codable, Equatable {
         case .local:
             if downloading {
                 try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+                try RemoteFile.quarantine(file)
                 try control?.checkpoint()
                 if let replacing {
                     guard LocalVersion(target) == replacing else {

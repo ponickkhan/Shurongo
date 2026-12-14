@@ -323,7 +323,7 @@ struct TerminalStatus:View {
             if let host = session.host,session.phase == .connected {
                 Menu {
                     if let path = session.reportedFolder {
-                        Button("Browse reported folder · "+path) { tabs.browse(host,folder:path) }
+                        Button("Browse reported folder · "+path.safeDisplay) { tabs.browse(host,folder:path) }
                     }
                     Button("Browse SFTP · "+(host.filesFolder ?? "Home")) { tabs.browse(host,folder:host.filesFolder ?? ".") }
                 } label: { Image(systemName:"folder").frame(width:23,height:26) }

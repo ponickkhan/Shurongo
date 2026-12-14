@@ -232,6 +232,8 @@ import AppKit
         precondition(bad.problem != nil && right.problem == nil)
         print("PASS offline builder, split, drag reorder, focus, removal and file-only layout")
 
+        precondition(Session.cleanPaste("a\u{1b}\u{7f}\u{009b}\u{202e}\u{0}b\t\r\n") == "ab\t\r\n")
+        precondition(Session.cleanPaste("λ 🎨") == "λ 🎨")
         let preview = Session.pastePreview("hello\rworld\u{1b}\u{202e}")
         precondition(preview.hasPrefix("hello↵\nworld") && !preview.contains("\u{1b}") && !preview.contains("\u{202e}"))
         precondition(Session.pastePreview(String(repeating:"x",count:1025)).hasSuffix("Preview truncated"))

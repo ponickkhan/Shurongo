@@ -251,10 +251,10 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     static let shared = AWSTransport()
     // Reuse a separate ephemeral session per slot to avoid a single multiplexed connection.
     private static let sessions = (0..<12).map { _ in AWSTransport() }
-    static func download(_ request:URLRequest,_ output:URL?,progress:((Int64)->Void)?,control:DownloadControl?) throws -> AWSReply {
-        guard let control,output != nil else { return try shared.send(request,output,progress:progress,control:control) }
+    static func download(_ request:URLRequest,_ output:URL?,limit:Int64,progress:((Int64)->Void)?,control:DownloadControl?) throws -> AWSReply {
+        guard let control,output != nil else { return try shared.send(request,output,limit:limit,progress:progress,control:control) }
         return try control.withSlot { index in
-            try sessions[index].send(request,output,progress:progress,control:control)
+            try sessions[index].send(request,output,limit:limit,progress:progress,control:control)
         }
     }
     static func stream(_ request:URLRequest,to output:URL,range:Range<Int64>,size:Int64,tag:String,
@@ -296,32 +296,68 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
                     newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) { completionHandler(nil) }
 
-    private final class Box:@unchecked Sendable {
+    // Bound each response before writing it. A missing or inaccurate Content-Length
+    // must never give a peer an unbounded temporary download.
+    private final class ResponseWriter:NSObject,URLSessionDataDelegate,@unchecked Sendable {
+        let done = DispatchSemaphore(value:0)
+        let output:URL?
+        private var remaining:Int64
+        private var data = Data()
+        private var handle:FileHandle?
+        private var failure:Error?
         var result:Result<AWSReply,Error> = .failure(Failure("No response from storage."))
-    }
-    // Called from background storage workers. Download tasks keep large objects off the heap.
-    func send(_ request:URLRequest,_ output:URL?,progress:((Int64)->Void)? = nil,control:DownloadControl? = nil) throws -> AWSReply {
-        try control?.checkpoint()
-        let box = Box(), done = DispatchSemaphore(value:0)
-        lock.lock()
-        let client = session
-        lock.unlock()
-        let task = client.downloadTask(with:request) { url,response,error in
-            defer { done.signal() }
-            box.result = Result {
-                if let error { throw error }
-                guard let http = response as? HTTPURLResponse else { throw Failure("Storage did not respond.") }
-                var data = Data()
-                if let url {
-                    if let output, http.statusCode == 200 || http.statusCode == 206 { try fm.moveItem(at:url,to:output) }
-                    else if output == nil { data = try Data(contentsOf:url) }
+        init(_ output:URL?,limit:Int64) {
+            self.output = output
+            remaining = output == nil ? 16 * 1024 * 1024 : limit
+        }
+        func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
+                        newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) { completionHandler(nil) }
+        func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive response:URLResponse,
+                        completionHandler:@escaping (URLSession.ResponseDisposition)->Void) {
+            do {
+                guard let http = response as? HTTPURLResponse else { throw Failure("Invalid storage response.") }
+                let saving = output != nil && [200,206].contains(http.statusCode)
+                if !saving { remaining = 16 * 1024 * 1024 }
+                guard remaining >= 0,response.expectedContentLength <= remaining else { throw Failure("Storage response exceeds the download limit.") }
+                if saving,let output {
+                    guard fm.createFile(atPath:output.path,contents:nil,attributes:[.posixPermissions:0o600]) else {
+                        throw Failure("Cannot stage the download.")
+                    }
+                    handle = try FileHandle(forWritingTo:output)
                 }
+                completionHandler(.allow)
+            } catch { failure = error; completionHandler(.cancel) }
+        }
+        func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive chunk:Data) {
+            guard failure == nil else { return }
+            do {
+                guard chunk.count <= remaining else { throw Failure("Storage response exceeds the download limit.") }
+                remaining -= Int64(chunk.count)
+                if let handle { try handle.write(contentsOf:chunk) }
+                else if output == nil { data.append(chunk) }
+            } catch { failure = error; dataTask.cancel() }
+        }
+        func urlSession(_ session:URLSession,task:URLSessionTask,didCompleteWithError error:Error?) {
+            result = Result {
+                try handle?.close()
+                if let failure { throw failure }
+                if let error { throw error }
+                guard let http = task.response as? HTTPURLResponse else { throw Failure("Storage did not respond.") }
                 return AWSReply(status:http.statusCode,data:data,region:http.value(forHTTPHeaderField:"x-amz-bucket-region"),tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"))
             }
+            done.signal()
         }
+    }
+    func send(_ request:URLRequest,_ output:URL?,limit:Int64 = RemoteFile.unknownLimit,progress:((Int64)->Void)? = nil,control:DownloadControl? = nil) throws -> AWSReply {
+        try control?.checkpoint()
+        let box = ResponseWriter(output,limit:limit)
+        lock.lock()
+        let task = session.dataTask(with:request)
+        lock.unlock()
+        task.delegate = box
         if let control { try control.start(task) } else { task.resume() }
         defer { control?.remove(task) }
-        while done.wait(timeout:.now()+0.16) == .timedOut {
+        while box.done.wait(timeout:.now()+0.16) == .timedOut {
             try control?.checkpoint(task)
             if output != nil { progress?(task.countOfBytesReceived) }
         }
@@ -337,8 +373,8 @@ final class S3Client {
     private let endpoint:String
     typealias Transport = (URLRequest,URL?) throws -> AWSReply
     private let send:Transport
-    convenience init(_ location:Location,progress:((Int64)->Void)? = nil,control:DownloadControl? = nil) throws {
-        try self.init(location,transport:{ try AWSTransport.download($0,$1,progress:progress,control:control) })
+    convenience init(_ location:Location,progress:((Int64)->Void)? = nil,control:DownloadControl? = nil,downloadLimit:Int64 = RemoteFile.unknownLimit) throws {
+        try self.init(location,transport:{ try AWSTransport.download($0,$1,limit:downloadLimit,progress:progress,control:control) })
         self.control = control
         useSession = true
     }

@@ -144,13 +144,13 @@ private struct SearchPanel: View {
                     Spacer()
                     if active { Image(systemName:"return").foregroundStyle(Ink.quiet) }
                 }
-                excerpt(hit.excerpt).font(.system(size:12,design:.monospaced))
+                excerpt(hit.excerpt.safeDisplay).font(.system(size:12,design:.monospaced))
                     .lineLimit(3).multilineTextAlignment(.leading).foregroundStyle(Ink.white)
             }.padding(.horizontal,11).padding(.vertical,9)
                 .background(active ? Ink.highlight : Color.clear,in:RoundedRectangle(cornerRadius:7))
                 .contentShape(Rectangle())
         }.disabled(search.alternate.contains(hit.id.source))
-            .accessibilityLabel(Text(verbatim:name + ", " + hit.excerpt))
+            .accessibilityLabel(Text(verbatim:name + ", " + hit.excerpt.safeDisplay))
             .accessibilityAddTraits(active ? .isSelected : [])
     }
     private var empty: String {

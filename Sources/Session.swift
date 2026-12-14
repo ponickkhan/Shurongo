@@ -239,7 +239,8 @@ private final class TerminalWebView: WKWebView {
             return
         }
         if let input = body["input"] as? String {
-            receiveInput(input,paste:body["paste"] as? Bool == true,reply:body["reply"] as? Bool == true)
+            receiveInput(input,paste:body["paste"] as? Bool == true,reply:body["reply"] as? Bool == true,
+                         bracketed:body["bracketed"] as? Bool == true,unsafe:body["unsafePaste"] as? Bool == true)
             return
         }
         guard let cols = body["cols"] as? Int32, let rows = body["rows"] as? Int32,
@@ -291,26 +292,42 @@ private final class TerminalWebView: WKWebView {
         if prefix.endIndex != input.endIndex { result += "\n… Preview truncated" }
         return result
     }
-    private func receiveInput(_ input:String,paste:Bool,reply:Bool) {
+    static func cleanPaste(_ text:String) -> String {
+        String(text.unicodeScalars.filter {
+            switch $0.value {
+            case 9,10,13: return true
+            case 0...31,127...159,0x061c,0x200e...0x200f,0x202a...0x202e,0x2066...0x2069: return false
+            default: return true
+            }
+        })
+    }
+    private func receiveInput(_ raw:String,paste:Bool,reply:Bool,bracketed:Bool,unsafe:Bool) {
         guard !closed,!awaitingPaste else { return }
         // A WebKit message can arrive after a tab, project or split changed.
         // Terminal status replies still belong to the PTY that requested them.
         if !reply || paste {
             guard owner?.search.acceptsKeys(self) == true,web.window?.isKeyWindow == true else { return }
         }
-        if input.rangeOfCharacter(from:.newlines) != nil { reportedFolder = nil }
-        guard Self.needsConfirmation(input,paste:paste,environment:host?.environment) else {
+        let payload = paste ? Self.cleanPaste(raw) : raw
+        let filtered = paste && (unsafe || payload.utf8.count != raw.utf8.count)
+        guard !payload.isEmpty else { return }
+        let input = paste && bracketed ? "\u{1b}[200~"+payload+"\u{1b}[201~" : payload
+        if payload.rangeOfCharacter(from:.newlines) != nil { reportedFolder = nil }
+        guard filtered || Self.needsConfirmation(payload,paste:paste,environment:host?.environment) else {
             shell.send(input)
             return
         }
         guard let window = web.window,window.isKeyWindow,window.attachedSheet == nil,
-              owner?.search.shouldFocus(self) == true,let host else { return }
+              owner?.search.shouldFocus(self) == true else { return }
         awaitingPaste = true
         let state = phase
         let alert = NSAlert()
-        alert.messageText = "Paste multiple lines into production?"
-        alert.informativeText = "Commands may run immediately on "+host.projectAddress+"."
-        let review = NSHostingView(rootView:PasteReview(preview:Self.pastePreview(input)))
+        alert.messageText = filtered ? "Paste after removing control characters?" : "Paste multiple lines into production?"
+        let truncated = payload.unicodeScalars.prefix(1025).count > 1024
+        let destination = host?.projectAddress ?? "this local terminal"
+        alert.informativeText = "Commands may run immediately on "+destination+"." +
+            (truncated ? "\nOnly the first 1,024 characters are shown. Cancel to review the full text." : "")
+        let review = NSHostingView(rootView:PasteReview(preview:Self.pastePreview(payload)))
         review.frame.size = review.fittingSize
         alert.accessoryView = review
         alert.addButton(withTitle:"Cancel").keyEquivalent = "\u{1b}"

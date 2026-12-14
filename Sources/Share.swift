@@ -86,6 +86,7 @@ import CryptoKit
         let pipe = Pipe()
         message = ""
         percent = nil
+        let home = fm.temporaryDirectory.appendingPathComponent("shurongo-share-"+UUID().uuidString,isDirectory:true)
         do {
             var args = ["--disable-clipboard","--ignore-stdin","--yes"]
             if sending {
@@ -103,14 +104,16 @@ import CryptoKit
                 child.currentDirectoryURL = temp
                 args.append("--rename")
             }
-            child.environment = ["CROC_SECRET":secret,"HOME":fm.homeDirectoryForCurrentUser.path,
+            try fm.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+            child.environment = ["CROC_SECRET":secret,"HOME":home.path,"XDG_CONFIG_HOME":home.path,
                                  "PATH":"/usr/bin:/bin","LANG":"en_US.UTF-8"]
             child.executableURL = executable
             child.arguments = args
             child.standardInput = FileHandle.nullDevice
             child.standardOutput = pipe
             child.standardError = pipe
-            try child.run()
+            do { try child.run() }
+            catch { try? fm.removeItem(at:home); throw error }
         } catch {
             discardPartial()
             message = (error as? Failure)?.localizedDescription ?? "Couldn’t start sharing. Check folder access and try again."
@@ -125,6 +128,7 @@ import CryptoKit
         // Pipe reads and waitUntilExit block. Keep them off Swift's cooperative pool
         // so a waiting transfer can't starve another transfer's progress or stop.
         // Never display or log raw output, which contains the code.
+        let incoming = staging
         DispatchQueue.global(qos: .utility).async { [self] in
             var tail = ""
             var relayError = false
@@ -142,8 +146,14 @@ import CryptoKit
                 tail = String(output.suffix(96))
             }
             child.waitUntilExit()
+            try? fm.removeItem(at:home)
+            var protected = true
+            if let incoming,child.terminationStatus == 0 {
+                do { try RemoteFile.quarantineTree(incoming) }
+                catch { protected = false }
+            }
             // Enqueue completion after the last progress update for this process.
-            DispatchQueue.main.async { [relayError] in self.finish(child,relayError:relayError) }
+            DispatchQueue.main.async { [relayError,protected] in self.finish(child,relayError:relayError,protected:protected) }
         }
     }
     private func update(_ child:Process,_ value:Int) {
@@ -155,7 +165,7 @@ import CryptoKit
         if let staging { try? fm.removeItem(at:staging) }
         staging = nil
     }
-    private func finish(_ child:Process,relayError:Bool) {
+    private func finish(_ child:Process,relayError:Bool,protected:Bool) {
         guard process === child else { return }
         if Self.localSender === self { Self.localSender = nil }
         process = nil
@@ -167,6 +177,11 @@ import CryptoKit
             message = relayError ? "Couldn’t reach the croc relay. Check your connection and try again." :
                 "Transfer didn’t finish. Check the code, available space and that the other device is still connected."
             phase = .failed
+            return
+        }
+        guard protected else {
+            phase = .failed
+            message = "Couldn’t apply macOS quarantine. Choose a supported folder and receive only regular files and folders."
             return
         }
         if let staging {

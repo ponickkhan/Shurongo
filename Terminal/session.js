@@ -35,16 +35,19 @@
   // Keep xterm's normal bracketed-paste encoding. Mark even a paste
   // consisting of a single return so it can't look like a typed Enter.
   let paste = false;
-  const markPaste = () => {
+  let unsafePaste = false;
+  const markPaste = event => {
+    const text = (event?.clipboardData || event?.dataTransfer)?.getData('text/plain') || event?.data || '';
+    unsafePaste ||= /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text);
     paste = true;
     // WebKit can run microtasks between capture and xterm's listener.
-    setTimeout(() => { paste = false; },0);
+    setTimeout(() => { paste = false; unsafePaste = false; },0);
   };
   screen.addEventListener('paste',markPaste,true);
   screen.addEventListener('drop',markPaste,true);
   screen.addEventListener('beforeinput',event => {
     markGesture();
-    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') markPaste();
+    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') markPaste(event);
   },true);
   // xterm also emits device replies through onData when a background PTY
   // asks for status. Never classify a paste, key, IME event or snippet as a reply.
@@ -57,7 +60,15 @@
     screen.addEventListener(event,markGesture,true);
   }
   terminal.onData(input => {
-    if (paste) send({input,paste:true});
+    if (paste) {
+      // Separate xterm's own delimiters from untrusted text. Native code
+      // filters the payload before restoring a single pair of delimiters.
+      const wrapped = terminal.modes.bracketedPasteMode && input.startsWith('\x1b[200~') && input.endsWith('\x1b[201~');
+      const message = {input:wrapped ? input.slice(6,-6) : input,paste:true};
+      if (wrapped) message.bracketed = true;
+      if (unsafePaste) message.unsafePaste = true;
+      send(message);
+    }
     else if (!gesture && /^\x1b(?:\[[?>0-9;]*[cnR]|\][0-9;]+rgb:[0-9a-f/]+\x1b\\)$/.test(input)) send({input,reply:true});
     else send({input});
   });

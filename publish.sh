@@ -110,7 +110,12 @@ with tempfile.TemporaryDirectory() as work:
     remote=git('ls-remote','origin','refs/tags/'+tag)
     require(not remote or remote.split()[0]==commit,'Tag already belongs to a different commit. Bump the version.')
     step(2,'Preparing the universal release')
-    def signer(*args): return get('swift','Tools/SignUpdate.swift',*args)
+    # Use a dedicated executable so approving a release never trusts the Swift interpreter.
+    signer_tool=tmp/'ShurongoReleaseSigner'
+    run('swiftc','-O','Tools/SignUpdate.swift','-o',signer_tool)
+    run('codesign','--force','--options','runtime','--sign','-',signer_tool)
+    run('codesign','--verify','--strict',signer_tool)
+    def signer(*args): return get(signer_tool,*args)
     # First signed release creates a key once. Never silently replace a missing publisher key.
     history=json.loads(get('gh','api','repos/'+repo+'/releases?per_page=100'))
     signed=any(a['name'].endswith('.zip.sig') for r in history for a in r['assets'])

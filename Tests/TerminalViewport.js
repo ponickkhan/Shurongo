@@ -97,6 +97,12 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
   await new Promise(resolve=>setTimeout(resolve,0));
   terminal.input('\r');
   assert.deepEqual(messages.at(-1),{input:'\r'});
+  await write('\x1b[?2004h');
+  listeners.paste({clipboardData:{getData:()=>'\x1b'}});
+  terminal.paste('safe text');
+  assert.deepEqual(messages.at(-1),{input:'safe text',paste:true,bracketed:true,unsafePaste:true});
+  await write('\x1b[?2004l');
+  await new Promise(resolve=>setTimeout(resolve,0));
   console.log('PASS OSC 7 path, xterm paste boundaries and typed Enter');
   await write('row\r\n'.repeat(70));
   // No DOM viewport exists in the headless harness. Route scroll deltas back

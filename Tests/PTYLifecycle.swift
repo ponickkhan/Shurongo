@@ -33,6 +33,18 @@ import Darwin
             }
             precondition(ready(),label)
         }
+        let descriptor = open("/dev/null",O_RDONLY)
+        let inherited = fcntl(descriptor,F_DUPFD,100)
+        precondition(inherited >= 100)
+        close(descriptor)
+        defer { close(inherited) }
+        let isolated = Shell()
+        var fdOutput = "",fdDone = false
+        try isolated.start(args:["/bin/sh","-c","if [ -e /dev/fd/\(inherited) ]; then echo leaked; else echo isolated; fi"],
+                           directory:cwd,cols:80,rows:24,output:{ fdOutput += String(decoding:$0,as:UTF8.self) },ended:{ _ in fdDone = true })
+        wait("descriptor check did not finish") { fdDone }
+        precondition(fdOutput.contains("isolated") && !fdOutput.contains("leaked"))
+        print("PASS terminal child closes unrelated descriptors")
         let survivor = TestWindow()
         let peer = survivor.shell
         var transcript = "", peerEnded = 0

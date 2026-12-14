@@ -157,7 +157,7 @@ final class SFTP {
     func mkdir(_ path:String) throws {
         _ = try request(14,string(path) + number(UInt32(0)),101)
     }
-    func transfer(_ remote: String, _ local: URL, upload: Bool, progress:(Int64)->Void = { _ in }) throws {
+    func transfer(_ remote: String, _ local: URL, upload: Bool, limit:Int64 = RemoteFile.unknownLimit, progress:(Int64)->Void = { _ in }) throws {
         let file = try upload ? FileHandle(forReadingFrom: local) : FileHandle(forWritingTo: local)
         defer { try? file.close() }
         // WRITE | CREAT | EXCL prevents replacing a destination.
@@ -175,6 +175,9 @@ final class SFTP {
                 guard var reply = try request(5,pos + number(UInt32(32768)),103) else { break }
                 let chunk = try reply.bytes()
                 guard !chunk.isEmpty else { throw Failure("Empty SFTP response") }
+                guard chunk.count <= 32768, Int64(chunk.count) <= limit - Int64(offset) else {
+                    throw Failure("The file exceeds its download limit. Refresh the folder and retry.")
+                }
                 try file.write(contentsOf: chunk)
                 offset += UInt64(chunk.count)
             }

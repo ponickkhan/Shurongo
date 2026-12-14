@@ -50,6 +50,27 @@ import CryptoKit
         let cask = temp.appendingPathComponent("Caskroom/shurongo/0.1.0-beta.1")
         let bin = temp.appendingPathComponent("bin")
         for directory in [app,cask,bin] { try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true) }
+        let zipped = temp.appendingPathComponent("update.zip")
+        try file.write(to:zipped)
+        let sha = SHA256.hash(data:file).map { String(format:"%02x",$0) }.joined()
+        func caskInfo(_ digest:String) throws -> Data {
+            try JSONSerialization.data(withJSONObject:["casks":[["version":"1.0.0","tap":"ponickkhan/tap",
+                "token":"shurongo","url":ReleaseProof.archiveURL(version).absoluteString,"sha256":digest]]])
+        }
+        let copy = try ReleaseProof.verifiedArchive(zipped,signature:signature,key:pub,version:version,cask:caskInfo(sha))
+        precondition(copy == file)
+        do {
+            _ = try ReleaseProof.verifiedArchive(zipped,signature:signature,key:pub,version:version,cask:caskInfo("different"))
+            fatalError("Wrong cask hash accepted")
+        } catch is UpgradeError {}
+        try Data("replaced".utf8).write(to:zipped)
+        do {
+            _ = try ReleaseProof.verifiedArchive(zipped,signature:signature,key:pub,version:version)
+            fatalError("Staged ZIP replacement accepted")
+        } catch is UpgradeError {}
+        let fed = try UpgradeProcess().run("/bin/cat",[],input:copy,failure:"stdin failed")
+        precondition(fed == file)
+        print("PASS signed Homebrew ZIP, checksum, stage replacement rejection and verified installer input")
         try FileManager.default.createSymbolicLink(at:bin.appendingPathComponent("brew"),withDestinationURL:URL(fileURLWithPath:"/usr/bin/true"))
         precondition(!BrewUpdate.linked(app:app,version:installed,root:temp))
         try FileManager.default.createSymbolicLink(at:cask.appendingPathComponent("Shurongo.app"),withDestinationURL:app)

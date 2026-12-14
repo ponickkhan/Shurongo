@@ -21,7 +21,11 @@ if status == errSecItemNotFound && args[1] == "initialize" {
     key = Curve25519.Signing.PrivateKey()
     var item = query
     item[kSecValueData as String] = key.rawRepresentation
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    // File-based macOS Keychain. No application gets implicit access to a new key.
+    var access:SecAccess?
+    guard SecAccessCreate("Shurongo release signing" as CFString,[] as CFArray,&access) == errSecSuccess,
+          let access else { abortSigning("Couldn’t configure signing key access.") }
+    item[kSecAttrAccess as String] = access
     guard SecItemAdd(item as CFDictionary,nil) == errSecSuccess else { abortSigning("Couldn’t store the update key in Keychain.") }
 } else if status == errSecSuccess,let data = result as? Data {
     key = try Curve25519.Signing.PrivateKey(rawRepresentation:data)

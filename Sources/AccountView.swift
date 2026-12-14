@@ -408,7 +408,10 @@ private struct BackupSheet:View {
             Text(title).font(.system(size:20,weight:.semibold))
             if task.online,let user = store.user { Text(user.email).foregroundStyle(Ink.quiet) }
             if let review {
-                Text("\(review.records.count) saved connections  ·  \(review.created.formatted())")
+                Label("Backup created \(review.created.formatted(date:.long,time:.standard))",systemImage:"calendar")
+                    .font(.headline)
+                Text("\(review.records.count) saved connections. Check the date before restoring. An older backup can still be valid.")
+                    .font(.callout).foregroundStyle(Ink.quiet)
                 if !review.layouts.isEmpty {
                     Toggle("Include \(review.layouts.count) project layouts",isOn:$includeProjects)
                 }

@@ -13,6 +13,9 @@ import Foundation
         #!/bin/sh
         set -eu
         test -n "$CROC_SECRET"
+        test "$HOME" = "$XDG_CONFIG_HOME"
+        test -d "$HOME"
+        test "$(stat -f %Lp "$HOME")" = 700
         test "$1" = --disable-clipboard
         test "$2" = --ignore-stdin
         test "$3" = --yes
@@ -87,6 +90,7 @@ import Foundation
             if value == "success" {
                 let contents = try String(contentsOf:share.received!.appendingPathComponent("payload"),encoding:.utf8)
                 precondition(share.phase == .done && contents == "hello\n")
+                precondition(getxattr(share.received!.appendingPathComponent("payload").path,"com.apple.quarantine",nil,0,0,XATTR_NOFOLLOW) > 0)
             } else { precondition(share.phase == (value == "waiting" ? .stopped : .failed)) }
             share.reset()
         }

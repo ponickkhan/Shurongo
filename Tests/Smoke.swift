@@ -512,6 +512,11 @@ func rejects(_ operation: () throws -> Void) {
             let downloaded = try Data(contentsOf:URL(fileURLWithPath:back.child(name)))
             precondition(downloaded == data)
             let target = URL(fileURLWithPath:back.child(name))
+            precondition(getxattr(target.path,"com.apple.quarantine",nil,0,0,XATTR_NOFOLLOW) > 0)
+            if !data.isEmpty {
+                rejects { try remote.copy(Entry(name,false,0),to:back,as:"oversized") }
+                precondition(!fm.fileExists(atPath:back.child("oversized")))
+            }
             let before = try back.list().first { $0.name == name }!.version!
             try Data("edited".utf8).write(to:target)
             rejects { try remote.copy(uploaded,to:back,replacing:before) }
@@ -526,6 +531,8 @@ func rejects(_ operation: () throws -> Void) {
         print("PASS local and SFTP copies, no overwrite, multi-packet and empty round trips")
         rejects { try checkHost("-oBad") }
         rejects { try checkHost("a\nb") }
+        precondition("project\nname\u{202e}".safeDisplay == "project\\u{000A}name\\u{202E}")
+        precondition("my résumé".safeDisplay == "my résumé")
         rejects { try validateName("../unsafe") }
         try checkHost("user@dev-server")
         var short = Packet(data:Data([1]))

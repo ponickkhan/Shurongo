@@ -399,6 +399,13 @@ struct FileTable:NSViewRepresentable {
                 return location.provider == .s3 ? "s3://"+location.bucket+"/"+path : path
             }
             NSPasteboard.general.clearContents()
+            guard paths.allSatisfy({ $0 == $0.safeDisplay }) else {
+                let alert = NSAlert()
+                alert.messageText = "Path not copied"
+                alert.informativeText = "The selection contains hidden controls or line breaks. Rename the item or select another path."
+                alert.runModal()
+                return
+            }
             NSPasteboard.general.setString(paths.joined(separator:"\n"),forType:.string)
         }
         func collectionView(_ collectionView:NSCollectionView,numberOfItemsInSection section:Int) -> Int { owner.entries.count }

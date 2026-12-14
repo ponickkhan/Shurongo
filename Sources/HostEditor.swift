@@ -11,6 +11,7 @@ struct SaveCopyActions:View {
 }
 
 struct HostEditor:View {
+    @AppStorage("dismissedProductionHint") private var dismissedProductionHint = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var tabs:Tabs
     @State var draft:Host
@@ -100,6 +101,16 @@ struct HostEditor:View {
                                     Text(item.rawValue).tag(Optional(item))
                                 }
                             }.fixedSize()
+                        }
+                        if !dismissedProductionHint {
+                            HStack(alignment:.top,spacing:8) {
+                                Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.accent)
+                                Text("Choose Production for live servers. By default, Shurongo asks before pasting multiple lines.")
+                                    .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                                Spacer(minLength:0)
+                                Button { dismissedProductionHint = true } label: { Image(systemName:"xmark") }
+                                    .buttonStyle(.plain).accessibilityLabel("Dismiss Production tip")
+                            }
                         }
                         HStack(spacing:12) {
                             field("Hostname or IP address","server.example.com or SSH alias",$server,.server)

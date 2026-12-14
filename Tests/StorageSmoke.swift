@@ -192,6 +192,19 @@ final class RangeFixture:URLProtocol {
             if ["ignored","stale","wrong","busy"].contains(mode) { precondition(bytes == Data(repeating:0,count:8)) }
         }
         print("PASS streaming offsets, header checks, failed status, short and oversized bodies")
+        let single = AWSTransport(protocolClass:RangeFixture.self)
+        let fetch = URLRequest(url:URL(string:"https://fixture.invalid/ignored")!)
+        let whole = segment.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:whole) }
+        do { _ = try single.send(fetch,whole,limit:3); fatalError("oversized stream accepted") } catch {}
+        let partialSize = (try fm.attributesOfItem(atPath:whole.path)[.size] as! NSNumber).intValue
+        precondition(partialSize <= 3)
+        _ = try single.send(fetch,whole,limit:4)
+        let storedBytes = try Data(contentsOf:whole)
+        precondition(storedBytes == Data([1,2,3,4]))
+        try RemoteFile.quarantine(whole)
+        precondition(getxattr(whole.path,"com.apple.quarantine",nil,0,0,XATTR_NOFOLLOW) > 0)
+        print("PASS bounded single S3 download and macOS quarantine")
         let transport = AWSTransport(protocolClass:StalledRequest.self)
         for pauseFirst in [false,true] {
             let stop = DownloadControl(), finished = DispatchSemaphore(value:0)
