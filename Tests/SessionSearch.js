@@ -42,6 +42,7 @@ function fixture(cols=80,rows=12,scrollback=5000) {
       assert.ok(engine.command({action:'start',generation:++generation,query,sensitive,live}));
     },
     get done() { return done; },
+    find(...args) { return engine.find(...args) ? selected : null; },
     select(s) { value=s; return engine.selection(); },
     jump(id) { assert.ok(command('jump',id)); assert.equal(input,0); return {selected,top}; },
     close() { engine.clear(); assert.equal(input,0); t.dispose(); }
@@ -165,6 +166,24 @@ async function benchmark() {
   all.forEach(f=>f.close());
 }
 (async()=>{
+  const local = fixture(10,5);
+  await local.write('界 A a A\r\nabcde123456789\r\n');
+  assert.deepEqual(local.find('a'),[3,0,1]);
+  assert.deepEqual(local.find('a'),[5,0,1]);
+  assert.deepEqual(local.find('a',true),[3,0,1]);
+  assert.deepEqual(local.find('a',true),[0,1,1]);
+  assert.deepEqual(local.find('A',false,true),[3,0,1]);
+  assert.deepEqual(local.find('A',false,true),[7,0,1]);
+  assert.deepEqual(local.find('45678'),[8,1,5]);
+  assert.deepEqual(local.find('45678',true),[8,1,5]);
+  assert.equal(local.find('[bad regex'),null);
+  await local.write('\x1b[?1049h\x1b[Htop 99');
+  assert.deepEqual(local.find('99'),[4,0,2]);
+  assert.equal(local.find('45678'),null);
+  await local.write('\x1b[2J\x1b[H123456789界X');
+  assert.deepEqual(local.find('X'),[2,1,1]);
+  local.close();
+  console.log('PASS local Find repeated hits, reverse wrap, case, wide and wrapped cells, alternate screen and no input');
   await demo(false); await demo(true);
   console.log('PASS 4 → 6 matches, pause/resume, retry, per-session selection, no input');
   await rendering();

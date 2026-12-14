@@ -1,11 +1,21 @@
 import SwiftUI
 
 struct NewTabButton:View {
+    var labeled = false
     @EnvironmentObject private var tabs:Tabs
     @State private var presented = false
     var body:some View {
         Button { presented.toggle() } label: {
-            Image(systemName:"plus").font(.system(size:16)).frame(width:30,height:30).contentShape(Rectangle())
+            if labeled {
+                HStack(spacing:10) {
+                    Image(systemName:"terminal").font(.system(size:15)).frame(width:20)
+                    Text("Terminals").font(.system(size:14)).foregroundStyle(Ink.white.opacity(0.87))
+                    Spacer()
+                    Image(systemName:"plus")
+                }.padding(.horizontal,11).frame(height:35).contentShape(Rectangle())
+            } else {
+                Image(systemName:"plus").font(.system(size:16)).frame(width:30,height:30).contentShape(Rectangle())
+            }
         }.buttonStyle(SidebarStyle()).foregroundStyle(Ink.quiet)
             .help("New tab · Local shell or saved SSH host").accessibilityLabel("New terminal tab")
             .popover(isPresented:$presented) {

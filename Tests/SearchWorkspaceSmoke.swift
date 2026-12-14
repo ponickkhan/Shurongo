@@ -34,6 +34,8 @@ import WebKit
     var sessions = [Session(),Session(),Session()]
     var selected = ""
     var searching = false
+    var expandedPane = false
+    var isForeground = true
     func reveal(_ source: Session) { selected = source.id.uuidString }
     func partner(_ session: Session) -> Session? { session === sessions.first ? sessions[1] : nil }
 }
@@ -88,11 +90,27 @@ import WebKit
         precondition(a.web.keys.isEmpty && b.web.keys == Array(repeating:"p",count:6) && field.keys.isEmpty)
         search.open()
         search.close()
+        search.leaveWorkspace()
+        tabs.isForeground = false
+        _ = window.makeFirstResponder(field)
+        search.didFocus(a)
+        try await Task.sleep(for:.milliseconds(25))
+        precondition(window.firstResponder === field && !search.shouldFocus(b) && !search.acceptsKeys(a) && !search.acceptsKeys(b))
+        precondition(!search.focus(a) && !search.focus(b))
+        tabs.isForeground = true
+        precondition(search.selectedPane === b && search.shouldFocus(b))
+        print("PASS background workspace rejects responder changes, stale dismissal and key events")
         search.choosePane(a)
         _ = window.makeFirstResponder(a.web)
         try await Task.sleep(for:.milliseconds(25))
         precondition(window.firstResponder === a.web && search.selectedPane === a)
+        precondition(search.acceptsKeys(a) && !search.acceptsKeys(b))
         search.choosePane(b)
+        precondition(!search.acceptsKeys(a) && search.acceptsKeys(b))
+        tabs.expandedPane = true
+        search.didFocus(a)
+        precondition(!search.focus(a) && search.selectedPane === b)
+        tabs.expandedPane = false
         _ = window.makeFirstResponder(b.web)
         search.open()
         _ = window.makeFirstResponder(field)

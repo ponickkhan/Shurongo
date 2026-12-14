@@ -53,7 +53,7 @@ _ = js("document.querySelectorAll('img[loading]').forEach(i=>i.loading='eager')"
 for mode in ["dark","light"] {
     _ = js("document.querySelector('[data-mode=\(mode)]').click()")
     let suffix = mode == "dark" ? "" : "-light"
-    let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('files-light.png')"
+    let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
     expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>0","Follow and brand "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
@@ -64,9 +64,9 @@ for mode in ["dark","light"] {
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
     }
     _ = js("document.querySelector('#workspace').scrollIntoView()")
-    for feature in ["hosts","palette","select","files","tunnels","share","account"] {
+    for feature in ["hosts","palette","select","files","tunnels","share","projects"] {
         _ = js("document.querySelector('[data-feature=\(feature)]').click()")
-        let src = feature == "files" && mode == "dark" ? "preview.src===hero.src" : "preview.src.endsWith('\(feature)\(suffix).png')"
+        let src = "preview.src.endsWith('\(feature)\(suffix).png')"
         expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
     }
     for selector in [".hero-art",".follow","figure"] {
@@ -74,13 +74,20 @@ for mode in ["dark","light"] {
         expect("modal.open && enlarged.naturalWidth>0 && !enlarged.hidden","zoom "+selector)
         _ = js("modal.close()")
     }
+    expect("document.querySelector('#watch').href.endsWith('tour\(suffix).mp4') && document.querySelector('.replay').href.endsWith('tour\(suffix).mp4') && document.querySelector('#tour ol').children.length>0","workflow and text alternative")
     _ = js("document.querySelector('#watch').click()")
     expect("modal.open && !video.hidden && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
     print("PASS "+mode+" site at five widths, hero, Follow, seven gallery images, zoom and tour link")
 }
+// A stale or missing light asset must leave the embedded image visible.
+_ = js("document.querySelector('[data-mode=dark]').click()")
+expect("hero.src.startsWith('data:image/png;') && hero.naturalWidth===2400","restore embedded overview")
+_ = js("overview.light='missing-overview.png';document.querySelector('[data-mode=light]').click()")
+expect("!pending.has(hero) && hero.src.startsWith('data:image/png;') && hero.naturalWidth===2400","failed theme replacement")
+print("PASS missing light image retains the embedded overview")
 // Even without the interactive script the main image and direct install links must render.
 let fallback = html.replacingOccurrences(of:"(?s)<script>.*?</script>",with:"",options:.regularExpression)
 page.mainFrame.loadHTMLString(fallback,baseURL:url)
-expect("typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0","static fallback")
+expect("typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#watch').href.endsWith('tour.mp4')","static fallback")
 print("PASS static install link and embedded screenshot")

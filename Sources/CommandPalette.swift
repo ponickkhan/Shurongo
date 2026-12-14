@@ -26,7 +26,31 @@ struct CommandPalette:View {
         var commands = [Command("terminal","New local shell","⌘T") { tabs.open() },
                         Command("terminal.fill","New Studio shell","⌥⌘T") { tabs.open(studio:true) }]
         if !tabs.sessions.isEmpty {
-            commands.append(Command("rectangle.on.rectangle","Find across sessions","⇧⌘F") { tabs.search.open() })
+            commands.append(Command("rectangle.on.rectangle","Find across sessions","Search terminal logs · ⇧⌘F") { tabs.search.open() })
+        }
+        commands.append(Command("rectangle.3.group","Projects","Manage saved layouts") { tabs.selected = "Projects" })
+        commands.append(Command("plus.rectangle","New project…","Choose terminals, files and tunnels") { tabs.editingProject = Project(name:"") })
+        commands.append(Command("rectangle.3.group","Save layout as project…","Capture this layout") { tabs.saveProject = true })
+        if !tabs.closedTabs.isEmpty {
+            commands.append(Command("arrow.uturn.backward","Reopen closed tab","⇧⌘T") { tabs.reopenTab() })
+        }
+        if tabs.projectID != nil {
+            for folder in tabs.projectFolders {
+                commands.append(Command(folder.symbol,"Open "+folder.title,folder.providerName+" · "+folder.address) {
+                    tabs.openProjectFolder(folder)
+                })
+            }
+            commands.append(Command("pencil","Edit project…",tabs.workspaceTitle) {
+                tabs.editingProject = tabs.projectStore.find(tabs.projectID)
+            })
+            commands.append(Command("rectangle.grid.2x2","Project overview",tabs.workspaceTitle) { tabs.selected = "Project details" })
+            commands.append(Command("house","General","Return to ungrouped sessions") { tabs.switcher?.home() })
+            commands.append(Command("xmark","Close project",tabs.workspaceTitle) { tabs.switcher?.requestClose(tabs) })
+        }
+        for project in tabs.projectStore.ordered {
+            commands.append(Command(project.pinned ? "pin.fill" : "rectangle.3.group",project.name,(tabs.switcher?.find(project.id) == nil ? "Open · " : "Resume · ")+project.summary) {
+                tabs.switcher?.open(project.id)
+            })
         }
         for item in directory.results {
             let group = item.group.isEmpty ? "" : item.group+" · "
@@ -52,10 +76,10 @@ struct CommandPalette:View {
             })
         }
         for session in tabs.sessions where !session.closed {
-            commands.append(Command("macwindow",session.title,"Switch to terminal tab") { tabs.selected = session.id.uuidString })
+            commands.append(Command("macwindow",session.title,"Switch to terminal tab") { tabs.showProjectTab(session) })
         }
         for (index,page) in ["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"].enumerated() {
-            commands.append(Command("sidebar.left",page,"⌘"+String(index+1)) { tabs.selected = page })
+            commands.append(Command("sidebar.left",page == "Account" ? "Account & backup" : page,"⌘"+String(index+1)) { tabs.selected = page })
         }
         let tokens = query.split(whereSeparator:\.isWhitespace).map(String.init)
         return commands.filter { command in
@@ -72,7 +96,7 @@ struct CommandPalette:View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"magnifyingglass").foregroundStyle(Ink.quiet)
-                TextField("Search connections, tunnels and commands",text:$query)
+                TextField("Search projects, connections and commands",text:$query)
                     .textFieldStyle(.plain).font(.system(size:17)).focused($focus)
                     .onSubmit { if results.indices.contains(index) { perform(results[index]) } }
                     .onChange(of:query) { _,_ in index = 0 }

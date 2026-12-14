@@ -12,7 +12,9 @@ For email, choose **Use email** and sign in or select **Create account**. Use a 
 
 Once verified, select **Online** under **Connection backup** and choose **Back up online** or **Restore online**. There is one manual snapshot per account. Find **Delete online backup** in the online backup menu. Replacing or deleting it is permanent. Keep a separate file backup. Use a long, unique backup password and save it in a password manager. The app cannot recover this password. An email reset will not unlock an encrypted backup.
 
-A snapshot contains SSH addresses, ports and names, SFTP addresses and remote folders, Amazon S3 bucket names, regions and prefixes, groups and favorites. It skips custom storage endpoints. It excludes SSH key files and references, passwords, AWS keys and profiles, local folders, terminal settings, forwarding rules, logs and file contents. Never put passwords or keys in labels or folder names.
+A snapshot includes project layouts, saved target labels, remote file bookmarks and SSH environment labels. It contains SSH addresses, ports and names, SFTP addresses and remote folders, Amazon S3 bucket names, regions and prefixes, groups and favorites. It skips custom storage endpoints. It excludes SSH key files and references, passwords, AWS keys and profiles, local folders, terminal settings, forwarding rules, logs and file contents. Never put passwords or keys in labels or folder names.
+
+Restore lets you skip projects, map each target to an existing saved entry, or choose later. It skips projects with matching names. Local paths reset to home. Choose **Projects → Edit** to finish attaching connections imported in the same backup. Recreate tunnel rules separately. Review the folder and bucket before browsing a remapped target.
 
 Restore shows a preview, adds connections with new local identifiers, and skips identical records. Changed entries may appear as separate connections. It never starts sessions. Review each address and authentication setting before connecting. Reattach SSH keys and enter credentials again as needed. SSH and AWS can use defaults configured on the destination Mac.
 

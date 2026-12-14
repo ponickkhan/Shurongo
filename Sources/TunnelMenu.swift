@@ -6,10 +6,57 @@ struct WorkspaceWindow:NSViewRepresentable {
     let tabs:Tabs
     final class Probe:NSView {
         weak var tabs:Tabs?
-        override func viewDidMoveToWindow() { tabs?.window = window }
+        private let guardClose = WorkspaceCloseGuard()
+        override func viewWillMove(toWindow newWindow:NSWindow?) {
+            if let window,window !== newWindow,window.delegate === guardClose {
+                window.delegate = guardClose.original
+            }
+            super.viewWillMove(toWindow:newWindow)
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            tabs?.window = window
+            DispatchQueue.main.async { [weak self] in
+                guard let self,let window = self.window,window.delegate !== self.guardClose else { return }
+                self.guardClose.original = window.delegate
+                self.guardClose.projects = self.tabs?.switcher
+                window.delegate = self.guardClose
+            }
+        }
     }
     func makeNSView(context:Context) -> Probe { let view = Probe(); view.tabs = tabs; return view }
-    func updateNSView(_ view:Probe,context:Context) { tabs.window = view.window }
+    func updateNSView(_ view:Probe,context:Context) {
+        if view.tabs !== tabs {
+            view.tabs?.window = nil
+            view.tabs = tabs
+        }
+        tabs.window = view.window
+    }
+}
+
+// SwiftUI remains responsible for the window's lifecycle. Ask once for all
+// work in this window, including hidden projects, then honor its own veto.
+final class WorkspaceCloseGuard:NSObject,NSWindowDelegate {
+    nonisolated(unsafe) weak var original:NSWindowDelegate?
+    weak var projects:ProjectSwitcher?
+    nonisolated override func responds(to selector:Selector!) -> Bool {
+        super.responds(to:selector) || original?.responds(to:selector) == true
+    }
+    nonisolated override func forwardingTarget(for selector:Selector!) -> Any? {
+        if let original,original.responds(to:selector) { return original }
+        return super.forwardingTarget(for:selector)
+    }
+    func windowShouldClose(_ sender:NSWindow) -> Bool {
+        if let messages = projects?.windowWarnings,!messages.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Close this window and its workspaces?"
+            alert.informativeText = messages.joined(separator:"\n\n")
+            alert.addButton(withTitle:"Keep open")
+            alert.addButton(withTitle:"Close window")
+            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        }
+        return original?.windowShouldClose?(sender) ?? true
+    }
 }
 
 @MainActor final class TunnelMenu:NSObject,NSMenuDelegate {
@@ -48,10 +95,14 @@ struct WorkspaceWindow:NSViewRepresentable {
     private func show(_ id:UUID) {
         NSApp.activate(ignoringOtherApps:true)
         let work = AppDelegate.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
-        if let tabs = work.first(where:{ $0.window?.isKeyWindow == true }) ?? work.first(where:{ $0.window != nil }) {
+        let owner = work.first { $0.workspaceID == manager.runs[id]?.owner }
+        let visible = work.filter { $0.isForeground && $0.window != nil }
+        if let tabs = owner ?? visible.first(where:{ $0.window?.isKeyWindow == true }) ?? visible.first {
+            let window = tabs.switcher?.active.window ?? tabs.window
+            tabs.switcher?.activate(tabs)
             tabs.showTunnel(id)
-            tabs.window?.deminiaturize(nil)
-            tabs.window?.makeKeyAndOrderFront(nil)
+            window?.deminiaturize(nil)
+            window?.makeKeyAndOrderFront(nil)
         } else {
             pending = id
             open?(id:"workspace")

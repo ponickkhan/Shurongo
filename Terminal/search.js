@@ -1,4 +1,4 @@
-// One engine per renderer. Only the normal buffer is searched. No PTY/input access.
+// One engine per renderer. Cross-session search uses normal history. Local Find uses the active buffer. No PTY/input access.
 window.createSessionSearch = function (term, send, screen) {
   const limit = 500, batch = 32;
   const normal = () => term.buffer.normal;
@@ -6,13 +6,11 @@ window.createSessionSearch = function (term, send, screen) {
   const cursor = () => normal().baseY + normal().cursorY;
   const anchor = row => term.registerMarker(row - cursor());
   let state, timer, frame, layer, light = false;
-  function first(row) {
-    const b = normal();
+  function first(row, b = normal()) {
     while (row > 0 && b.getLine(row)?.isWrapped) --row;
     return row;
   }
-  function read(row) {
-    const b = normal();
+  function read(row, b = normal()) {
     let text = '', next = row;
     do {
       const line = b.getLine(next++);
@@ -26,16 +24,16 @@ window.createSessionSearch = function (term, send, screen) {
     return {text, next};
   }
   // Convert UTF-16 offsets to xterm cells only for visible matches or a jump.
-  function ranges(row, text, next, expression) {
+  function ranges(row, text, next, expression, buffer = normal()) {
     const found = [];
     let offset = 0, match = expression.exec(text);
     for (let y = row; y < next && match; ++y) {
-      const line = normal().getLine(y);
+      const line = buffer.getLine(y);
       for (let x = 0; x < line.length && match; ++x) {
         const cell = line.getCell(x), width = cell.getWidth();
         if (!width) continue;
         if (x === line.length - 1 && y+1 < next && !cell.getCode() &&
-            normal().getLine(y+1).getCell(0)?.getWidth() === 2) continue;
+            buffer.getLine(y+1).getCell(0)?.getWidth() === 2) continue;
         const end = offset + (cell.getChars().length || 1);
         if (end > match.index) {
           const prev = found[found.length - 1];
@@ -241,7 +239,46 @@ window.createSessionSearch = function (term, send, screen) {
     repaint(true);
     return true;
   }
+  // Local Find shares cell mapping with multi-session search, but never changes
+  // its markers, selection state, or query. Re-read the live buffer on each step.
+  let previousFind;
+  function find(query, backwards = false, sensitive = false) {
+    if (!query || query.length > 512) { previousFind = undefined; return false; }
+    const b = term.buffer.active;
+    const re = new RegExp(query.replace(/[.*+?^$()|[\]\\{}]/g,'\\$&'), sensitive ? 'gu' : 'giu');
+    const prev = previousFind;
+    const resume = prev && prev.buffer === b && prev.query === query && prev.sensitive === sensitive &&
+      prev.position === JSON.stringify(term.getSelectionPosition()) && prev.row < b.length;
+    const start = resume ? first(prev.row,b) : backwards ? first(b.length-1,b) : 0;
+    let row = start, wrap;
+    function select(hit) {
+      term.scrollToLine(Math.max(0,hit.y-3));
+      term.select(hit.x,hit.y,hit.length);
+      previousFind = {buffer:b,query,sensitive,row:hit.y,at:hit.at,position:JSON.stringify(term.getSelectionPosition())};
+      return true;
+    }
+    do {
+      const {text,next} = read(row,b);
+      const parts = ranges(row,text,next,re,b);
+      if (backwards) parts.reverse();
+      for (let i=0; i<parts.length;) {
+        const a = parts[i++];
+        let z = a;
+        while (i < parts.length && parts[i].at === a.at) z = parts[i++];
+        const from = backwards ? z : a, to = backwards ? a : z;
+        const hit = {x:from.x,y:from.y,at:a.at,length:(to.y-from.y)*term.cols + to.end-from.x};
+        if (!resume || row !== start || (backwards ? hit.at < prev.at : hit.at > prev.at)) return select(hit);
+        wrap ??= hit;
+      }
+      row = backwards ? first(row ? row-1 : b.length-1,b) : next < b.length ? next : 0;
+    } while (row !== start);
+    previousFind = undefined;
+    if (wrap) return select(wrap);
+    if (resume) term.clearSelection();
+    return false;
+  }
   return {
+    find,
     reveal() { if (state) repaint(true); },
     theme(value) { light = value; repaint(); },
     selection() {

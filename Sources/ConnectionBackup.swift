@@ -15,9 +15,11 @@ struct ConnectionBackup:Codable {
         let folder:String
         let region:String
         let passwordLogin:Bool
+        var environment:SessionEnvironment?
 
         init(_ host:Host) {
             kind = .ssh
+            environment = host.environment
             name = host.name
             group = host.group
             favorite = host.favorite
@@ -59,6 +61,9 @@ struct ConnectionBackup:Codable {
     }
     let created:Date
     let records:[Record]
+    var projects:[Project]?
+    var layouts:[Project] { projects ?? [] }
+
     static let maxBytes = 786432
     private static let invalid = Failure("This backup is damaged or uses an unsupported format.")
     private static let marker = Data("SHB1".utf8)
@@ -77,10 +82,13 @@ struct ConnectionBackup:Codable {
     static func capture(_ store:UserDefaults = .standard) throws -> Self {
         let hosts:[Host] = try load(hostKey,store)
         let files:[SavedConnection] = try load(fileKey,store)
-        return Self(created:Date(),records:hosts.map(Record.init)+files.compactMap(Record.init))
+        let saved:[Project] = try load(ProjectStore.key,store)
+        let layouts = try saved.map { try $0.portable() }
+        return Self(created:Date(),records:hosts.map(Record.init)+files.compactMap(Record.init),projects:layouts.isEmpty ? nil : layouts)
     }
     // Re-read immediately before applying. Never reuse a backed-up ID or resolve credentials.
-    @MainActor func merge(_ store:UserDefaults = .standard) throws -> Int {
+    @MainActor func merge(_ store:UserDefaults = .standard,includeProjects:Bool = true,
+                          replacements:[UUID:ProjectLink] = [:]) throws -> Int {
         var hosts:[Host] = try Self.load(Self.hostKey,store)
         var files:[SavedConnection] = try Self.load(Self.fileKey,store)
         var known = Set(hosts.map(Record.init)+files.compactMap(Record.init))
@@ -89,7 +97,7 @@ struct ConnectionBackup:Codable {
             try r.validate()
             switch r.kind {
             case .ssh:
-                hosts.append(Host(name:r.name,address:r.address,port:r.port,group:r.group,favorite:r.favorite))
+                hosts.append(Host(name:r.name,address:r.address,port:r.port,group:r.group,favorite:r.favorite,environment:r.environment))
             case .sftp,.s3:
                 let location = r.kind == .sftp
                     ? Location(provider:.sftp,account:r.address,path:r.folder,sftpPort:UInt16(r.port),passwordLogin:r.passwordLogin ? true : nil)
@@ -98,8 +106,21 @@ struct ConnectionBackup:Codable {
             }
             added += 1
         }
-        if added > 0 {
-            let h = try JSONEncoder().encode(hosts), f = try JSONEncoder().encode(files)
+        let h = try JSONEncoder().encode(hosts), f = try JSONEncoder().encode(files)
+        let connections = added
+        if includeProjects && !layouts.isEmpty {
+            let library = store === UserDefaults.standard ? ProjectStore.shared : ProjectStore(defaults:store)
+            let catalog = ProjectCatalog(hosts:hosts,files:files,tunnels:Tunnel.decode(store.data(forKey:Tunnel.storage) ?? Data()))
+            let incoming = try layouts.map { try $0.portable(home:fm.homeDirectoryForCurrentUser.path,resolve:{ link in
+                guard let chosen = replacements[link.id] else { return nil }
+                guard link.kind == chosen.kind,catalog.available(chosen) else {
+                    throw Failure("A selected connection changed. Review the backup again.")
+                }
+                return chosen
+            }) }
+            added += try library.importLayouts(incoming)
+        }
+        if connections > 0 {
             store.set(h,forKey:Self.hostKey)
             store.set(f,forKey:Self.fileKey)
         }
@@ -119,7 +140,7 @@ struct ConnectionBackup:Codable {
         return SymmetricKey(data:result)
     }
     func encrypt(_ phrase:String,owner:String = "") throws -> Data {
-        guard !records.isEmpty else { throw Failure("There are no supported connections to back up.") }
+        guard !records.isEmpty || !layouts.isEmpty else { throw Failure("There are no supported connections or projects to back up.") }
         guard phrase.trimmingCharacters(in:.whitespacesAndNewlines).count >= 12 else {
             throw Failure("Choose a separate backup password with at least 12 characters.")
         }
@@ -139,8 +160,51 @@ struct ConnectionBackup:Codable {
         guard let plain = try? AES.GCM.open(box,using:key,authenticating:marker+Data(owner.utf8)) else {
             throw Failure("Check your backup password. The backup may also have changed or been damaged.")
         }
-        guard let backup = try? JSONDecoder().decode(Self.self,from:plain),!backup.records.isEmpty else { throw invalid }
+        guard let backup = try? JSONDecoder().decode(Self.self,from:plain),!backup.records.isEmpty || !backup.layouts.isEmpty else { throw invalid }
+        let references = backup.layouts.flatMap(\.links)
+        guard Set(references.map(\.id)).count == references.count,
+              Set(backup.layouts.map(\.id)).count == backup.layouts.count else { throw invalid }
+        for layout in backup.layouts { _ = try layout.portable() }
         for record in backup.records { try record.validate() }
         return backup
+    }
+}
+
+// Backup IDs only join the review controls to their placeholders. Neither IDs
+// nor route fingerprints from a file can identify a live connection on this Mac.
+extension Project {
+    fileprivate func portable(home:String = "~",resolve:(ProjectLink)throws -> ProjectLink? = { _ in nil }) throws -> Project {
+        let invalid = Failure("A project in this backup has an invalid layout or folder.")
+        guard valid,!name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              ([name]+links.map(\.name)).allSatisfy({ $0.utf8.count <= 4096 && $0.rangeOfCharacter(from:.controlCharacters) == nil })
+        else { throw invalid }
+        func reference(_ link:ProjectLink) throws -> ProjectLink {
+            if let replacement = try resolve(link) { return replacement }
+            return ProjectLink(kind:link.kind,id:UUID(),name:link.name,fingerprint:Data(),environment:link.environment)
+        }
+        var result = Project(name:name,pinned:pinned,splits:splits,stacked:stacked,selected:selected,focused:focused)
+        for pane in terminals {
+            switch pane {
+            case .local(_,let studio): result.terminals.append(.local(path:home,studio:studio))
+            case .ssh(let link):
+                guard link.kind == .ssh else { throw invalid }
+                result.terminals.append(.ssh(try reference(link)))
+            }
+        }
+        for var folder in folders {
+            folder.id = UUID()
+            if let link = folder.target {
+                guard link.kind != .tunnel,folder.problem == nil,folder.path.utf8.count <= 4096,
+                      folder.bucket.utf8.count <= 255,link.kind == .s3 || folder.bucket.isEmpty else { throw invalid }
+                folder.target = try reference(link)
+            } else {
+                folder.path = home
+                folder.bucket = ""
+            }
+            result.folders.append(folder)
+        }
+        result.tunnels = try tunnels.map(reference)
+        guard result.valid else { throw invalid }
+        return result
     }
 }

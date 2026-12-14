@@ -8,7 +8,8 @@ require(path.join(base,'xterm.js'));
 const NativeTerminal = xterm.Terminal;
 let terminal, resizeObserved, visibility, proposed, serial = 0, focused = 0;
 const messages = [], frames = new Map(), sizes = [];
-const screen = {clientWidth:800,clientHeight:420,isConnected:true,style:{},addEventListener(){}};
+const listeners = {};
+const screen = {clientWidth:800,clientHeight:420,isConnected:true,style:{},addEventListener(name,fn){listeners[name]=fn;}};
 global.document = {
   hidden:false, getElementById:()=>screen, body:{style:{}},
   addEventListener(name,fn) { if (name === 'visibilitychange') visibility = fn; }
@@ -17,11 +18,12 @@ global.ResizeObserver = class { constructor(fn) { resizeObserved=fn; } observe()
 global.requestAnimationFrame = fn=>{ frames.set(++serial,fn); return serial; };
 global.cancelAnimationFrame = id=>frames.delete(id);
 global.webkit = {messageHandlers:{pty:{postMessage:m=>messages.push(m)}}};
-global.createSessionSearch = ()=>({reveal(){},theme(){},selection(){return '';}});
+let lightSearch;
+global.createSessionSearch = ()=>({find(){},reveal(){},theme(day){lightSearch=day;},selection(){return '';}});
 global.xterm = {
   Terminal:class extends NativeTerminal {
     constructor(options) { super(options); terminal=this; }
-    open() {}
+    open() { this._core.textarea = { value:"" }; }
     loadAddon() {}
     focus() { ++focused; }
     resize(cols,rows) { sizes.push([cols,rows]); super.resize(cols,rows); }
@@ -40,6 +42,14 @@ function measure(cols,rows) { proposed={cols,rows}; resizeObserved(); }
 require(path.join(base,'session.js'));
 const write = text=>window.display(Buffer.from(text).toString('base64'));
 (async()=>{
+  for (const [theme,background,light] of [['Paper','#faf8f2',true],['Ember','#1d1816',false],
+      ['Clean','#ffffff',true],['Midnight','#10131b',false],['Lagoon','#0b171c',false],['Graphite','#111313',false]]) {
+    window.appearance({theme,size:16,font:'Automatic',height:1.25,cursor:'block',blink:false,lines:5000});
+    assert.equal(screen.style.background,background,theme);
+    assert.equal(lightSearch,light,theme);
+    if (light) assert.notEqual(terminal.options.theme.brightWhite,'#ffffff',theme+' has invisible bright text');
+  }
+  console.log('PASS six workspace palettes and terminal search contrast');
   assert.equal(focused,0,'background renderer grabbed focus');
   measure(2,1); paint();
   window.terminalAttached(true);
@@ -72,6 +82,26 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
   measure(80,24); paint();
   await write('\x1b[2J\x1b[3J');
   assert.ok(!text().includes('job-8472'));
+  await write('\x1b]7;file://api.invalid/srv/my%20folder\x07');
+  assert.equal(messages.at(-1).directory,'file://api.invalid/srv/my%20folder');
+  listeners.paste();
+  terminal.paste('line 1\nline 2');
+  assert.deepEqual(messages.at(-1),{input:'line 1\rline 2',paste:true});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  terminal.input('\r');
+  assert.deepEqual(messages.at(-1),{input:'\r'});
+  console.log('PASS OSC 7 path, xterm paste boundaries and typed Enter');
+  await write('row\r\n'.repeat(70));
+  // No DOM viewport exists in the headless harness. Route scroll deltas back
+  // through xterm's viewport callback so the real buffer emits onScroll.
+  terminal._core.viewport = {scrollLines(n){ terminal._core.scrollLines(n,false,1); }};
+  terminal.scrollLines(-5);
+  terminal.scrollLines(-1);
+  assert.deepEqual(messages.filter(m=>'history' in m),[{history:true}]);
+  window.jumpToLatest();
+  assert.equal(terminal.buffer.active.viewportY,terminal.buffer.active.baseY);
+  assert.deepEqual(messages.filter(m=>'history' in m),[{history:true},{history:false}]);
+  console.log('PASS scrollback and return to live edge send only state transitions');
   terminal.dispose();
   console.log('PASS 20 detach/activate cycles, no invalid renderer or PTY resize, small pane and real clear');
 })().catch(e=>{console.error(e);process.exitCode=1;});

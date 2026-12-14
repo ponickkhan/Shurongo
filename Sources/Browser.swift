@@ -5,6 +5,8 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
 
 @MainActor final class Browser: ObservableObject {
     @Published var location: Location
+    private(set) var projectTarget:ProjectLink?
+    private(set) var visited = false
     @Published var rows: [Entry] = []
     @Published var selection = Set<Data>()
     @Published var showHidden = false
@@ -65,6 +67,10 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     func browse(_ host:Host,folder:String? = nil,auth:SFTPAuth = .ssh,password:String = "",usageID:UUID? = nil) throws {
         let path = try folder ?? Host.startingFolder(host.filesFolder) ?? "."
         let link = try FileLink(host,auth:auth,password:password)
+        if let usageID {
+            projectTarget = usageID == host.id ? .ssh(host) : ProjectCatalog.current().files.first { $0.id == usageID }.map(ProjectLink.file)
+        } else if location.fileLink?.host != host { projectTarget = nil }
+        visited = true
         let next = Location(provider:.sftp,account:host.address,path:path,sftpPort:UInt16(host.port),
                             identityID:host.identityID,passwordLogin:auth.usesPassword ? true : nil,fileLink:link)
         if location.provider == .local && error.isEmpty { localPath = location.path }
@@ -99,6 +105,16 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             }
         }
     }
+    func endWorkspace() {
+        listing?.cancel()
+        listing = nil
+        loading = false
+        previous.removeAll()
+        nextLocations.removeAll()
+        // Release this pane's link without tearing it out from under an
+        // independent editor. FileLink stops its SSH process on last release.
+        location = Location(path:localPath)
+    }
     func disconnect() {
         guard location.provider != .local else { return }
         ActivityLog.shared.record(.files,"Disconnected file pane",location.logTarget,.stopped)
@@ -130,6 +146,15 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         let hidden = showHidden
         if location.provider == .local && error.isEmpty { localPath = location.path }
         if reset { previous.removeAll(); nextLocations.removeAll() }
+        visited = true
+        if next.provider == .local { projectTarget = nil }
+        else if next.provider == .s3,let usageID {
+            projectTarget = ProjectCatalog.current().files.first { $0.id == usageID }.map(ProjectLink.file)
+        } else if next.provider != location.provider || next.account != location.account ||
+                    next.endpoint != location.endpoint || next.region != location.region ||
+                    next.identityID != location.identityID || next.sftpPort != location.sftpPort {
+            projectTarget = nil
+        }
         location = next
         initialDraft = nil
         selection.removeAll()

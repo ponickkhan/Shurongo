@@ -169,7 +169,7 @@ struct AccountView:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:24) {
-                Text("Account").pageTitle()
+                PageHeading("Account","person.crop.circle")
                 VStack(alignment:.leading,spacing:12) {
                     if let user = store.user { profile(user) }
                     else if store.api != nil { signIn }
@@ -178,7 +178,7 @@ struct AccountView:View {
                 }.disabled(store.busy)
                 Divider()
                 backupPanel
-            }.frame(maxWidth:760,alignment:.leading).padding(32).frame(maxWidth:.infinity)
+            }.frame(maxWidth:760,alignment:.leading).pageInsets().frame(maxWidth:.infinity)
         }.scrollBounceBehavior(.basedOnSize).background(Ink.canvas)
         .onAppear { online = store.user?.verified == true; store.restore() }
         .sheet(isPresented:Binding(get:{ step != .options },set:{ if !$0 { show(.options) } })) {
@@ -238,7 +238,8 @@ struct AccountView:View {
         let files = (try? JSONDecoder().decode([SavedConnection].self,from:fileData)) ?? []
         let records = files.compactMap(ConnectionBackup.Record.init)
         let useCloud = online && store.user?.verified == true
-        let empty = hosts.isEmpty && records.isEmpty
+        let projects = ProjectStore.shared.projects.count
+        let empty = hosts.isEmpty && records.isEmpty && projects == 0
         return VStack(alignment:.leading,spacing:16) {
             HStack {
                 Text("Connection backup").font(.system(size:19,weight:.semibold))
@@ -263,6 +264,8 @@ struct AccountView:View {
                     }
                 }
                 HStack(spacing:0) {
+                    count(projects,"Projects","rectangle.3.group")
+                    Divider()
                     count(hosts.count,"SSH","terminal")
                     Divider()
                     count(records.filter { $0.kind == .sftp }.count,"SFTP","folder")
@@ -281,7 +284,7 @@ struct AccountView:View {
                     }.buttonStyle(.plain).foregroundStyle(Ink.mint)
                 }
                 if details {
-                    Text("Includes names, addresses, remote folders, groups and favorites. Excludes passwords, keys, profiles, custom S3 servers, local paths, templates, tunnels and activity.")
+                    Text("Includes project layouts, labels, remote paths, addresses, groups and favorites. Local folders reset to home. Passwords, keys, profiles, custom server settings, templates, tunnel rules and activity stay out.")
                         .foregroundStyle(Ink.quiet).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                 }
             }.padding(20).directoryPanel().disabled(store.busy && useCloud)
@@ -379,21 +382,24 @@ private struct BackupSheet:View {
     @State private var remote:CloudBackup?
     @State private var file:URL?
     @State private var review:ConnectionBackup?
+    @State private var includeProjects = true
+    @State private var replacements:[UUID:ProjectLink] = [:]
     @State private var ready = false
     private var title:String {
-        if review != nil { return "Review connections" }
+        if review != nil { return "Review backup" }
         if task == .upload && remote != nil { return "Replace online backup" }
         return task.rawValue
     }
     private var button:String {
-        if review != nil { return "Add connections" }
+        if review != nil { return "Import" }
         if task == .delete { return "Delete backup" }
         if task == .upload { return remote == nil ? "Back up" : "Replace backup" }
         return task == .save ? "Save…" : "Preview"
     }
     private var allowed:Bool {
         guard ready,!waiting else { return false }
-        if task == .delete || review != nil { return true }
+        if let review { return !review.records.isEmpty || includeProjects }
+        if task == .delete { return true }
         if task.writing { return phrase.count >= 12 && phrase == repeatPhrase }
         return !phrase.isEmpty && (task != .open || file != nil)
     }
@@ -403,13 +409,52 @@ private struct BackupSheet:View {
             if task.online,let user = store.user { Text(user.email).foregroundStyle(Ink.quiet) }
             if let review {
                 Text("\(review.records.count) saved connections  ·  \(review.created.formatted())")
+                if !review.layouts.isEmpty {
+                    Toggle("Include \(review.layouts.count) project layouts",isOn:$includeProjects)
+                }
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:10) {
+                        if includeProjects && !review.layouts.isEmpty {
+                            Text("Match saved targets on this Mac or choose them later in Projects. Local folders reset to home. Same-name projects are skipped.")
+                                .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                            let catalog = ProjectCatalog.current()
+                            ForEach(review.layouts) { layout in
+                                Text(layout.name+" · "+layout.summary).font(.headline)
+                                ForEach(layout.links) { link in
+                                    HStack {
+                                        Text(link.kind.rawValue.uppercased()+" · "+link.name).lineLimit(1)
+                                        Spacer()
+                                        Menu(replacements[link.id]?.name ?? "Choose later") {
+                                            Button("Choose later") { replacements[link.id] = nil }
+                                            Divider()
+                                            switch link.kind {
+                                            case .ssh:
+                                                ForEach(catalog.hosts) { host in
+                                                    Button(host.title+" · "+host.projectAddress) { replacements[link.id] = .ssh(host) }
+                                                }
+                                            case .s3,.sftp:
+                                                ForEach(catalog.files.filter { ProjectLink.file($0).kind == link.kind }) { entry in
+                                                    Button(entry.name+" · "+entry.location.label) { replacements[link.id] = .file(entry) }
+                                                }
+                                            case .tunnel:
+                                                ForEach(catalog.tunnels) { item in
+                                                    Button(item.title+" · "+item.target) { replacements[link.id] = .tunnel(item,hosts:catalog.hosts) }
+                                                }
+                                            }
+                                        }.frame(maxWidth:190)
+                                    }
+                                }
+                                ForEach(layout.folders.filter { $0.target != nil }) { folder in
+                                    Text(folder.label).foregroundStyle(Ink.quiet)
+                                }
+                                Divider()
+                            }
+                        }
                         ForEach(review.records.indices,id:\.self) { index in
                             Text(verbatim:review.records[index].label).textSelection(.enabled)
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
-                }.frame(height:176).directoryPanel()
+                }.frame(height:review.layouts.isEmpty ? 176 : 254).directoryPanel()
                 Text("Adds new entries only. Review the addresses before connecting. Reattach keys or credentials as needed. This Mac’s SSH and AWS defaults may apply.").foregroundStyle(Ink.quiet)
             } else if ready {
                 if let remote {
@@ -485,8 +530,8 @@ private struct BackupSheet:View {
             do {
                 if task.online && owner != store.user?.uid { throw Failure("Your account changed. Reopen this window.") }
                 if let review {
-                    let added = try review.merge()
-                    result(added == 0 ? "These connections are already saved." : "Added \(added) connection\(added == 1 ? "" : "s").")
+                    let added = try review.merge(includeProjects:includeProjects,replacements:replacements)
+                    result(added == 0 ? "No new entries to import." : "Imported \(added) \(added == 1 ? "item" : "items"). Review connections before use.")
                 } else if task.writing {
                     let snapshot = try ConnectionBackup.capture()
                     let binding = owner

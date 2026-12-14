@@ -13,6 +13,30 @@ private struct TerminalSearchCommands: View {
     var body: some View {
         Button("Find Across Sessions…") { tabs.search.open() }
             .keyboardShortcut("f",modifiers:[.command,.shift]).disabled(tabs.sessions.isEmpty)
+        if let pane = tabs.search.selectedPane {
+            Button("Next Terminal") { tabs.stepTerminal(1) }
+                .keyboardShortcut(.tab,modifiers:.control).disabled(tabs.sessions.count < 2)
+            Button("Previous Terminal") { tabs.stepTerminal(-1) }
+                .keyboardShortcut(.tab,modifiers:[.control,.shift]).disabled(tabs.sessions.count < 2)
+            if let other = tabs.partner(pane) {
+                Button("Focus Other Pane") { tabs.selectTerminal(other) }
+                    .keyboardShortcut("]",modifiers:[.option,.command])
+                Button(tabs.expandedPane ? "Restore Split" : "Maximize Pane") { tabs.toggleExpandedPane() }
+                    .keyboardShortcut(.return,modifiers:[.command,.shift])
+            }
+            if pane.dormant == nil {
+                Menu("Terminal Text Size") {
+                    Button("Larger") { pane.zoomText(1) }.keyboardShortcut("=")
+                    Button("Smaller") { pane.zoomText(-1) }.keyboardShortcut("-")
+                    Button("Reset to Settings") { pane.zoomText(0) }.keyboardShortcut("0")
+                }
+            }
+        }
+        Button("Reopen Closed Tab") { tabs.reopenTab() }
+            .keyboardShortcut("t",modifiers:[.command,.shift]).disabled(tabs.closedTabs.isEmpty)
+        if tabs.projectID != nil {
+            Button("Close Project") { tabs.switcher?.requestClose(tabs) }
+        }
         if let pane = tabs.search.selectedPane { FollowSelectionCommand(pane:pane) }
     }
 }
@@ -43,6 +67,9 @@ struct WorkspaceCommands:Commands {
             Button("Command Palette…") { workspace?.palette = true }
                 .keyboardShortcut("k").disabled(workspace == nil)
             if let workspace { TerminalSearchCommands(tabs:workspace) }
+            Button("Projects") { workspace?.selected = "Projects" }.disabled(workspace == nil)
+            Button("New Project…") { workspace?.editingProject = Project(name:"") }.disabled(workspace == nil)
+            Button("Save Layout as Project…") { workspace?.saveProject = true }.disabled(workspace == nil)
             Button("New Local Shell") { workspace?.open() }
                 .keyboardShortcut("t").disabled(workspace == nil)
             Button("New Studio Shell") { workspace?.open(studio:true) }
@@ -58,8 +85,8 @@ struct WorkspaceCommands:Commands {
                 .keyboardShortcut("s",modifiers:[.control,.command]).disabled(workspace == nil)
             Menu("Appearance") {
                 Picker("Mode",selection:Binding(get:{ Appearance.shared.mode },set:{ Appearance.shared.setMode($0) })) {
-                    ForEach(Appearance.Mode.allCases,id:\.self) { mode in
-                        Text(mode == .automatic ? "Auto (Follow macOS)" : mode.rawValue).tag(mode)
+                    ForEach(Appearance.Mode.displayOrder,id:\.self) { mode in
+                        Label(mode.title,systemImage:mode.symbol).tag(mode)
                     }
                 }.pickerStyle(.inline)
                 Divider()
@@ -92,24 +119,27 @@ struct QuickGuide:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
-                Text("Use test data and keep backups.").foregroundStyle(Ink.warning).padding(.bottom,8)
+                topic("Search   ⌘K","magnifyingglass","Click Search under the workspace name to find projects, connections and commands. Use ↑ and ↓ to choose a result, Return to open it or Escape to cancel. Hover over a control to see its action.")
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
+                topic("Projects","rectangle.3.group","Save related terminals, file locations and tunnels together. From Overview, choose Start workspace to review what to connect. Disconnecting keeps a saved terminal in place. Use ••• beside the project name to edit or close it. Switch projects at the top left to keep work running.")
+                topic("Account & backup   ⌘7","person.crop.circle","At the bottom of the sidebar, choose Account to export or restore an encrypted backup. You can use local backups without signing in.")
+                topic("Production terminals","terminal","Edit a saved SSH host and set Environment to Production. New sessions ask before pasting text with line breaks. Change this in Terminal Settings.")
                 topic("Find across sessions   ⇧⌘F","rectangle.on.rectangle","Search open terminals in this window. Select a single-line ID and press ⇧⌘L to follow new matches. Use ↑ and ↓ in the search field and press Return to open the original line. Press Escape in the panel to clear it. ⌘F searches one terminal.")
                 topic("Choose an identity   ⌘2","key","Link an existing private key, paste a key or generate one. Keep passphrase protection on. Never send your private key to a server.")
                 topic("Create a tunnel   ⌘3","arrow.left.arrow.right","Enter a server or select a saved host. Choose Save & Start, then use the local address in your database app. Enable Keep running after window closes to manage it from the menu bar.")
-                topic("Recover a tunnel","arrow.clockwise","Enable Reconnect after network loss to retry the same port up to five times. Reopen your database client connection after a drop. For a local tunnel, select MySQL under Manual destination check to test for a greeting.")
+                topic("Recover a tunnel","arrow.clockwise","Enable Reconnect after network loss to retry the same port up to five times. Reopen your database client connection after a drop. For a local tunnel, select MySQL under Manual destination check and click the waveform icon to test for a greeting.")
                 topic("Activity log   ⌘5","clock.arrow.circlepath","Choose Failed to find errors. Expand a row for the full target and timestamp. Export saves just the visible events. Use the sliders button to pause recording or clear the log.")
                 topic("Share files   ⌘6","arrow.left.arrow.right","Create a code for each send. In Receive, paste a trusted code and click Download. Start more transfers while others run. Keep both apps open until they finish.")
                 topic("SFTP with a password","lock","Choose Connections → New connection → SFTP → Password. Enter your server address, username and password, then choose Save & Connect. Verify new fingerprints with your server administrator.")
                 topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Use ⌘F to find text and ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
-                topic("Browse and transfer files   ⌘4","folder","Choose Saved connections in either pane. Select files with ⌘-click or ⌘A, then review the destination. Disconnect closes a pane. Use Transfers to stop an active copy.")
-                topic("Appearance","circle.lefthalf.filled","Choose Auto at the bottom of the sidebar to follow macOS. Use the sun or moon for a fixed appearance. The Theme menu lets you choose your dark palette.")
+                topic("Browse and transfer files   ⌘4","folder","Choose Locations to open S3, SFTP or a project folder. Use + to open another pair of panes. Select files with ⌘-click or ⌘A and review the destination. Use Transfers to stop a copy.")
+                topic("Appearance",Appearance.shared.mode.symbol,"Click the icon beside Account. Choose the sun for Light, the moon for Dark or the display for System. System follows macOS using your preferred light and dark themes.")
                 topic("First launch on another Mac","macwindow","Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose System Settings → Privacy & Security → Open Anyway next to Shurongo. Confirm when prompted. Stop if macOS reports malware or damage.")
                 topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates for release notes and daily checks. Update Now downloads in the background. Install & Restart waits for your approval.")
                 topic("Before you close","exclamationmark.triangle","Closing the workspace ends terminals and their forwards. Saved tunnels with Keep running enabled stay in the menu bar until stopped or you quit. Wait for transfers to finish before quitting. The queue is cleared on restart.")
             }.padding(24)
         }.frame(minWidth:490,minHeight:400).background(Ink.canvas).foregroundStyle(Ink.white)
-            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
     }
 }
 
@@ -134,6 +164,7 @@ struct QuickGuide:View {
         followSystemAppearance()
     }
     func applicationWillTerminate(_ notification:Notification) {
+        ProjectStore.shared.quit()
         TunnelManager.shared.quit()
         ActivityLog.shared.flush()
         UpdateInstaller.shared.cancel()
@@ -150,7 +181,7 @@ struct QuickGuide:View {
         if work.contains(where:{ $0.sessions.contains { !$0.closed } }) { reasons.append("Close active terminals") }
         if TunnelManager.shared.busy { reasons.append("Stop running tunnels") }
         if work.contains(where:{ tabs in
-            [tabs.left,tabs.right].contains { $0.location.fileLink?.run.phase.active == true }
+            tabs.filePanes.contains { $0.location.fileLink?.run.phase.active == true }
         }) { reasons.append("Disconnect SFTP in Files") }
         if DraftEditor.pendingForUpdate { reasons.append("Finish editing and save your files") }
         if NSApp.windows.contains(where:{ $0.isVisible && $0.attachedSheet != nil }) {
@@ -230,6 +261,6 @@ struct AboutPanel:View {
             }.foregroundStyle(Ink.mint)
         }.multilineTextAlignment(.center).padding(28).frame(width:440)
             .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.mint)
-            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
     }
 }

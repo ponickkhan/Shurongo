@@ -3,7 +3,10 @@
 <link rel="stylesheet" href="xterm.css">
 <style>
 html, body, #screen { height:100%; margin:0; overflow:hidden; background:#10131b }
-body { padding:22px 26px; box-sizing:border-box }
+body { padding:14px 16px; box-sizing:border-box }
+@media (max-width: 540px), (max-height: 300px) {
+  body { padding:8px 10px }
+}
 </style>
 <div id="screen"></div>
 <script src="xterm.js"></script><script src="search.js"></script><script src="session.js"></script>

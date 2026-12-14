@@ -1,24 +1,27 @@
-# Shurongo 0.1.0-beta.8
+# Shurongo 0.1.0-beta.9
 
-This release supports Apple silicon and Intel Macs on macOS 14 or later. Use test data and keep backups.
+## Projects for the services you manage
+
+Save a working layout once. Open it later with your terminal pairs, file locations and tunnel shortcuts in place. Opening a saved project starts no connections. Choose **Start workspace** to review terminals and tunnels, then open the file locations you need separately.
+
+[Watch the workflow](https://ponickkhan.github.io/Shurongo/#tour) · [Project guide](docs/Beta9-Projects.md)
 
 ## What’s new
 
-- Press **⇧⌘F** to find text in this window’s open terminals. Narrow the search by host or session, toggle **Aa** for case, then press **Return** to reveal the original line.
-- Select an ID and choose **Follow across sessions** or press **⇧⌘L**. Matching lines arrive from background tabs while you read. Pause and resume while your shells keep running.
-- See counts on each included tab. The panel moves below the terminal when space is tight. Press **Escape** in the panel to clear the search.
+- Switch projects in the same window. Running sessions and transfers continue in the background. Closing a saved terminal leaves its slot available for reconnecting.
+- Bookmark several S3 prefixes, SFTP paths or Mac folders. Use **+** in Files to open another pair of panes.
+- Cycle terminals with **Control-Tab**, focus the other pane with **⌥⌘]** and maximize or restore it with **⇧⌘Return**. Change text size per pane and use **Latest** to return to live output.
+- **⌘F** in a terminal finds individual occurrences, including repeats on wrapped lines. **⇧⌘F** searches matching lines across terminals in the current workspace.
+- Mark a saved SSH host as **Production** to enable multiline paste confirmation by default. Review each command before you approve it.
+- Choose separate light and dark themes and select **System** to follow macOS. Use **⌘F** in Connections to filter saved items without replacing your Quick SSH draft.
 
-- Drag saved connections, tunnels and keys into place. Sort connections and tunnels by recent or frequent use. Pinning a tunnel and displaying a long address keep the same row height.
-- Switch between lists and grids in the three directories, either file pane, Share transfers and the Activity log.
-- Fix a crash on disconnect during output, preserve the selected split pane after Escape, and keep scrollback intact when changing tabs.
+## Before updating
 
-Search reads retained terminal output locally. It shows the latest 500 matching lines, with excerpts up to 240 UTF-16 units. Timestamps come from the terminal. Full-screen applications temporarily suspend scanning in their pane.
-
-This beta focuses on literal search. Regex, saved highlighting rules, environment labels and production paste prompts are deferred. Existing host settings and paste behavior are unchanged.
+Finish transfers and check active terminals and tunnels in every project. Layouts save references to connections. They do not save running processes, command history or terminal output. Restoring a backup on another Mac can require remapping connections and local folders.
 
 ## Install on your Mac
 
-**Beta 8 · macOS 14 Sonoma or later · Apple silicon and Intel**
+**Beta 9 · macOS 14 Sonoma or later · Apple silicon and Intel**
 
 Shurongo is 100% open source under the [MIT license](https://github.com/ponickkhan/Shurongo/blob/main/LICENSE). It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. [Audit the source](https://github.com/ponickkhan/Shurongo) or [build it yourself](https://github.com/ponickkhan/Shurongo#build-from-source) with Xcode Command Line Tools and Go.
 
@@ -34,19 +37,19 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 
 ### Manual install with a DMG or ZIP
 
-1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.zip.sha256). Save both files in Downloads.
+1. Download the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256), or the [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip) and its [SHA-256 checksum](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256). Save both files in Downloads.
 2. In Terminal, run the matching command. Continue only if it reports **OK**.
 
    **DMG**
 
    ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.8-macOS-universal.dmg.sha256
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256
    ```
 
    **ZIP**
 
    ```sh
-   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.8-macOS-universal.zip.sha256
+   cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256
    ```
 
 3. Open the DMG or extract the ZIP. Drag **Shurongo.app** into **Applications**. Eject the disk image if you used one.
@@ -67,7 +70,7 @@ xattr -dr com.apple.quarantine /Applications/Shurongo.app
 
 Choose **Shurongo → Check for Updates**. Finish transfers and stop active tunnels before choosing **Install & Restart**. Homebrew installations use the cask. Official DMG and ZIP installations verify the publisher’s signature on the downloaded update.
 
-If the Homebrew refresh fails in Beta 6, quit Shurongo and run
+To update from Terminal, quit Shurongo and run
 
 ```sh
 brew upgrade --cask ponickkhan/tap/shurongo

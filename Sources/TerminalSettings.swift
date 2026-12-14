@@ -12,6 +12,7 @@ struct TerminalSettings:View {
     @AppStorage("terminalCursor") private var cursor = "block"
     @AppStorage("terminalBlink") private var blink = true
     @AppStorage("terminalLines") private var lines = 5000
+    @AppStorage(SessionEnvironment.pasteKey) private var confirmProductionPaste = true
     @AppStorage("studioShell") private var studio = false
     @AppStorage("compactPrompt") private var compact = false
     @AppStorage("terminalSuggestions") private var suggestions = true
@@ -85,6 +86,7 @@ struct TerminalSettings:View {
             }.frame(maxWidth:.infinity,alignment:.leading)
             Text("Applies to local and SSH tabs. Missing fonts fall back to Menlo.").font(.callout).foregroundStyle(Ink.quiet)
             Divider()
+            Toggle("Confirm multiline pastes on production hosts",isOn:$confirmProductionPaste)
             Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
             Text("Studio uses a separate zsh profile with Tab completion. It skips personal startup files and keeps history in memory. SSH uses the remote shell.")
                 .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
@@ -96,13 +98,13 @@ struct TerminalSettings:View {
             HStack {
                 Button("Reset defaults") {
                     theme = "Workspace"; size = 16; font = "Automatic"; height = 1.25
-                    cursor = "block"; blink = true; lines = 5000; studio = false; compact = false; suggestions = true
+                    cursor = "block"; blink = true; lines = 5000; studio = false; compact = false; suggestions = true; confirmProductionPaste = true
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }.padding(22).frame(width:480).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
-            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
             .onChange(of:settings) { _,_ in NotificationCenter.default.post(name:.terminalSettingsChanged,object:nil) }
     }
 }

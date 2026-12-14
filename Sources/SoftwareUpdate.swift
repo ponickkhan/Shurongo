@@ -129,7 +129,7 @@ struct UpdatePanel:View {
             }
         }.fixedSize(horizontal:false,vertical:true).padding(25).frame(width:530)
             .background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
-            .preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
             .onChange(of:available,initial:true) { _,version in
                 if let version { updates.presented(version) }
             }

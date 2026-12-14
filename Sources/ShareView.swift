@@ -19,7 +19,7 @@ struct ShareView:View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
                 HStack {
-                    Text("Share").pageTitle()
+                    PageHeading("Share","square.and.arrow.up")
                     Spacer()
                     Label("Both devices must stay online",systemImage:"link")
                         .font(.callout).foregroundStyle(Ink.quiet)
@@ -71,7 +71,7 @@ struct ShareView:View {
                         jobs(share.recent)
                     }
                 }
-            }.frame(maxWidth:1020).padding(28).frame(maxWidth:.infinity)
+            }.frame(maxWidth:1020).pageInsets().frame(maxWidth:.infinity)
         }.alert("Stop all active shares?",isPresented:$confirmStop) {
             Button("Keep running",role:.cancel) {}
             Button("Stop all",role:.destructive) { share.stop() }
@@ -294,14 +294,11 @@ private struct ShareRow:View {
                 }.fixedSize(horizontal:!card,vertical:true)
             }
             if job.active {
-                Button { job.stop() } label: { Image(systemName:"stop.circle").font(.system(size:18)).frame(width:30,height:32) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.quiet).disabled(job.phase == .stopping)
-                    .help("Stop this transfer").accessibilityLabel("Stop "+title)
+                RowAction("Stop "+title,"stop.fill") { job.stop() }.disabled(job.phase == .stopping)
             } else if let url = job.received {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(ActionStyle(primary:false))
+                RowAction("Show "+title+" in Finder","folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             } else if sending {
-                Button("Send again") { center.choose(job.files) }.buttonStyle(ActionStyle(primary:false))
-                    .help("Review these files and create a new code")
+                RowAction("Send "+title+" again · Review files and create a new code","arrow.clockwise") { center.choose(job.files) }
             }
         }.padding(.horizontal,16).padding(.vertical,14)
     }

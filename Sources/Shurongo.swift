@@ -1,7 +1,10 @@
 import SwiftUI
 import Darwin
 
-@main struct Shurongo: App {
+#if !PROJECT_TEST
+@main
+#endif
+struct Shurongo: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     init() { signal(SIGPIPE, SIG_IGN) }
     var body: some Scene {
@@ -9,6 +12,12 @@ import Darwin
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width:1200,height:740)
             .commands { WorkspaceCommands() }
+        WindowGroup("Project",id:"project",for:ProjectWindow.self) { request in
+            Desktop(openProject:request.wrappedValue?.id).frame(minWidth:1000,minHeight:540)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width:1200,height:740)
+        .commands { WorkspaceCommands() }
         Window("Terminal Settings",id:"terminal-settings") { TerminalSettings() }
             .windowResizability(.contentSize)
         Window("About Shurongo",id:"about") { AboutPanel() }

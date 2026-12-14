@@ -9,22 +9,30 @@ private extension Color {
 extension WorkspaceTheme {
     var palette:Palette {
         switch self {
-        case .midnight:
-            return Palette(canvas:0x15171b,bar:0x1c1f24,rail:0x1d2025,panel:0x202329,field:0x181a1f,
-                           subtle:0x2b2f36,highlight:0x283952,text:0xf1f2f5,quiet:0xabb1bd,
-                           accent:0x457ae1,link:0x94baff,button:0x3367cd)
         case .clean:
-            return Palette(canvas:0xf9fafb,bar:0xffffff,rail:0xeff1f4,panel:0xffffff,field:0xf5f6f8,
-                           subtle:0xe9ecf0,highlight:0xdde8f9,text:0x202328,quiet:0x606875,
-                           accent:0x305fc2,link:0x2356b3,button:0x285cc4)
+            return Palette(canvas:0xf8f9fb,bar:0xffffff,rail:0xedf0f4,panel:0xffffff,field:0xf5f7fa,
+                           subtle:0xe9edf3,highlight:0xdbe7fa,text:0x1c2533,quiet:0x566376,
+                           accent:0x285dc3,link:0x1e54ae,button:0x235bc2)
+        case .paper:
+            return Palette(canvas:0xf9f7f1,bar:0xfffdf9,rail:0xefede5,panel:0xfffefa,field:0xf6f3eb,
+                           subtle:0xebe8de,highlight:0xdcebe4,text:0x272b27,quiet:0x5c645d,
+                           accent:0x286654,link:0x195d4d,button:0x226453)
+        case .midnight:
+            return Palette(canvas:0x14171e,bar:0x1a1e26,rail:0x1c2029,panel:0x20252f,field:0x171b23,
+                           subtle:0x2b313d,highlight:0x283c5b,text:0xf0f3fa,quiet:0xacb6c9,
+                           accent:0x5689ed,link:0x9abfff,button:0x3164c6)
         case .graphite:
-            return Palette(canvas:0x141414,bar:0x1c1c1c,rail:0x1a1a1a,panel:0x212121,field:0x171717,
-                           subtle:0x303030,highlight:0x363636,text:0xf4f4f4,quiet:0xb1b1b1,
-                           accent:0x858585,link:0xe6e6e6,button:0xeeeeee)
+            return Palette(canvas:0x161719,bar:0x1b1d1f,rail:0x1e1f21,panel:0x232528,field:0x191a1c,
+                           subtle:0x313337,highlight:0x393c41,text:0xf3f4f6,quiet:0xb6bac1,
+                           accent:0xaeb4bd,link:0xe1e5ec,button:0xe1e5ec)
         case .lagoon:
-            return Palette(canvas:0x121b1c,bar:0x182426,rail:0x192324,panel:0x1e2b2c,field:0x152021,
-                           subtle:0x29393b,highlight:0x254440,text:0xeaf2ef,quiet:0xa4b8b5,
-                           accent:0x358779,link:0x88caba,button:0x266f63)
+            return Palette(canvas:0x101a1e,bar:0x162226,rail:0x172529,panel:0x1d2c31,field:0x132025,
+                           subtle:0x273b40,highlight:0x204740,text:0xecf4f3,quiet:0xa5bfc0,
+                           accent:0x45a58e,link:0x8ddcca,button:0x216e5e)
+        case .ember:
+            return Palette(canvas:0x1d1918,bar:0x241e1c,rail:0x282220,panel:0x2d2522,field:0x211c1a,
+                           subtle:0x39302c,highlight:0x52362a,text:0xf7eee7,quiet:0xc8b6ac,
+                           accent:0xe58a58,link:0xffb689,button:0x9e4929)
         }
     }
 }
@@ -35,7 +43,7 @@ enum Ink {
     private static var palette:Palette { Appearance.shared.theme.palette }
     static var field:Color { Color(rgb:palette.field) }
     static var subtle:Color { Color(rgb:palette.subtle) }
-    static var warning:Color { Color(rgb:Appearance.shared.theme == .clean ? 0x984306 : 0xffb777) }
+    static var warning:Color { Color(rgb:Appearance.shared.theme.isLight ? 0x984306 : 0xffb777) }
     static var canvas:Color { Color(rgb:palette.canvas) }
     static var bar:Color { Color(rgb:palette.bar) }
     static var rail:Color { Color(rgb:palette.rail) }
@@ -48,59 +56,109 @@ enum Ink {
     static var primary:Color { Color(rgb:palette.button) }
     static var onPrimary:Color { Appearance.shared.theme == .graphite ? Color.black : Color.white }
     static var symbol:Color { white.opacity(0.78) }
-    static var live:Color { Color(rgb:Appearance.shared.theme == .clean ? 0x17714a : 0x79cca3) }
-    static var line:Color { white.opacity(Appearance.shared.theme == .clean ? 0.12 : 0.10) }
+    static var live:Color { Color(rgb:Appearance.shared.theme.isLight ? 0x17714a : 0x79cca3) }
+    static var line:Color { white.opacity(Appearance.shared.theme.isLight ? 0.12 : 0.10) }
 }
 
-struct AppearancePicker:View {
-    @State private var visible = false
-    private var appearance:Appearance { .shared }
-
-    var body:some View {
-        HStack(spacing:0) {
-            Button { visible.toggle() } label: {
-                HStack(spacing:6) {
-                    Text("Theme").font(.system(size:13,weight:.medium)).fixedSize()
-                    Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).foregroundStyle(Ink.quiet)
-                }.padding(.horizontal,7).frame(height:32).contentShape(Rectangle())
-            }.buttonStyle(SidebarStyle()).help("Choose a theme · "+appearance.theme.rawValue)
-                .accessibilityValue(appearance.theme.rawValue)
-                .popover(isPresented:$visible,arrowEdge:.trailing) { themes }
-            Spacer(minLength:0)
-            HStack(spacing:1) {
-                ForEach(Appearance.Mode.allCases,id:\.self) { mode in
-                    let active = mode == appearance.mode
-                    Button { appearance.setMode(mode) } label: {
-                        Group {
-                            if mode == .automatic {
-                                Text("Auto").font(.system(size:12,weight:.medium)).frame(width:44)
-                            } else {
-                                Image(systemName:mode == .light ? "sun.max" : "moon")
-                                    .font(.system(size:13,weight:.medium)).frame(width:29)
-                            }
-                        }.frame(height:25).foregroundStyle(active ? Ink.white : Ink.quiet)
-                            .background(active ? Ink.subtle : Color.clear,in:RoundedRectangle(cornerRadius:6))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(SidebarStyle())
-                        .help(mode == .automatic ? "Follow macOS appearance" : mode == .light ? "Light · Clean" : "Dark · "+appearance.darkTheme.rawValue)
-                        .accessibilityLabel(mode == .automatic ? "Follow macOS appearance" : mode.rawValue)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                }
-            }.padding(3).surface(9,color:Ink.field)
-        }.padding(.trailing,4).frame(height:36)
+// Keep the selector legible in inactive windows and align it with sidebar Search.
+struct WorkspacePickerStyle:ButtonStyle {
+    var open:Bool
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    func makeBody(configuration:Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
+        let label = configuration.label.padding(.horizontal,11).frame(height:38)
+            .background(configuration.isPressed || open ? Ink.highlight : Ink.panel,in:shape)
+            .overlay(shape.strokeBorder(open ? Ink.mint : Ink.line))
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !opaque, contrast == .standard {
+            label.glassEffect(.regular.interactive(),in:shape)
+        } else { label }
+        #else
+        label
+        #endif
     }
-    private var themes:some View {
-        VStack(alignment:.leading,spacing:14) {
-            Text("Workspace theme").font(.headline)
-            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:14) {
-                ForEach(WorkspaceTheme.allCases,id:\.self) { theme in
-                    ThemeSample(theme:theme)
-                }
+}
+
+struct PageHeading:View {
+    let title:String
+    let symbol:String
+    init(_ title:String,_ symbol:String) { self.title = title; self.symbol = symbol }
+    var body:some View {
+        HStack(spacing:11) {
+            Image(systemName:symbol).font(.system(size:18,weight:.medium))
+                .foregroundStyle(Ink.mint).frame(width:36,height:36)
+                .background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
+                .accessibilityHidden(true)
+            Text(title).pageTitle().lineLimit(1)
+        }.fixedSize().accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    func pageInsets() -> some View { padding(.horizontal,26).padding(.vertical,22) }
+}
+
+extension Appearance.Mode {
+    static var displayOrder:[Self] { [.light,.dark,.automatic] }
+    var symbol:String {
+        switch self {
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        case .automatic: return "display"
+        }
+    }
+    // Keep the stored "Auto" value compatible with existing preferences.
+    var title:String { self == .automatic ? "System (Follow macOS)" : rawValue }
+}
+
+struct QuickControls:View {
+    @Environment(\.openWindow) private var openWindow
+    @State private var visible = false
+    var body:some View {
+        Button { visible.toggle() } label: {
+            Image(systemName:Appearance.shared.mode.symbol).font(.system(size:16))
+                .foregroundStyle(Ink.quiet).frame(width:32,height:32).contentShape(Rectangle())
+        }.buttonStyle(SidebarStyle()).help("Appearance and quick controls · "+Appearance.shared.mode.title)
+            .accessibilityLabel("Appearance and quick controls").accessibilityValue(Appearance.shared.mode.title)
+            .popover(isPresented:$visible,arrowEdge:.trailing) {
+                VStack(alignment:.leading,spacing:12) {
+                    ThemeChoices()
+                    Divider()
+                    Button { visible = false; openWindow(id:"terminal-settings") } label: {
+                        Label("Terminal settings…",systemImage:"slider.horizontal.3")
+                    }
+                    Button { visible = false; openWindow(id:"guide") } label: {
+                        Label("Shurongo guide",systemImage:"book")
+                    }
+                }.buttonStyle(.plain).padding(18).frame(width:288).formSurface()
             }
-            Divider()
-            Text("Auto follows macOS using Clean and "+appearance.darkTheme.rawValue+". Choosing a theme turns off Auto.")
-                .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-        }.padding(18).frame(width:296).formSurface()
+    }
+}
+
+struct ThemeChoices:View {
+    private var appearance:Appearance { .shared }
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text("Appearance").font(.headline)
+                Spacer()
+                ChoiceStrip("Appearance",Binding(get:{ appearance.mode },set:{ appearance.setMode($0) }),
+                            Appearance.Mode.displayOrder,symbol:{ $0.symbol }) { $0.title }
+                    .frame(width:132)
+            }
+            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
+                ForEach(WorkspaceTheme.allCases,id:\.self) { ThemeSample(theme:$0) }
+            }
+            HStack(spacing:12) {
+                Text("System")
+                Spacer(minLength:0)
+                Label(appearance.lightTheme.rawValue,systemImage:Appearance.Mode.light.symbol)
+                Label(appearance.darkTheme.rawValue,systemImage:Appearance.Mode.dark.symbol)
+            }.foregroundStyle(Ink.quiet).font(.caption)
+                .accessibilityElement(children:.ignore)
+                .accessibilityLabel("System uses "+appearance.lightTheme.rawValue+" in light mode and "+appearance.darkTheme.rawValue+" in dark mode.")
+        }
     }
 }
 
@@ -117,7 +175,7 @@ private struct ThemeSample:View {
                         ForEach(0..<3,id:\.self) { _ in
                             Capsule().fill(Color(rgb:colors.quiet).opacity(0.5)).frame(height:3)
                         }
-                    }.padding(5).frame(width:33,height:69,alignment:.top).background(Color(rgb:colors.rail))
+                    }.padding(5).frame(width:30,height:58,alignment:.top).background(Color(rgb:colors.rail))
                     VStack(spacing:6) {
                         HStack {
                             Capsule().fill(Color(rgb:colors.text)).frame(width:30,height:4)
@@ -131,7 +189,7 @@ private struct ThemeSample:View {
                                 Spacer()
                             }
                         }
-                    }.padding(8)
+                    }.padding(6)
                 }.background(Color(rgb:colors.canvas)).clipShape(RoundedRectangle(cornerRadius:8))
                     .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(active ? Ink.mint : Ink.line,lineWidth:active ? 2 : 1))
                 HStack(spacing:4) {
@@ -153,6 +211,28 @@ extension View {
     }
     func overline() -> some View {
         font(.system(size:10,weight:.bold)).tracking(1.35).foregroundStyle(Ink.quiet)
+    }
+}
+
+// An icon can save space without shrinking the hit target or losing its verb.
+struct RowAction:View {
+    let title:String
+    let symbol:String
+    let size:CGFloat
+    let action:()->Void
+    @Environment(\.isEnabled) private var enabled
+    init(_ title:String,_ symbol:String,size:CGFloat = 30,action:@escaping ()->Void) {
+        self.title = title
+        self.symbol = symbol
+        self.size = size
+        self.action = action
+    }
+    var body:some View {
+        Button(action:action) {
+            Image(systemName:symbol).font(.system(size:14,weight:.medium))
+                .frame(width:size,height:size).contentShape(Rectangle())
+        }.buttonStyle(SidebarStyle()).opacity(enabled ? 1 : 0.42)
+            .accessibilityLabel(title).help(title)
     }
 }
 
@@ -199,22 +279,6 @@ struct TransferShortcut:View {
     }
 }
 
-struct SessionLink:View {
-    @EnvironmentObject var tabs:Tabs
-    @ObservedObject var session:Session
-    var body:some View {
-        let active = tabs.selected == session.id.uuidString
-        Button { tabs.selected = session.id.uuidString } label: {
-            HStack(spacing:12) {
-                Image(systemName:"terminal").font(.system(size:17,weight:.regular)).frame(width:20).foregroundStyle(active ? Ink.mint : Ink.quiet)
-                Text(session.title).lineLimit(1)
-                Spacer()
-                Circle().fill(session.phase.color).frame(width:8,height:8)
-            }.font(.system(size:15,weight:.regular)).padding(.horizontal,11).frame(height:35).contentShape(Rectangle())
-        }.help(session.label).buttonStyle(SidebarStyle()).background(active ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:11))
-    }
-}
-
 // SF Symbols use the same baseline and stroke weight as the surrounding controls.
 private struct SidebarIcon:View {
     let name:String
@@ -229,16 +293,22 @@ private struct SidebarIcon:View {
 }
 
 struct SiteRail:View {
-    @EnvironmentObject var tabs:Tabs
-    @FocusState private var focused:Bool
-    func link(_ title:String,_ icon:String) -> some View {
-        let on = tabs.selected == title
-        return Button { tabs.selected = title } label: {
+    @EnvironmentObject private var tabs:Tabs
+    private var terminal:Session? {
+        tabs.sessions.first { $0.id == tabs.lastTerminal } ?? tabs.sessions.first
+    }
+    private func link(_ title:String,_ icon:String,to destination:String? = nil) -> some View {
+        let key = destination ?? title
+        let on = tabs.selected == key
+        return Button { tabs.selected = key } label: {
             HStack(spacing:10) {
                 SidebarIcon(name:icon,selected:on)
                 Text(title).font(.system(size:14,weight:on ? .medium : .regular))
                 Spacer()
                 if title == "Share" { ShareBadge(share:tabs.sharing) }
+                if title == "Files" && tabs.fileTabs.count > 1 {
+                    Text(String(tabs.fileTabs.count)).font(.caption).foregroundStyle(Ink.quiet)
+                }
                 if title == "Port forwarding" {
                     let active = TunnelManager.shared.runs.values.filter { $0.active }
                     if active.contains(where:{ $0.needsReply }) {
@@ -248,53 +318,65 @@ struct SiteRail:View {
                     }
                 }
             }.padding(.horizontal,11).frame(height:35).contentShape(Rectangle())
-        }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.white : Ink.white.opacity(0.87))
-        .background(on ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.mint : Ink.white.opacity(0.87))
+            .background(on ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:8))
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
             HStack {
                 Spacer()
-                Button { tabs.palette = true } label: { Image(systemName:"command").font(.system(size:15)).frame(width:30,height:30).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.quiet).help("Command palette · ⌘K").accessibilityLabel("Command palette")
-                Button { tabs.railVisible = false } label: { Image(systemName:"sidebar.left").font(.system(size:16)).frame(width:30,height:30).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.quiet).help("Hide sidebar")
-            }.padding(.trailing,4).frame(height:54)
-            HStack(spacing:9) {
-                Image(systemName:"magnifyingglass")
-                TextField("Search connections",text:$tabs.hostSearch,prompt:Text("Search connections").foregroundColor(Ink.quiet)).textFieldStyle(.plain).focused($focused)
-                    .onSubmit { tabs.selected = "Connections" }
-                    .onChange(of:tabs.searching) { _,searching in if searching { focused = false } }
-                    .onChange(of:tabs.hostSearch) { _,_ in if focused { tabs.selected = "Connections" } }
-                if !tabs.hostSearch.isEmpty { Button { tabs.hostSearch = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
-            }.foregroundStyle(Ink.quiet).font(.system(size:13)).padding(.horizontal,10).frame(height:32)
-                .surface(8,color:Ink.field).padding(.horizontal,2).padding(.bottom,17)
-            ScrollView(showsIndicators:false) {
-                VStack(alignment:.leading,spacing:2) {
+                Button { tabs.railVisible = false } label: {
+                    Image(systemName:"sidebar.left").font(.system(size:16)).frame(width:30,height:30).contentShape(Rectangle())
+                }.buttonStyle(SidebarStyle()).foregroundStyle(Ink.quiet).help("Hide sidebar").accessibilityLabel("Hide sidebar")
+            }.padding(.trailing,4).frame(height:50)
+            if let projects = tabs.switcher {
+                WorkspacePicker(projects:projects).padding(.bottom,9)
+            }
+            Button { tabs.palette = true } label: {
+                HStack(spacing:8) {
+                    Image(systemName:"magnifyingglass")
+                    Text("Search")
+                    Spacer(minLength:0)
+                    Text("⌘K").font(.caption).fixedSize()
+                }.font(.system(size:13)).padding(.horizontal,12).frame(height:32)
+                    .surface(9,color:Ink.field).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
+                .accessibilityLabel("Search projects, connections and commands")
+                .help("Search projects, connections and commands · ⌘K").padding(.bottom,12)
+            ScrollView {
+                VStack(alignment:.leading,spacing:3) {
+                    if tabs.projectID == nil {
+                        link("Projects","rectangle.stack")
+                    } else {
+                        link("Overview","rectangle.grid.2x2",to:"Project details")
+                    }
+                    if let terminal {
+                        HStack(spacing:1) {
+                            link("Terminals","terminal",to:terminal.id.uuidString)
+                            NewTabButton()
+                        }
+                    } else {
+                        NewTabButton(labeled:true)
+                    }
+                    link("Files","folder")
+                    link("Port forwarding","arrow.left.arrow.right")
+                    link("Share","square.and.arrow.up")
+                    TransferShortcut()
+                    Divider().padding(.horizontal,10).padding(.vertical,12)
                     link("Connections","rectangle.connected.to.line.below")
                     link("Keychain","key")
-                    link("Port forwarding","arrow.left.arrow.right")
-                    link("Files","folder")
-                    link("Share","square.and.arrow.up")
                     link("Activity log","list.bullet.rectangle")
-                    link("Account","person.crop.circle")
-                    TransferShortcut()
-                    HStack {
-                        Text("Sessions").font(.system(size:12,weight:.medium))
-                        Spacer()
-                        NewTabButton()
-                    }.foregroundStyle(Ink.quiet).padding(.horizontal,12).padding(.top,16).padding(.bottom,7)
-                    if tabs.sessions.isEmpty {
-                        Button { tabs.open() } label: { HStack(spacing:10) { SidebarIcon(name:"terminal",selected:false); Text("Local shell"); Spacer() }.font(.system(size:13)).padding(.horizontal,10).frame(height:32).contentShape(Rectangle()) }.buttonStyle(SidebarStyle())
-                    }
-                    ForEach(tabs.sessions) { session in SessionLink(session:session) }
                     if !tabs.recent.isEmpty { HistoryMenu().padding(.horizontal,12).padding(.top,9) }
                 }
-            }
+            }.scrollBounceBehavior(.basedOnSize)
             UpdateNotice()
-            Divider().padding(.horizontal,5).padding(.vertical,12)
-            AppearancePicker().padding(.bottom,10)
-        }.padding(.horizontal,12).frame(width:224).background(Ink.rail)
+            Divider().padding(.horizontal,5).padding(.vertical,10)
+            HStack(spacing:4) {
+                link("Account","person.crop.circle")
+                    .accessibilityLabel("Account & backup").help("Account & backup · ⌘7")
+                QuickControls()
+            }.padding(.bottom,10)
+        }.padding(.horizontal,12).frame(width:216).background(Ink.rail)
     }
 }
 
@@ -303,20 +385,29 @@ struct ChoiceStrip<Value:Hashable>:View {
     @Binding var selection:Value
     let options:[Value]
     let label:(Value)->String
-    init(_ title:String,_ selection:Binding<Value>,_ options:[Value],label:@escaping (Value)->String) {
+    let symbol:((Value)->String)?
+    init(_ title:String,_ selection:Binding<Value>,_ options:[Value],symbol:((Value)->String)? = nil,label:@escaping (Value)->String) {
         self.title = title; self._selection = selection; self.options = options; self.label = label
+        self.symbol = symbol
     }
     var body:some View {
         HStack(spacing:3) {
             ForEach(options,id:\.self) { item in
                 let selected = item == selection
                 Button { selection = item } label: {
-                    Text(label(item)).font(.system(size:13,weight:.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                    Group {
+                        if let symbol {
+                            Image(systemName:symbol(item)).font(.system(size:15,weight:.medium))
+                                .accessibilityLabel(label(item))
+                        } else {
+                            Text(label(item)).font(.system(size:13,weight:.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                        }
+                    }
                         .foregroundStyle(selected ? Ink.mint : Ink.quiet)
                         .frame(maxWidth:.infinity).frame(height:28)
                         .background(selected ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
                         .contentShape(Rectangle())
-                }.buttonStyle(SidebarStyle()).accessibilityAddTraits(selected ? .isSelected : [])
+                }.buttonStyle(SidebarStyle()).accessibilityAddTraits(selected ? .isSelected : []).help(label(item))
             }
         }.padding(3).surface(10,color:Ink.field).accessibilityElement(children:.contain).accessibilityLabel(title)
     }
@@ -566,9 +657,13 @@ struct DirectorySort:View {
                 saveArrangement(next)
             }.disabled(arrangement.usage.isEmpty)
         } label: {
-            Label(order.rawValue,systemImage:"arrow.up.arrow.down")
-        }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(Ink.quiet)
-            .help("Sort connections · Drag a row or card to switch to Manual")
+            Image(systemName:"arrow.up.arrow.down").font(.system(size:14,weight:.medium))
+                .frame(width:30,height:30).contentShape(Rectangle())
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .foregroundStyle(order == .manual ? Ink.quiet : Ink.mint)
+            .accessibilityLabel(grouped ? "Sort connections" : "Sort tunnels")
+            .accessibilityValue(order.rawValue)
+            .help((grouped ? "Sort connections" : "Sort tunnels")+" · "+order.rawValue)
     }
 }
 

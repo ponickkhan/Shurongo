@@ -11,13 +11,45 @@
   terminal.open(screen);
   const send = message => window.webkit.messageHandlers.pty.postMessage(message);
   const search = window.sessionSearch = createSessionSearch(terminal,send,screen);
+  // Only cross the native bridge when leaving or returning to the live edge.
+  // A full-screen application owns scrolling while the alternate buffer is active.
+  let reading = false;
+  function reportHistory() {
+    const b = terminal.buffer.active;
+    const away = b.type === 'normal' && b.viewportY < b.baseY;
+    if (reading !== away) send({history:reading = away});
+  }
+  terminal.onScroll(reportHistory);
+  terminal.onResize(reportHistory);
+  terminal.buffer.onBufferChange(reportHistory);
+  window.jumpToLatest = () => {
+    if (terminal.buffer.active.type === 'normal') terminal.scrollToBottom();
+    reportHistory();
+  };
   let canFollow = false;
   terminal.onSelectionChange(() => {
     const valid = !!search.selection();
     if (valid !== canFollow) send({canFollow:canFollow = valid});
   });
   screen.addEventListener('focusin', () => send({focused:true}));
-  terminal.onData(input => send({input}));
+  // Keep xterm's normal bracketed-paste encoding. Mark even a paste
+  // consisting of a single return so it can't look like a typed Enter.
+  let paste = false;
+  const markPaste = () => {
+    paste = true;
+    // WebKit can run microtasks between capture and xterm's listener.
+    setTimeout(() => { paste = false; },0);
+  };
+  screen.addEventListener('paste',markPaste,true);
+  screen.addEventListener('drop',markPaste,true);
+  screen.addEventListener('beforeinput',event => {
+    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') markPaste();
+  },true);
+  terminal.onData(input => send(paste ? {input,paste:true} : {input}));
+  terminal.parser.registerOscHandler(7,location => {
+    send({directory:location.length <= 4096 ? location : ''});
+    return true;
+  });
   // FitAddon clamps a detached/zero-size view to 2 × 1. Even a single
   // resize to that sentinel reflows history and makes zsh redraw over it.
   // Validate before mutating xterm and send the same geometry to the PTY.
@@ -64,8 +96,11 @@
       blue:'#15539b', magenta:'#853364', cyan:'#006976', white:'#506173', brightBlack:'#647383',
       brightRed:'#b12029', brightGreen:'#00764c', brightYellow:'#985900', brightBlue:'#195aba',
       brightMagenta:'#8b3e90', brightCyan:'#007887', brightWhite:'#293d4b'},
-    Paper: {background:'#faf8f2', foreground:'#24232a', cursor:'#6248ac',
-      green:'#146340', blue:'#244ca1', yellow:'#885d12', cyan:'#00717c', magenta:'#763584'}
+    Paper: {background:'#faf8f2', foreground:'#24232a', cursor:'#226453', cursorAccent:'#ffffff',
+      selectionBackground:'#d1e5da', black:'#24232a', red:'#a53129', green:'#146340', yellow:'#825512',
+      blue:'#244ca1', magenta:'#763584', cyan:'#00656e', white:'#4c5952', brightBlack:'#646a63',
+      brightRed:'#ad2621', brightGreen:'#13674a', brightYellow:'#885511', brightBlue:'#2055a9',
+      brightMagenta:'#893c7d', brightCyan:'#006b73', brightWhite:'#303931'}
   };
   const fonts = {
     Automatic:terminal.options.fontFamily,
@@ -88,26 +123,7 @@
     terminal.options.scrollback = Math.max(1000,Math.min(50000,lines));
     fitWhenVisible();
   };
-  let match = -1, previous = '';
-  window.findText = (query, backwards) => {
-    if (query !== previous) { match = -1; previous = query; }
-    const buffer = terminal.buffer.active;
-    const step = backwards ? -1 : 1;
-    if (!query || !buffer.length) { terminal.clearSelection(); return false; }
-    for (let i = 1; i <= buffer.length; i++) {
-      const row = ((match < 0 && backwards ? 0 : match) + step*i + buffer.length) % buffer.length;
-      const line = buffer.getLine(row).translateToString(true).toLowerCase();
-      const column = line.indexOf(query.toLowerCase());
-      if (column >= 0) {
-        match = row;
-        terminal.scrollToLine(Math.max(0,row-3));
-        terminal.select(column,row,query.length);
-        return true;
-      }
-    }
-    terminal.clearSelection();
-    return false;
-  };
+  window.findText = search.find;
   window.activate = () => { fitWhenVisible(); terminal.focus(); search.reveal(); };
   new ResizeObserver(fitWhenVisible).observe(screen);
   // Ready may precede the first native attachment. Start with xterm's

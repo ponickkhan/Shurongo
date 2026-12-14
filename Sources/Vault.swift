@@ -235,10 +235,17 @@ struct S3UnlockRequest:Identifiable {
     let id = UUID()
     let entry:SavedConnection
     let pane:Browser
+    let opening:FileTab?
+    // The project may point into a different bucket or prefix on this account.
+    // Verify against the saved connection, not that per-bookmark destination.
+    let source:ProjectLink
+    func matches(_ record:SavedConnection) -> Bool {
+        record.id == entry.id && source.matches(.file(record))
+    }
 }
 
 extension Tabs {
-    func openFiles(_ item:SavedConnection,in pane:Browser,password:String = "") {
+    func openFiles(_ item:SavedConnection,in pane:Browser,password:String = "",opening:FileTab? = nil,source:ProjectLink? = nil) {
         guard !pane.loading else {
             issue = "Wait for the current folder to load or disconnect first."
             return
@@ -246,18 +253,19 @@ extension Tabs {
         if item.location.provider == .sftp {
             do {
                 try pane.browseSFTP(item.location,name:item.name,savedID:item.hasPassword == true ? item.id : nil,password:password,usageID:item.id)
-                let other = pane === right ? left : right
+                let pair = opening ?? currentFileTab
+                let other = pane === pair.right ? pair.left : pair.right
                 if let path = item.localFolder,other.location.provider == .local,!other.loading {
                     other.load(Location(path:path))
                 }
-                selected = "Files"
+                showFiles(opening:opening)
             } catch { issue = error.localizedDescription }
         } else if item.usesAccessKeys {
             guard item.location.provider == .s3 else { issue = "Check the saved connection type."; return }
-            unlock = S3UnlockRequest(entry:item,pane:pane)
+            unlock = S3UnlockRequest(entry:item,pane:pane,opening:opening,source:source ?? .file(item))
         } else {
             pane.load(item.location,usageID:item.id)
-            selected = "Files"
+            showFiles(opening:opening)
         }
     }
 }
@@ -328,6 +336,8 @@ struct S3UnlockSheet:View {
         defer { busy = false }
         do {
             let id = entry.id
+            let saved = try JSONDecoder().decode([SavedConnection].self,from:stored)
+            guard saved.contains(where:request.matches) else { throw Failure("This connection changed. Open it again to continue.") }
             let credentials:SessionKeys
             if read {
                 credentials = try await Task.detached(priority:.userInitiated) { try VaultKeychain.read(id) }.value
@@ -338,7 +348,7 @@ struct S3UnlockSheet:View {
                     try await Task.detached(priority:.userInitiated) { try VaultKeychain.save(credentials,id:id) }.value
                     if entry.askForKeys == true {
                         var entries = try JSONDecoder().decode([SavedConnection].self,from:stored)
-                        guard let index = entries.firstIndex(where:{ $0.id == id && $0.location == entry.location && $0.askForKeys == true }) else {
+                        guard let index = entries.firstIndex(where:{ request.matches($0) && $0.askForKeys == true }) else {
                             try VaultKeychain.remove(id)
                             throw Failure("The connection changed. Reopen it to save your keys.")
                         }
@@ -349,10 +359,12 @@ struct S3UnlockSheet:View {
                 }
             }
             guard tabs.unlock?.id == request.id,!Task.isCancelled else { return }
+            let current = try JSONDecoder().decode([SavedConnection].self,from:stored)
+            guard current.contains(where:request.matches) else { throw Failure("This connection changed. Open it again to continue.") }
             var target = entry.location
             target.credentials = credentials
             request.pane.load(target,usageID:id)
-            tabs.selected = "Files"
+            tabs.showFiles(opening:request.opening)
             tabs.unlock = nil
         } catch { issue = error.localizedDescription }
     }

@@ -52,6 +52,39 @@ private func mustFail(_ work:() throws -> Void) {
         precondition(store.data(forKey:"savedHosts.v1") == Data([255]))
         print("PASS encrypted backup, tampering, wrong password, user binding, secret exclusions and additive restore")
 
+        store.removePersistentDomain(forName:suite)
+        var source = host
+        source.environment = .production
+        let target = ProjectLink.ssh(source)
+        let folder = ProjectFolder(side:.right,location:l,target:.file(files[0]))!
+        var extra = folder
+        extra.id = UUID()
+        extra.path = "/other"
+        let project = Project(name:"Build",terminals:[.ssh(target),.local(path:"/private-start",studio:true)],
+                              splits:[.init(first:0,second:1)],stacked:true,selected:0,focused:1,folders:[folder,extra])
+        try ProjectStore(defaults:store).save(project)
+        let portable = try ConnectionBackup.capture(store)
+        let json = String(decoding:try JSONEncoder().encode(portable),as:UTF8.self)
+        precondition(!json.contains("private-") && !json.contains(source.id.uuidString) && !json.contains(target.fingerprint.base64EncodedString()))
+        let layouts = try ConnectionBackup.decrypt(portable.encrypt(key),key)
+        store.removePersistentDomain(forName:suite)
+        let skipped = try layouts.merge(store,includeProjects:false)
+        precondition(skipped == 0)
+        try store.set(JSONEncoder().encode([source]),forKey:"savedHosts.v1")
+        let imported = try layouts.merge(store)
+        let repeated = try layouts.merge(store)
+        let saved = ProjectStore(defaults:store).projects[0]
+        precondition(imported == 1 && repeated == 0 && saved.id != project.id && saved.focused == 1 && saved.stacked)
+        precondition(saved.folders.count == 2 && saved.folders[0].id != folder.id && saved.folders[1].path == "/other")
+        precondition(saved.folders.allSatisfy { $0.side == .right })
+        precondition(saved.links.allSatisfy { $0.fingerprint.isEmpty } && saved.terminals.first?.environment == .production)
+        store.removeObject(forKey:ProjectStore.key)
+        let proposed = layouts.layouts[0].links[0].id
+        mustFail { _ = try layouts.merge(store,replacements:[proposed:.file(files[0])]) }
+        _ = try layouts.merge(store,replacements:[proposed:target])
+        let mapped = ProjectStore(defaults:store).projects[0]
+        precondition(mapped.links[0] == target && mapped.links[1].fingerprint.isEmpty)
+        print("PASS project-only encrypted backup, local path redaction, explicit mapping and duplicate restore")
         let config = FirebaseConfig(project:"sample-project",apiKey:"fixture",clientID:"123-example.apps.googleusercontent.com")
         let flow = GoogleFlow(config:config)
         let items = URLComponents(url:flow.authorization,resolvingAgainstBaseURL:false)!.queryItems!

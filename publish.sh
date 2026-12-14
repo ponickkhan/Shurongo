@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as work:
         path=Path(name)
         if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['hosts','files','follow','tunnels','palette','share','select','account','tour']:
+    for shot in ['overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
@@ -93,10 +93,10 @@ with tempfile.TemporaryDirectory() as work:
     for anchor in re.findall(r'href="#([^"]+)"',html):
         require('id="'+anchor+'"' in html,'Missing page section '+anchor)
     # The first screen must survive a missing or stale external screenshot.
-    hero='data-shot="files" src="files.png" data-light-src="files-light.png"'
+    hero='data-shot="overview" src="overview.png" data-light-src="overview-light.png"'
     require(html.count(hero)==1,'Check the primary screenshot and its light variant.')
-    image=base64.b64encode((pages/'files.png').read_bytes()).decode('ascii')
-    html=html.replace(hero,hero.replace('src="files.png"',f'src="data:image/png;base64,{image}"'))
+    image=base64.b64encode((pages/'overview.png').read_bytes()).decode('ascii')
+    html=html.replace(hero,hero.replace('src="overview.png"',f'src="data:image/png;base64,{image}"'))
     (pages/'index.html').write_text(html)
     run('swift','Tests/SitePreview.swift',pages)
     if sys.argv[1:]:
@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as work:
     require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
     step(4,'Publishing and verifying the GitHub release')
     notes=Path('BETA.md').read_text()
-    for path in ['docs/Guide.md','SECURITY.md']:
+    for path in ['docs/Guide.md','docs/Beta9-Projects.md','SECURITY.md']:
         notes=notes.replace(']('+path+')',f']({base}/blob/{tag}/{path})')
     (tmp/'notes').write_text(notes)
     if not git('tag','--list',tag): run('git','tag',tag,commit)

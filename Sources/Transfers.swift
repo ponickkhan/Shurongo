@@ -163,6 +163,7 @@ struct ReviewCopy:View {
     @Published var retries:[Batch] = []
     @Published var current:Batch?
     @Published var showQueue = false
+    @Published var rightward = true
     struct Batch:Identifiable {
         let id = UUID()
         let plan:TransferPlan
@@ -322,34 +323,108 @@ struct ReviewCopy:View {
     }
 }
 
+private struct FileTabLabel:View {
+    @ObservedObject var left:Browser
+    @ObservedObject var right:Browser
+    let active:Bool
+    let select:()->Void
+    let close:()->Void
+    private var display:Browser {
+        right.location.provider == .local && left.location.provider != .local ? left : right
+    }
+    var body:some View {
+        HStack(spacing:5) {
+            Button(action:select) {
+                HStack(spacing:7) {
+                    if left.loading || right.loading { ProgressView().controlSize(.mini) }
+                    else { Image(systemName:display.location.symbol) }
+                    Text(display.location.provider == .s3 && !display.location.bucket.isEmpty ? display.location.bucket+" / "+display.location.caption : display.projectTarget?.name ?? display.location.caption).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth:135,alignment:.leading)
+                }.frame(height:30).contentShape(Rectangle())
+            }.help(left.location.label+" ↔ "+right.location.label)
+            Button(action:close) {
+                Image(systemName:"xmark").font(.system(size:10,weight:.medium)).frame(width:20,height:24).contentShape(Rectangle())
+            }.help("Close file tab").accessibilityLabel("Close file tab")
+        }.padding(.leading,10).padding(.trailing,5).buttonStyle(.plain)
+            .font(.system(size:12,weight:.medium)).foregroundStyle(active ? Ink.mint : Ink.quiet)
+            .background(active ? Ink.highlight : Ink.subtle.opacity(0.45),in:RoundedRectangle(cornerRadius:8))
+    }
+}
+
 struct Workspace:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var left:Browser
     @ObservedObject var right:Browser
     @EnvironmentObject var transfers:Transfers
     @State private var pending:TransferPlan?
-    @State private var rightward = true
+    private var rightward:Bool { transfers.rightward }
     @State private var checkingDrop = false
     @State private var dropIssue:String?
+    @State private var closingTab:FileTab?
+    @State private var editingLocations:Project?
+    private var fileStrip:some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:6) {
+                    ForEach(tabs.fileTabs) { tab in
+                        FileTabLabel(left:tab.left,right:tab.right,active:tabs.currentFileTab === tab) {
+                            tabs.selectFileTab(tab)
+                        } close: {
+                            if [tab.left,tab.right].contains(where:{ $0.location.provider != .local }) {
+                                closingTab = tab
+                            } else { tabs.closeFileTab(tab) }
+                        }.id(tab.id)
+                    }
+                }
+            }.onAppear { proxy.scrollTo(tabs.currentFileTab.id) }
+        }.frame(height:31).disabled(checkingDrop)
+    }
+    private var locations:some View {
+        Menu {
+            if !tabs.projectFolders.isEmpty {
+                Section(tabs.workspaceTitle) {
+                    ForEach(tabs.projectFolders) { folder in
+                        Button { tabs.openProjectFolder(folder) } label: { Label(folder.label,systemImage:folder.symbol) }
+                    }
+                }
+            }
+            if let item = tabs.projectStore.find(tabs.projectID) {
+                Button("Edit project locations…") { editingLocations = item }
+                Divider()
+            }
+            Menu("Open in left pane") { SavedHostMenu(pane:left) }.disabled(left.loading)
+            Menu("Open in right pane") { SavedHostMenu(pane:right) }.disabled(right.loading)
+        } label: {
+            Label("Locations",systemImage:"folder")
+        }.fixedSize().controlSize(.large).help("Project locations, S3 and SFTP").disabled(checkingDrop)
+    }
     var source:Browser { rightward ? left : right }
     var destination:Browser { rightward ? right : left }
     var body:some View {
         VStack(spacing:15) {
             HStack(spacing:14) {
-                Text("Files").pageTitle()
+                PageHeading("Files","folder")
                 if checkingDrop { ProgressView().controlSize(.small); Text("Checking files…").foregroundStyle(Ink.quiet) }
                 Spacer()
                 if transfers.busy && !source.chosen.isEmpty && !source.chosen.contains(where:{$0.folder}) {
                     Button(source.chosen.count == 1 ? "Queue file" : "Queue \(source.chosen.count) files") { review(rightward,source.chosen) }.buttonStyle(ActionStyle()).disabled(!destination.ready || !destination.location.acceptsFiles)
                 }
-                SavedHostMenu(pane:right).fixedSize().controlSize(.large).help("Browse a saved host in the right pane")
+                locations
+                RowAction("New file tab · Open another pair of panes","plus",size:32) { tabs.newFileTab() }
+                    .foregroundStyle(Ink.symbol).disabled(checkingDrop)
             }
+            if tabs.fileTabs.count > 1 { fileStrip }
             HSplitView {
                 Pane(pane:left,other:right,left:true,busy:false,review:{ review(true,$0) },drop:{ review(false,right.chosen) },finderDrop:{ reviewFinder($0,into:left,forward:false) }).padding(.trailing,6)
                 Pane(pane:right,other:left,left:false,busy:false,review:{ review(false,$0) },drop:{ review(true,left.chosen) },finderDrop:{ reviewFinder($0,into:right,forward:true) }).padding(.leading,6)
             }
             transferBar
-        }.padding(22).background(Ink.canvas)
+        }.pageInsets().background(Ink.canvas)
+        .sheet(item:$editingLocations) { ProjectEditor(tabs:tabs,project:$0,section:.files) }
+        .alert("Close file tab?",isPresented:Binding(get:{ closingTab != nil },set:{ if !$0 { closingTab = nil } }),presenting:closingTab) { tab in
+            Button("Cancel",role:.cancel) {}
+            Button("Close tab") { tabs.closeFileTab(tab) }
+        } message: { _ in Text("Both panes will close. Saved locations and other tabs stay open. Queued and running transfers continue.") }
         .onChange(of:left.location) { _,_ in if !transfers.busy { transfers.clear() } }
         .onChange(of:right.location) { _,_ in if !transfers.busy { transfers.clear() } }
         .onChange(of:left.selection) { _,ids in select(true,ids) }
@@ -376,14 +451,14 @@ struct Workspace:View {
                             HStack {
                                 Text("\(batch.jobs.count) queued → "+batch.plan.to.label)
                                 Spacer()
-                                Button("Remove") { transfers.removeQueued(batch.id) }
+                                RowAction("Remove queued transfer to "+batch.plan.to.label,"xmark") { transfers.removeQueued(batch.id) }
                             }
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
                 HStack {
                     if transfers.managed {
-                        Button(transfers.paused ? "Resume" : "Pause") { transfers.togglePause() }.disabled(transfers.stop)
+                        pauseAction
                         Button("Stop all",role:.destructive) {
                             transfers.removeQueued()
                             transfers.halt()
@@ -403,7 +478,7 @@ struct Workspace:View {
     }
     func select(_ forward:Bool,_ ids:Set<Data>) {
         if !ids.isEmpty {
-            rightward = forward
+            transfers.rightward = forward
             (forward ? right : left).selection.removeAll()
             if !transfers.busy { transfers.clear() }
         }
@@ -439,6 +514,11 @@ struct Workspace:View {
         }
         pending = TransferPlan(items:entries,from:from.location,to:to.location,existing:to.rows+transfers.reservedNames(at:to.location),rightward:forward)
     }
+    private var pauseAction:some View {
+        RowAction(transfers.paused ? "Resume transfer" : "Pause transfer",transfers.paused ? "play.fill" : "pause.fill") {
+            transfers.togglePause()
+        }.disabled(transfers.stop)
+    }
     @ViewBuilder var transferBar:some View {
         let files = source.chosen
         let verb = transferVerb(source.location,destination.location)
@@ -459,11 +539,14 @@ struct Workspace:View {
                 if transfers.busy {
                     Button("Queue (\(transfers.queue.count + 1))") { transfers.showQueue = true }
                     if transfers.managed {
-                        Button { transfers.togglePause() } label: {
-                            Label(transfers.paused ? "Resume" : "Pause",systemImage:transfers.paused ? "play.fill" : "pause.fill")
-                        }.disabled(transfers.stop)
+                        pauseAction
                     }
-                    Button(transfers.stop ? "Stopping…" : transfers.managed ? "Stop" : "Stop after file") { transfers.halt() }.disabled(transfers.stop).help("Stop this batch and continue with the next one")
+                    if transfers.managed {
+                        RowAction("Stop this batch and continue with the next one","stop.fill") { transfers.halt() }
+                            .disabled(transfers.stop)
+                    } else {
+                        Button(transfers.stop ? "Stopping…" : "Stop after file") { transfers.halt() }.disabled(transfers.stop)
+                    }
                 } else {
                     if !transfers.retries.isEmpty {
                         Button("Retry failed") {
@@ -471,7 +554,7 @@ struct Workspace:View {
                         }
                     }
                     if !transfers.failures.isEmpty { Button("Details") { transfers.showIssues = true } }
-                    if let url = transfers.revealURL { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+                    if let url = transfers.revealURL { RowAction("Show in Finder","folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
                     Button { transfers.clear() } label:{ Image(systemName:"xmark") }.buttonStyle(.plain).help("Dismiss")
                 }
             } else if files.isEmpty {

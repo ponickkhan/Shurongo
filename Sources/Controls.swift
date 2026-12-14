@@ -121,25 +121,56 @@ struct TerminalActions:View {
     @ObservedObject var primary:Session
     @Environment(\.openWindow) private var openWindow
     var body:some View {
-        HStack(spacing:18) {
-            Button { tabs.searching.toggle() } label: { Image(systemName:"magnifyingglass") }.help("Find in terminal").keyboardShortcut("f")
+        let active = tabs.search.active(primary)
+        HStack(spacing:3) {
+            RowAction("Find in this pane · ⌘F","magnifyingglass") {
+                if tabs.searching {
+                    tabs.searching = false
+                    tabs.search.focus(active)
+                } else {
+                    tabs.search.close(restore:false)
+                    tabs.searching = true
+                }
+            }.keyboardShortcut("f").disabled(active.dormant != nil)
+                .foregroundStyle(tabs.searching ? Ink.mint : Ink.quiet)
+            RowAction("Find across sessions · ⇧⌘F","rectangle.on.rectangle") {
+                if tabs.search.visible { tabs.search.close() } else { tabs.search.open() }
+            }.foregroundStyle(tabs.search.visible ? Ink.mint : Ink.quiet)
+                .disabled(tabs.search.sources.isEmpty && !tabs.search.visible)
+            Divider().frame(height:16).padding(.horizontal,4)
             if tabs.partner(primary) != nil {
-                Button { tabs.separate(primary) } label: { Image(systemName:"rectangle") }.help("Unsplit")
-                Button { tabs.stacked.toggle() } label: { Image(systemName:"arrow.triangle.2.circlepath") }.help("Rotate split")
-            } else {
-                Menu {
-                    Button("New local shell") { tabs.open(beside:primary) }
-                    ForEach(Array(tabs.sessions.enumerated()),id:\.element.id) { index, other in
-                        if other.id != primary.id {
-                            Button("\(index+1)  ·  \(other.title)") { tabs.pair(primary,other) }
+                RowAction(tabs.expandedPane ? "Restore split · ⇧⌘Return" : "Maximize pane · ⇧⌘Return",
+                          tabs.expandedPane ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    tabs.toggleExpandedPane()
+                }
+            }
+            Menu {
+                if let other = tabs.partner(active) {
+                    Button("Focus "+other.title) { tabs.selectTerminal(other) }
+                    Button(tabs.stacked ? "Arrange side by side" : "Stack vertically") {
+                        if tabs.expandedPane { tabs.toggleExpandedPane() }
+                        tabs.stacked.toggle()
+                    }
+                    Button("Separate into tabs") {
+                        tabs.separate(primary)
+                        tabs.selectTerminal(active)
+                    }
+                } else {
+                    Button("Split with new local shell") { tabs.open(beside:primary) }
+                    Button("Split with new Studio shell") { tabs.open(beside:primary,studio:true) }
+                    ForEach(tabs.sessions) { other in
+                        if other !== primary {
+                            Button("Split with "+tabs.search.label(other.id)) { tabs.pair(primary,other) }
                         }
                     }
-                } label: { Image(systemName:"rectangle.split.2x1") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Split terminal")
-            }
-            Button { openWindow(id:"terminal-settings") } label: {
-                Image(systemName:"slider.horizontal.3").frame(width:26,height:26)
-            }.help("Terminal settings")
-        }.font(.system(size:17)).foregroundStyle(Ink.quiet).buttonStyle(.plain)
+                }
+            } label: {
+                Image(systemName:tabs.stacked ? "rectangle.split.1x2" : "rectangle.split.2x1")
+                    .font(.system(size:15)).frame(width:26,height:30)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Split and arrange panes").accessibilityLabel("Split and arrange panes")
+            RowAction("Terminal settings · ⌘,","slider.horizontal.3") { openWindow(id:"terminal-settings") }
+        }.foregroundStyle(Ink.quiet)
     }
 }
 
@@ -147,30 +178,53 @@ struct TerminalArea:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var primary:Session
     @State private var query = ""
+    @State private var sensitive = false
     @State private var missing = false
     @FocusState private var focused:Bool
-    func find(_ backwards:Bool) {
-        tabs.search.active(primary).web.callAsyncJavaScript("return window.findText(query, backwards)",arguments:["query":query,"backwards":backwards],in:nil,in:.page) { result in
+
+    private func find(_ backwards:Bool) {
+        let pane = tabs.search.active(primary)
+        guard pane.started,!query.isEmpty,query.utf16.count <= 512 else { return }
+        let request = query, matchCase = sensitive
+        pane.web.callAsyncJavaScript("return window.findText(query, backwards, sensitive)",
+            arguments:["query":query,"backwards":backwards,"sensitive":sensitive],in:nil,in:.page) { result in
+            guard tabs.searching,query == request,sensitive == matchCase,tabs.search.active(primary) === pane else { return }
             missing = (try? result.get() as? Bool) != true
         }
     }
+    private var findBar:some View {
+        HStack(spacing:6) {
+            Image(systemName:"magnifyingglass")
+            TextField("Find in "+tabs.search.active(primary).title,text:$query)
+                .textFieldStyle(.plain).foregroundStyle(Ink.white).focused($focused)
+                .onSubmit { find(false) }
+                .onChange(of:query) { _,_ in missing = false }
+                .task { await Task.yield(); focused = true }
+            if query.utf16.count > 512 { Text("512 characters maximum").foregroundStyle(Ink.warning) }
+            else if missing { Text("No match").foregroundStyle(Ink.quiet) }
+            RowAction("Match case","textformat") { sensitive.toggle(); missing = false }
+                .foregroundStyle(sensitive ? Ink.mint : Ink.quiet)
+                .background(sensitive ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+                .accessibilityAddTraits(sensitive ? .isSelected : [])
+            RowAction("Previous match","chevron.up") { find(true) }
+                .disabled(query.isEmpty || query.utf16.count > 512)
+            RowAction("Next match","chevron.down") { find(false) }
+                .disabled(query.isEmpty || query.utf16.count > 512)
+            RowAction("Close Find · Esc","xmark") {
+                tabs.searching = false
+                tabs.search.focus(tabs.search.active(primary))
+            }.keyboardShortcut(.cancelAction)
+        }.font(.callout).foregroundStyle(Ink.quiet).padding(.leading,14).padding(.trailing,8)
+            .frame(height:40).background(Ink.bar)
+    }
+
     var body:some View {
         VStack(spacing:0) {
-            if tabs.searching {
-                HStack {
-                    TextField("Find in terminal",text:$query).focused($focused).onSubmit { find(false) }
-                        .task {
-                            await Task.yield()
-                            focused = true
-                        }
-                    if missing { Text("No match").foregroundStyle(Ink.quiet) }
-                    Button { find(true) } label: { Image(systemName:"chevron.up") }
-                    Button { find(false) } label: { Image(systemName:"chevron.down") }
-                    Button("Done") { tabs.searching = false; tabs.search.focus(tabs.search.active(primary)) }.keyboardShortcut(.cancelAction)
-                }.padding(9).background(Ink.bar)
-            }
+            if tabs.searching { findBar }
             if let second = tabs.partner(primary) {
-                if tabs.stacked {
+                if tabs.expandedPane {
+                    Console(session:tabs.search.active(primary)).id(tabs.search.active(primary).id)
+                } else if tabs.stacked {
                     VSplitView { Console(session:primary); Console(session:second) }
                 } else {
                     HSplitView { Console(session:primary); Console(session:second) }
@@ -181,41 +235,114 @@ struct TerminalArea:View {
 }
 
 struct Console: View {
-    @ObservedObject var session: Session
+    @ObservedObject var session:Session
     @EnvironmentObject var tabs:Tabs
-    @State private var snippets = false
     var body:some View {
-        VStack(spacing:0) {
-            TerminalView(session:session).id(session.id)
-                .overlay {
-                    if let host = session.host,session.phase == .connecting,!session.hasOutput {
-                        LoginProgress(host:host).allowsHitTesting(false).clipped()
-                    }
-                }
-            Divider()
-            HStack(spacing:12) {
-                SessionControls(session:session).frame(maxWidth:225)
-                if session.canFollow && !session.closed {
-                    Button { tabs.search.followSelection(session) } label: {
-                        ViewThatFits {
-                            Label("Follow across sessions",systemImage:"waveform.path")
-                            Label("Follow",systemImage:"waveform.path")
-                            Image(systemName:"waveform.path")
+        let split = tabs.partner(session) != nil && !tabs.expandedPane
+        let focused = tabs.search.selectedPane === session
+        Group {
+            if let pane = session.dormant {
+                ProjectConsole(session:session,pane:pane)
+            } else {
+                VStack(spacing:0) {
+                    TerminalView(session:session).id(session.id)
+                        .overlay {
+                            if let host = session.host,session.phase == .connecting,!session.hasOutput {
+                                LoginProgress(host:host).allowsHitTesting(false).clipped()
+                            }
                         }
-                    }.buttonStyle(.plain).foregroundStyle(Ink.accent).help("Follow across sessions")
-                        .accessibilityLabel("Follow across sessions")
-                } else {
-                    Text(session.host?.address ?? session.directory).lineLimit(1).truncationMode(.middle)
-                }
-                if let rule = session.host?.forwarding { Text("\(rule.kind.rawValue) · \(rule.listen)") }
-                Spacer()
-                if !session.closed && session.phase != .disconnecting {
-                    Button { snippets = true } label: { Label("Snippets",systemImage:"text.badge.plus") }.buttonStyle(.plain)
-                        .popover(isPresented:$snippets) { Snippets(session:session) }
-                }
-                if tabs.partner(session) == nil { Text("UTF-8").fixedSize() }
-            }.padding(.horizontal,20).frame(height:38).foregroundStyle(Ink.quiet).font(.system(size:13))
-        }.frame(minWidth:310,minHeight:135,maxHeight:.infinity)
+                        .overlay(alignment:.bottomTrailing) {
+                            if session.readingHistory && !session.closed {
+                                Button {
+                                    tabs.selectTerminal(session)
+                                    session.showLatest()
+                                } label: {
+                                    Label("Latest",systemImage:"arrow.down").font(.callout.weight(.medium))
+                                        .padding(.horizontal,12).frame(height:30).surface(15)
+                                }.buttonStyle(.plain).foregroundStyle(Ink.mint).padding(12)
+                                    .help("Return to live output").accessibilityLabel("Return to live output")
+                            }
+                        }
+                    Divider()
+                    TerminalStatus(session:session)
+                }.frame(minWidth:310,minHeight:135,maxHeight:.infinity)
+            }
+        }.overlay {
+            if split && focused {
+                Rectangle().strokeBorder(Ink.mint.opacity(0.78),lineWidth:1.5).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+struct TerminalStatus:View {
+    @EnvironmentObject private var tabs:Tabs
+    @ObservedObject var session:Session
+    @State private var snippets = false
+    @AppStorage("terminalSize") private var baseSize = 16
+
+    private var location:String {
+        if let host = session.host { return host.projectAddress }
+        return (session.directory as NSString).abbreviatingWithTildeInPath
+    }
+    private var zoomMenu:some View {
+        Menu {
+            Button("Larger text    ⌘=") { session.zoomText(1) }.disabled(session.fontSize >= 32)
+            Button("Smaller text    ⌘−") { session.zoomText(-1) }.disabled(session.fontSize <= 10)
+            Divider()
+            Button("Reset to \(baseSize) pt    ⌘0") { session.zoomText(0) }
+        } label: {
+            Text("\(session.fontSize) pt").font(.system(size:12).monospacedDigit())
+                .foregroundStyle(session.zoom == 0 ? Ink.quiet : Ink.mint)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Text size for this pane").accessibilityLabel("Terminal text size, \(session.fontSize) points")
+    }
+    var body:some View {
+        HStack(spacing:6) {
+            Circle().fill(session.phase.color).frame(width:7,height:7).help(session.label)
+                .accessibilityLabel(session.label)
+            if session.layout.environment == .production { EnvironmentMark(value:.production) }
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:8) {
+                    Text(session.title).fontWeight(.medium).foregroundStyle(Ink.white)
+                    if session.phase != .connected { Text(session.label) }
+                    else if location != session.title { Text(location).fontDesign(.monospaced) }
+                }.fixedSize()
+                Text(session.title).foregroundStyle(Ink.white).lineLimit(1).truncationMode(.middle)
+            }.help(session.label+" · "+location)
+            Spacer(minLength:0)
+            if session.fileStart == nil,let rule = session.host?.forwarding {
+                Image(systemName:"arrow.left.arrow.right").help("\(rule.kind.rawValue) · \(rule.listen)")
+            }
+            if session.canFollow && !session.closed {
+                RowAction("Follow selection across sessions · ⇧⌘L","waveform.path",size:25) {
+                    tabs.search.followSelection(session)
+                }.foregroundStyle(Ink.mint)
+            }
+            zoomMenu
+            if let host = session.host,session.phase == .connected {
+                Menu {
+                    if let path = session.reportedFolder {
+                        Button("Browse reported folder · "+path) { tabs.browse(host,folder:path) }
+                    }
+                    Button("Browse SFTP · "+(host.filesFolder ?? "Home")) { tabs.browse(host,folder:host.filesFolder ?? ".") }
+                } label: { Image(systemName:"folder").frame(width:23,height:26) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Browse files over SFTP").accessibilityLabel("Browse files over SFTP")
+            }
+            if !session.closed && session.phase != .disconnecting {
+                RowAction("Insert a snippet","text.badge.plus",size:25) {
+                    tabs.selectTerminal(session)
+                    snippets = true
+                }.popover(isPresented:$snippets) { Snippets(session:session) }
+            }
+            if session.closed {
+                RowAction("Reconnect to "+session.title,"arrow.clockwise",size:25) {
+                    tabs.restart(session,focus:true)
+                }.foregroundStyle(Ink.mint)
+            } else if session.canEndSSH { EndSSHButton(session:session) }
+        }.font(.system(size:12)).foregroundStyle(Ink.quiet)
+            .padding(.horizontal,11).frame(height:34).background(Ink.bar)
     }
 }
 

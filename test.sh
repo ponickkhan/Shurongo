@@ -57,6 +57,7 @@ PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
 suite pty-lifecycle -D TESTING "${common[@]}" Tests/PTYLifecycle.swift
+suite project-smoke -D PROJECT_TEST -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift
 suite search-smoke -parse-as-library Sources/SessionSearch.swift Tests/SearchWorkspaceSmoke.swift
 if command -v node >/dev/null; then
   node Tests/SessionSearch.js
@@ -67,8 +68,8 @@ fi
 suite smoke -D TESTING "${common[@]}" Sources/HostDirectory.swift Tests/Smoke.swift
 suite tunnel-smoke -D TESTING "${common[@]}" Sources/{HostDirectory,Activity,MySQLCheck,TunnelManager}.swift Tests/TunnelSmoke.swift
 suite share-smoke -D TESTING "${common[@]}" Sources/Share.swift Tests/ShareSmoke.swift
-suite shell-smoke -D TESTING "${common[@]}" Sources/{Browser,Activity,HostDirectory}.swift Tests/{ShellSmoke,ActivitySmoke}.swift
+suite shell-smoke -D TESTING "${common[@]}" Sources/{Browser,Activity,HostDirectory,Project}.swift Tests/{ShellSmoke,ActivitySmoke}.swift
 suite storage-smoke "${common[@]}" Tests/StorageSmoke.swift
 suite update-smoke -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tests/UpdateSmoke.swift
-suite account-smoke -D TESTING "${common[@]}" Sources/{HostDirectory,CloudAccount,ConnectionBackup}.swift Tests/AccountSmoke.swift
+suite account-smoke -D TESTING "${common[@]}" Sources/{HostDirectory,CloudAccount,ConnectionBackup,Project}.swift Tests/AccountSmoke.swift
 suite appearance-smoke -parse-as-library Sources/Appearance.swift Tests/AppearanceSmoke.swift

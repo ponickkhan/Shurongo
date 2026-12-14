@@ -6,11 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <title>Shurongo for Mac — SSH, SFTP and Amazon S3</title>
 <meta name="description" content="Open SSH terminals, edit remote files, transfer to Amazon S3 and run database tunnels in one native, open-source Mac app. No account required.">
-<link rel="canonical" href="https://ponickkhan.github.io/Shurongo/index.html">
-<meta property="og:url" content="https://ponickkhan.github.io/Shurongo/index.html">
+<link rel="canonical" href="https://ponickkhan.github.io/Shurongo/">
+<meta property="og:url" content="https://ponickkhan.github.io/Shurongo/">
 <meta property="og:title" content="Shurongo for Mac">
 <meta property="og:description" content="SSH, SFTP and Amazon S3 in one open-source Mac app.">
-<meta property="og:image" content="https://ponickkhan.github.io/Shurongo/files.png">
+<meta property="og:image" content="https://ponickkhan.github.io/Shurongo/overview.png">
 <link rel="icon" href="../Assets/Shurongo-Midnight.png">
 <script>
 let savedTheme = 'auto';
@@ -19,229 +19,244 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 </script>
 <!-- Keep the page styled even if secondary requests return an empty response. -->
 <style>
-:root{color-scheme:light;--paper:#fafbfc;--surface:#fff;--ink:#161a22;--muted:#535f70;--quiet:#606c7d;--line:#dde2e9;--fill:#edf0f5;--blue:#215cc1;--button:#245cc2;--shadow:0 28px 58px -20px #172b511f,0 7px 22px -6px #1b32531c}
-:root[data-theme=dark]{color-scheme:dark;--paper:#14161a;--surface:#191c21;--ink:#f4f5f7;--muted:#b1b9c6;--quiet:#a4adbe;--line:#30353d;--fill:#242930;--blue:#94b9ff;--button:#3164ca;--shadow:0 26px 62px -22px #0009,0 5px 14px #0003}
+:root{color-scheme:light;--paper:#f6f8fb;--surface:white;--ink:#1b2638;--muted:#475972;--quiet:#55657c;--line:#d6dfe9;--fill:#e9eef5;--blue:#245ec1;--button:#215dca;--glass:#ffffffbd;--rim:#ffffffef;--sky:#bdcff1;--mist:#bdeded;--shadow:0 25px 56px -18px #1c386441,0 3px 9px #14203e12}
+:root[data-theme=dark]{color-scheme:dark;--paper:#10131b;--surface:#171c26;--ink:#f5f7fb;--muted:#bec9d9;--quiet:#a7b5c9;--line:#303a4b;--fill:#232c3b;--blue:#97bcff;--button:#285ecc;--glass:#1b2230bd;--rim:#ffffff21;--sky:#223e73;--mist:#143b46;--shadow:0 28px 58px -14px #0009,0 3px 9px #0003}
 *{box-sizing:border-box}
 body{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;letter-spacing:-.015em;color:var(--ink);background:var(--paper);margin:0;-webkit-font-smoothing:antialiased}
 button{font:inherit;letter-spacing:inherit;border:0;color:inherit;background:none;cursor:pointer;padding:0}
-a{color:inherit;text-decoration:none}a:hover,button:hover{color:var(--blue)}
+a{color:inherit;text-decoration:none}a:hover,button:hover,summary:hover{color:var(--blue)}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
 p,figure,h1,h2,h3{margin:0}
 p{color:var(--muted);text-wrap:pretty}
-.wrap{width:min(90%,1280px);margin-inline:auto}
-header,nav,.brand,.themes,.actions,.actions>*,.command,.links,footer,figcaption,.features b{display:flex;align-items:center}
-header{height:88px;gap:40px}
-.brand{font-size:21px;font-weight:660;gap:9px;letter-spacing:-.045em;margin-right:auto}
-nav{gap:32px;font-size:14px;font-weight:520}
-nav span{color:var(--quiet)}
-.themes{gap:1px;border-radius:10px;background:var(--fill);padding:3px}
-.themes button{border-radius:7px;display:grid;place-items:center;width:33px;height:28px;color:var(--quiet)}
-.themes [aria-pressed=true]{color:var(--ink);background:var(--surface);box-shadow:0 1px 4px #0002}
+.wrap{width:min(90%,1130px);margin-inline:auto}
+header,nav,.brand,.themes,.actions,.actions>*,.command,footer,figcaption,.features b{display:flex;align-items:center}
+.glass{background:var(--surface);border:1px solid var(--rim);box-shadow:0 1px 2px #20355612,0 5px 20px #14203e0d,inset 0 1px 0 var(--rim)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--glass);-webkit-backdrop-filter:saturate(145%) blur(24px);backdrop-filter:saturate(145%) blur(24px)}}
+header{position:relative;z-index:1;margin-top:20px;padding:9px 15px;gap:28px;border-radius:24px}
+.brand{font-size:21px;font-weight:660;gap:8px;letter-spacing:-.045em;margin-right:auto}
+nav{gap:27px;font-size:14px;font-weight:530}
+.themes{gap:2px;border-radius:12px;background:var(--fill);padding:3px}
+.themes button{border-radius:9px;display:grid;place-items:center;width:34px;height:30px;color:var(--quiet)}
+.themes [aria-pressed=true]{color:var(--blue);background:var(--surface);box-shadow:0 1px 4px #0002}
 svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;width:18px;height:18px}
 .themes svg{width:16px;height:16px}
-.intro{display:grid;grid-template-columns:40fr 60fr;gap:4%;align-items:center;padding:clamp(58px,6.5vw,108px) 0 clamp(76px,8vw,132px)}
-.release{color:var(--blue);font-size:14px;font-weight:600;display:inline-flex;gap:12px;align-items:center}
-.release span{color:var(--muted);font-weight:450;display:inline-flex;align-items:center;gap:12px}
-.release span:before{content:"";height:14px;width:1px;background:var(--line)}
-h1{font-size:clamp(42px,4.39vw,66px);line-height:1.03;letter-spacing:-.047em;margin:19px 0 23px;font-weight:670}
-.lead p{max-width:425px;font-size:clamp(17px,1.34vw,20px);line-height:1.52}
-.actions{gap:23px;margin:31px 0 16px;flex-wrap:wrap}
-.actions>*{gap:8px;font-size:15px;font-weight:590;min-height:46px}
-.download{color:white;background:var(--button);border-radius:11px;padding:0 19px;box-shadow:0 1px 2px #0017451a,inset 0 1px 1px #ffffff40}
+.intro{position:relative;text-align:center;padding:clamp(42px,4vw,75px) 0 22px;isolation:isolate}
+.intro:before{content:"";position:absolute;inset:-105px 0 0;z-index:-2;background:radial-gradient(ellipse 70% 52% at 15% 60%,var(--sky),transparent),radial-gradient(ellipse 72% 45% at 92% 55%,var(--mist),transparent)}
+.release,.more,.changes strong,.follow strong{color:var(--blue);font-size:15px;font-weight:600}
+.release span{font-weight:480;border-left:1px solid var(--line);margin-left:7px;padding-left:10px;color:var(--muted)}
+h1{font-size:clamp(42px,6vw,84px);line-height:1.04;letter-spacing:-.045em;margin:15px auto 18px;font-weight:670;text-wrap:balance}
+em{color:var(--blue);font-style:normal;white-space:nowrap}
+.lead p{max-width:630px;margin:auto;font-size:clamp(17px,1.55vw,21px);line-height:1.48;text-wrap:balance}
+.actions{gap:12px;margin:26px 0 13px;justify-content:center;flex-wrap:wrap}
+.actions>*{gap:8px;font-size:15px;font-weight:590;min-height:47px;padding:0 19px;border-radius:16px}
+.download{color:white;background:var(--button);box-shadow:inset 0 1px 1px #ffffff40,0 5px 12px #1449ba21}
 .download:hover{color:white;filter:brightness(1.12)}
-#watch svg{width:20px;height:20px}
-small{display:block;font-size:13px;line-height:1.8;color:var(--quiet)}
-small a,.install a{color:var(--blue);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--blue),transparent 65%)}
-.window{display:block;border-radius:15px;overflow:hidden;box-shadow:var(--shadow);position:relative;cursor:zoom-in;outline:1px solid color-mix(in srgb,var(--ink) 12%,transparent);background:var(--surface)}
-.window img{width:100%;height:auto;display:block}
-.window:before{content:"";position:absolute;top:3%;left:1.65%;width:1.05%;aspect-ratio:1;border-radius:50%;background:#ff5f57;box-shadow:1.69cqw 0 #febc2e,3.38cqw 0 #28c840}
+#watch span{font-size:12px;color:var(--quiet);font-variant-numeric:tabular-nums}
+small{display:block;font-size:13px;line-height:1.7;color:var(--quiet)}
+small a,.install a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.window,.follow>a{display:block;border-radius:15px;overflow:hidden;box-shadow:var(--shadow);position:relative;cursor:zoom-in;outline:1px solid var(--line);background:var(--surface)}
+.window img,.follow img{width:100%;height:auto;display:block}
+.window img{aspect-ratio:30/19}
+.window:before{content:"";position:absolute;top:2.7%;left:1.6%;width:1%;aspect-ratio:1;border-radius:50%;background:#ff5f57;box-shadow:1.65cqw 0 #febc2e,3.3cqw 0 #28c840}
 .hero-art,figure{container-type:inline-size;min-width:0}
-.hero-art{width:100%}
-.hero-art img{aspect-ratio:30/19;object-fit:contain}
+.hero-art{width:min(90%,1040px);margin:36px auto 0;padding:8px;border-radius:23px;box-shadow:inset 0 1px 1px var(--rim);background:linear-gradient(135deg,#fff5,#ffffff0a);border:1px solid var(--rim)}
 .band{background:var(--surface);border-block:1px solid var(--line)}
-.principles{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;padding:43px 0 48px}
-.principles h2{font-size:18px;letter-spacing:-.03em;font-weight:620;margin-bottom:9px}
-.principles p,.install p{font-size:15px;line-height:1.6}
-.showcase{padding-block:95px 112px}
-.showcase h2,.install h2{font-size:clamp(33px,3vw,46px);letter-spacing:-.04em;line-height:1.15;font-weight:640}
-.gallery{display:grid;grid-template-columns:27fr 73fr;align-items:center;gap:6%;margin-top:42px}
-.features{display:grid}
-.features button{padding:16px 0;text-align:left;border-bottom:1px solid var(--line);color:var(--muted)}
-.features button:first-child{padding-top:0}
-.features b{font-weight:580;letter-spacing:-.025em;font-size:17px;gap:10px}
-.features b:after{content:"+";margin-left:auto;font-size:19px;font-weight:400}
-.features button[aria-expanded=true] b:after{content:"−"}
-.features span{display:none;font-size:15px;line-height:1.53;padding:8px 12px 6px 0}
-.features button[aria-expanded=true] span{display:block}
-.features button[aria-expanded=true] b,.features button:hover b{color:var(--blue)}
-kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;border:1px solid var(--line);border-radius:5px;padding:3px 6px;background:var(--surface)}
-figcaption{justify-content:space-between;gap:10px;color:var(--quiet);font-size:13px;padding-top:19px}
-.install{padding-block:80px;display:grid;grid-template-columns:1.12fr 1fr;gap:34px 7%}
-.install>div,.lead{min-width:0}
+h2{font-size:clamp(33px,3.55vw,52px);font-weight:640;letter-spacing:-.037em;line-height:1.1;text-wrap:balance}
+h3{font-size:20px;letter-spacing:-.025em;line-height:1.25}
+.changes,.follow,.gallery{display:grid;align-items:center;gap:8%;grid-template-columns:1fr 1.12fr}
+.changes,.follow,.showcase,.install{padding-block:clamp(60px,7vw,105px)}
+.changes h2,.follow h2{margin-top:12px}
+.changes p,.follow p,.workflow p{margin-block:18px;font-size:18px}
+.notes>div{padding-block:20px;border-bottom:1px solid var(--line)}
+.notes p{margin:7px 0 0;font-size:16px}
+.gallery{grid-template-columns:28fr 72fr;gap:5%;margin-top:32px}
+.features button{border-bottom:1px solid var(--line);width:100%;padding:13px 0;display:block;text-align:left}
+.features b{font-size:17px;font-weight:570}
+.features b:after{content:"+";margin-left:auto;font-size:18px;font-weight:400}
+.features [aria-expanded=true] b:after{content:"−"}
+.features span{display:none;font-size:15px;line-height:1.5;padding:9px 12px 5px 0;color:var(--muted)}
+.features [aria-expanded=true] span{display:block}
+.features [aria-expanded=true] b{color:var(--blue)}
+figcaption{justify-content:space-between;gap:9px;color:var(--quiet);font-size:13px;padding-top:16px}
+.follow{grid-template-columns:1.2fr 1fr;max-width:970px}
+.follow>a{width:min(100%,346px);margin:auto}
+kbd{font:14px -apple-system,BlinkMacSystemFont,sans-serif;border:1px solid var(--line);border-radius:5px;padding:2px 6px;background:var(--surface);white-space:nowrap}
+.workflow{padding:36px 0 58px;border-top:1px solid var(--line)}
+.workflow h2{font-size:32px}
+.workflow details{max-width:730px;color:var(--muted)}
+.workflow li+li{margin-top:7px}
+.install{display:grid;grid-template-columns:1fr 1fr;gap:34px 6%}
+.install>div{min-width:0}
 .install-heading,.install-note{grid-column:1/-1}
-.install-heading p{max-width:720px;margin-top:12px}
-.install .install-note{border-top:1px solid var(--line);padding-top:19px;margin-top:0;font-size:14px}
-.install [id],#safety{scroll-margin-top:30px}
-details{margin-top:13px;font-size:14px;text-align:left}
+.install-heading p{max-width:790px}
+.install-note{border-top:1px solid var(--line);font-size:14px;padding-top:24px}
+details{margin-top:14px;font-size:15px}
 summary{color:var(--blue);cursor:pointer;font-weight:540;width:fit-content}
-summary:hover{text-decoration:underline}
-.install ol{font-size:15px;color:var(--muted);line-height:1.6;padding-left:20px;margin:17px 0 0}
+.install ol{font-size:15px;color:var(--muted);padding-left:19px}
 .install li+li{margin-top:10px}
-.install li::marker{color:var(--ink);font-weight:600}
-.install-heading p{max-width:850px}
-.install .install-note p{font-size:14px;margin:0}
-
-.install details p{font-size:14px;line-height:1.55;margin:10px 0 0}
-.install .command code{white-space:pre-wrap;overflow-wrap:anywhere}
-.install .command{flex-wrap:wrap;gap:8px}
-.install .command code{flex:1 0 min(100%,425px)}
-.install .command button{margin-left:auto}
-details .command{margin-top:11px}
-.command code{min-width:0;word-break:normal}
-.command button{flex:none}
-.command button:hover{color:var(--ink)}
-.install h3{font-size:23px;letter-spacing:-.035em;font-weight:610}
-.install p,.command,.links{margin-top:17px}
-.links{font-size:14px;flex-wrap:wrap;gap:8px 18px}
-
-.command{justify-content:space-between;gap:10px;border-radius:10px;background:var(--paper);border:1px solid var(--line);padding:12px 14px}
-code{font:13px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
-.command button{font-size:13px;font-weight:600;color:var(--blue);padding:5px 9px;border-radius:6px;background:var(--fill)}
-footer{padding:36px 0 46px;gap:14px 27px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.install h3{font-size:23px}
+.install p,.command{margin-top:14px}
+.command{justify-content:space-between;gap:10px;border-radius:11px;background:var(--paper);border:1px solid var(--line);padding:11px 14px;flex-wrap:wrap}
+code{font:13px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;min-width:0;flex:1 0 min(100%,365px)}
+.command button{color:var(--blue);margin-left:auto;font-size:14px;font-weight:550}
+footer{padding-block:34px;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:14px}
 footer span{margin-right:auto;color:var(--ink);font-weight:600}
-dialog{border:none;color:var(--ink);background:var(--paper);border-radius:18px;max-width:min(95vw,135vh,1550px);width:100%;padding:42px 14px 14px}
+dialog{border:1px solid var(--rim);color:var(--ink);background:var(--paper);border-radius:19px;max-width:min(95vw,115vh,1550px);width:100%;padding:42px 14px 14px}
 dialog::backdrop{background:#060912bd;backdrop-filter:blur(9px)}
-dialog img,video{width:100%;height:auto;display:block;border-radius:9px}
+dialog img,video{width:100%;height:auto;display:block;border-radius:10px}
+video{aspect-ratio:10/7;background:#090d15}
 [hidden]{display:none!important}
 dialog .close{position:absolute;right:6px;top:0;width:44px;height:42px;font-size:24px}
 dialog p{font-size:14px;padding:12px 4px 0;text-align:center}
 body:has(dialog[open]){overflow:hidden}
-@media(max-width:1020px){
-.intro{grid-template-columns:1fr;gap:46px;text-align:center;padding-top:44px}.lead p{margin:auto;max-width:530px}.actions{justify-content:center}
-h1{font-size:clamp(46px,8.4vw,73px)}.hero-art{width:min(100%,850px);margin:auto}
-.gallery{grid-template-columns:1fr;gap:26px}.features{display:flex;flex-wrap:wrap;gap:8px;position:relative;padding-bottom:72px}
-.features button,.features button:first-child{padding:7px 12px;border-radius:10px;border:1px solid var(--line)}
-.features button[aria-expanded=true]{background:var(--fill)}.features b{font-size:14px}.features b:after,.features kbd{display:none}
+@media(max-width:980px){
+.gallery{grid-template-columns:1fr;gap:26px}
+.features{display:flex;flex-wrap:wrap;gap:6px;position:relative;padding-bottom:70px}
+.features button{width:auto;padding:7px 11px;border-radius:10px;border:1px solid var(--line)}
+.features button[aria-expanded=true]{background:var(--fill)}.features b{font-size:14px}.features b:after{display:none}
 .features span{position:absolute;bottom:0;left:0;right:0;padding:0;min-height:48px}
-.install{grid-template-columns:1fr 1fr;column-gap:5%}
 }
-@media(max-width:740px){
-header{height:70px;gap:15px}.brand{font-size:18px;gap:6px}.brand img{width:35px;height:35px}nav a:not(.github){display:none}nav{font-size:13px}.themes button{width:28px}
-.intro{padding:42px 0 60px;gap:34px}.intro h1{font-size:clamp(38px,10.3vw,58px);margin:14px 0 19px}.lead p{font-size:16px}.actions{gap:16px;margin:23px 0 12px}
-.actions>*{font-size:14px}.download{padding:0 14px}.window{border-radius:9px}
-.principles,.install{grid-template-columns:1fr;gap:26px;padding:38px 0}.install{gap:28px}.showcase{padding:56px 0}.gallery{margin-top:24px}
-.features{padding-bottom:104px}.features span{min-height:88px;font-size:14px;padding:0;pointer-events:none}
-.features button,.features button:first-child{padding:6px 10px}.features b{font-size:13px}
-figcaption{font-size:12px}.links{font-size:13px}footer{padding:28px 0;gap:10px 17px;font-size:13px}footer span{width:100%}
+@media(max-width:760px){
+header{gap:14px;border-radius:19px;margin-top:13px;padding:8px}
+nav a:not(.github){display:none}
+.brand{font-size:18px;gap:3px}.brand img{width:35px;height:35px}
+.changes,.install,.follow{grid-template-columns:minmax(0,1fr);gap:28px}
+.changes,.follow,.showcase,.install{padding-block:48px}
+.hero-art{width:96%;padding:4px;border-radius:16px}
+.window{border-radius:10px}
+h1{max-width:540px;font-size:clamp(36px,8vw,54px)}
+.lead p{max-width:470px}
+.actions>*{min-height:44px;padding:0 13px;font-size:14px}
+.install .command code{flex:1 0 min(100%,378px)}
+footer span{flex-basis:100%}
 }
-@media(max-width:374px){.command code{font-size:12px}.command{padding-inline:9px;gap:6px}.brand{font-size:15px}.brand img{width:32px;height:32px}.actions{gap:10px}small{font-size:12px}}
-.follow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,346px);gap:clamp(40px,8vw,128px);max-width:974px;align-items:center;margin:0 auto 84px}
-.follow h2{font-size:clamp(32px,3.3vw,48px);line-height:1.08;letter-spacing:-.045em;margin:14px 0 22px;text-align:left;text-wrap:balance}
-.follow p{font-size:17px;line-height:1.6;margin-top:14px}
-.follow strong{color:var(--blue);font-size:14px;font-weight:600}
-.follow a{display:block;border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:var(--shadow);cursor:zoom-in}
-.follow img{display:block;width:100%;height:auto}
-.follow kbd{white-space:nowrap}
-@media(max-width:740px){.follow{grid-template-columns:minmax(0,1fr);gap:28px;max-width:470px;margin-bottom:62px}.follow a{width:min(100%,346px);margin:auto}}
+@media(max-width:510px){
+.intro{padding-top:35px}.actions{gap:8px}
+.actions>*{padding:0 11px;font-size:13px;gap:5px}
+#watch span,.github span{display:none}
+header{gap:9px}.themes button{width:29px}
+.features{padding-bottom:74px}
+small{font-size:12px}
+}
+@media(max-width:365px){
+header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.themes button{width:26px}
+.actions>*{padding:0 8px}.actions svg{display:none}
+.features{padding-bottom:108px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.glass{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-color:var(--line)}dialog::backdrop{backdrop-filter:none}}
 </style>
 </head>
-<body>
-<header class="wrap">
-<a href="#top" class="brand"><img decoding="sync" src="../Assets/Shurongo-Midnight.png" width="44" height="44" alt="">Shurongo</a>
+<body id="top">
+<header class="wrap glass">
+<a href="#top" class="brand"><img decoding="sync" src="../Assets/Shurongo-Midnight.png" width="42" height="42" alt="">Shurongo</a>
 <nav aria-label="Main">
-<a href="#workspace">Features</a><a href="#install">Install</a>
+<a href="#new">What’s new</a><a href="#workspace">Features</a><a href="#install">Install</a>
 <a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
 </nav>
 <div class="themes" role="group" aria-label="Appearance">
-<button data-mode="auto" title="Follow system" aria-label="Auto"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
 <button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
 <button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
 </div>
 </header>
-<main id="top">
-<section class="wrap intro">
-<div class="lead">
-<a class="release" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Beta 8 <span>What’s new ↗</span></a>
-<h1>SSH, SFTP &amp; S3<br>in one Mac app.</h1>
-<p>Follow a job ID across SSH tabs, edit a remote file or move a folder to Amazon S3. Your terminal search stays on this Mac.</p>
+<main>
+<section class="intro">
+<div class="wrap lead">
+<a class="release" href="#new">Beta 9 <span>Introducing Projects →</span></a>
+<h1>SSH, SFTP and S3 <em>for Mac.</em></h1>
+<p>Keep a service’s terminals, folders and database tunnels in one project. Open the layout, then choose what connects.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.dmg"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
-<button id="watch"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch tour</button>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="glass" id="watch" href="tour.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch workflow <span>0:28</span></a>
 </div>
-<small>macOS 14+ &nbsp;·&nbsp; Apple silicon &amp; Intel &nbsp;·&nbsp; <a href="#brew">Homebrew</a></small>
-<small>Ad hoc signed beta · <a href="#dmg">First launch and Open Anyway</a></small>
+<small>macOS 14+ · Apple silicon &amp; Intel · <a href="#brew">Homebrew</a></small>
+<small>Ad hoc signed · <a href="#safety">First launch and Open Anyway</a></small>
 </div>
 <div class="hero-art">
-<a class="window" data-zoom href="files.png" aria-label="Enlarge the two-pane file browser screenshot">
-<img data-shot="files" src="files.png" data-light-src="files-light.png" width="2400" height="1520" alt="Shurongo Files with local files and an Amazon S3 bucket side by side" fetchpriority="high" decoding="sync">
+<a class="window" data-zoom href="overview.png" aria-label="Enlarge the project overview">
+<img data-shot="overview" src="overview.png" data-light-src="overview-light.png" width="2400" height="1520" alt="Invoice service project with two SSH hosts, a Studio shell, four file locations and a PostgreSQL tunnel" fetchpriority="high" decoding="sync">
 </a>
 </div>
 </section>
-<section class="band">
-<div class="wrap principles">
-<div><h2>Native to macOS</h2><p>Built with SwiftUI and the system SSH client. Follow Light and Dark Mode or choose your own theme.</p></div>
-<div><h2>Works without an account</h2><p>Save connections on your Mac. Use Keychain for credentials and sign in only if you want online backups.</p></div>
-<div><h2><a href="https://github.com/ponickkhan/Shurongo">Open source on GitHub ↗</a></h2><p>Read the code, build the app or report a bug. Shurongo is free under the MIT license.</p></div>
+<section id="new" class="wrap changes">
+<div><strong>What’s new in Beta 9</strong><h2>Reopen a project in one click.</h2><p>Open a project with the same split panes, folder shortcuts and forwards you saved. Switch projects while work continues in the background.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Read release notes ↗</a></div>
+<div class="notes">
+<div><h3>Choose what starts</h3><p>Review terminals and tunnels together. Production hosts and tunnels wait for an explicit selection.</p></div>
+<div><h3>Focus on one pane</h3><p>Press <kbd>⇧⌘Return</kbd> to expand a pane. Press it again to restore the split. Adjust text size independently.</p></div>
+<div><h3>Keep more folders close</h3><p>Save multiple S3 prefixes, SFTP paths and local folders. Open a second pair of panes for the next transfer.</p></div>
 </div>
 </section>
-<section id="workspace" class="wrap showcase">
-<div class="follow">
-<div>
-<strong>New in Beta 8</strong>
-<h2>Follow one job across SSH tabs</h2>
-<p>Select a job ID in a terminal and press <kbd>⇧ ⌘ L</kbd>. Read the timeout on one worker as retries arrive from another. Pause the feed whenever you need a closer look.</p>
-<p>Press <kbd>⇧ ⌘ F</kbd> to search this window’s terminal history. Choose a match and press Return to jump to the original line. Your search stays on this Mac.</p>
-</div>
-<a href="follow.png" data-zoom aria-label="Enlarge the Follow panel with sample logs"><img data-shot="follow" src="follow.png" width="346" height="460" loading="lazy" alt="Shurongo’s Follow panel with six sample log matches across three terminals and the timeout selected"></a>
-</div>
+<section id="workspace" class="band">
+<div class="wrap showcase">
 <h2>Inside Shurongo</h2>
 <div class="gallery">
-<div class="features" aria-label="App screenshots">
-<button data-feature="hosts" aria-expanded="true"><b>Connections</b><span>Drag saved connections into your own order, or show recent logins first. Switch between list and grid views.</span></button>
-<button data-feature="palette" aria-expanded="false"><b>Command palette <kbd>⌘ K</kbd></b><span>Find across sessions, switch tabs, open a shell or start a tunnel from the keyboard.</span></button>
-<button data-feature="select" aria-expanded="false"><b>Organize in batches</b><span>Filter by group or service, select several connections and move, favorite or duplicate them together.</span></button>
-<button data-feature="files" aria-expanded="false"><b>Files and transfers</b><span>Browse SFTP without a terminal. Edit text, review conflicts and pause or resume parallel S3 downloads.</span></button>
-<button data-feature="tunnels" aria-expanded="false"><b>Port forwarding</b><span>Close the workspace and keep a tunnel in the menu bar. Reconnect on the same port and check MySQL on demand.</span></button>
-<button data-feature="share" aria-expanded="false"><b>Share with a code</b><span>Send and receive several transfers at once. Both devices stay online. The croc helper is included.</span></button>
-<button data-feature="account" aria-expanded="false"><b>Encrypted backups</b><span>Save connection details to a file or sign in for an online snapshot. Review a restore before adding anything.</span></button>
+<div class="features" role="group" aria-label="App screenshots">
+<button data-feature="files" aria-expanded="true" aria-controls="preview"><b>Files and transfers</b><span>Browse SFTP or S3 beside a Mac folder. Review conflicts, edit text and pause S3 downloads.</span></button>
+<button data-feature="projects" aria-expanded="false" aria-controls="preview"><b>Project library</b><span>Save a layout for each service. Switch workspaces in one window or open a separate copy.</span></button>
+<button data-feature="hosts" aria-expanded="false" aria-controls="preview"><b>Connections</b><span>Open an SSH shell, browse SFTP or connect to S3 without installing the AWS CLI.</span></button>
+<button data-feature="select" aria-expanded="false" aria-controls="preview"><b>Batch selection</b><span>Use the checklist to group, favorite or duplicate several saved connections.</span></button>
+<button data-feature="tunnels" aria-expanded="false" aria-controls="preview"><b>Port forwarding</b><span>Start a database tunnel without a shell tab. Check the destination separately.</span></button>
+<button data-feature="palette" aria-expanded="false" aria-controls="preview"><b>Command palette</b><span>Press ⌘K to find a project, saved host, folder or command.</span></button>
+<button data-feature="share" aria-expanded="false" aria-controls="preview"><b>Share by code</b><span>Send and receive multiple files using the bundled helper. Keep both devices online.</span></button>
 </div>
-<figure><a class="window" data-zoom href="hosts.png"><img id="preview" data-shot="hosts" src="hosts.png" width="2400" height="1520" loading="lazy" alt="Shurongo Connections with sample SSH, SFTP and S3 hosts"></a>
-<figcaption><span id="caption" aria-live="polite">Connections</span><span>Sample data · Click to enlarge</span></figcaption></figure>
+<figure><a class="window" data-zoom href="files.png"><img id="preview" data-shot="files" src="files.png" width="2400" height="1520" loading="lazy" alt="Local exports and an S3 prefix side by side"></a>
+<figcaption><span id="caption" aria-live="polite">Files and transfers</span><span>Sample data · Click to enlarge</span></figcaption></figure>
 </div>
+</div>
+</section>
+<section class="wrap follow">
+<div><strong>Terminal search</strong><h2>Trace a job across SSH tabs.</h2>
+<p>Select a job ID and press <kbd>⇧⌘L</kbd> to follow new matches. Pause at a timeout while your shells keep running, then jump to the line that explains it.</p>
+<p>Use <kbd>⇧⌘F</kbd> to search the current workspace. Search runs locally on output your Mac has already received.</p></div>
+<a href="follow.png" data-zoom aria-label="Enlarge the Follow panel"><img data-shot="follow" src="follow.png" width="346" height="460" loading="lazy" alt="Six sample matches across three terminals with a timeout selected"></a>
+</section>
+<section id="tour" class="wrap workflow">
+<h2>From project to transfer</h2>
+<p>Follow a sample invoice service through a 28-second, captioned walkthrough.</p>
+<a class="more replay" href="tour.mp4">Play workflow →</a>
+<details><summary>Read the walkthrough</summary><ol>
+<li>Open Invoice service from Projects. Overview lists terminals, file locations and the database tunnel.</li>
+<li>Choose Start workspace. Review the API and Studio sessions. Leave the production worker and PostgreSQL tunnel unchecked.</li>
+<li>Return to Overview and open the 2026 S3 folder. Select the invoice and manifest on your Mac, then review the destination before uploading.</li>
+<li>In Port forwarding, choose This project. Start PostgreSQL separately when you need database access.</li>
+</ol></details>
 </section>
 <section class="band" id="install" aria-labelledby="install-title">
 <div class="wrap install">
   <div class="install-heading">
     <h2 id="install-title">Install on your Mac</h2>
-    <p>Beta 8 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
-    <p>Shurongo is 100% open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. No account is required. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
+    <p>Beta 9 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
+    <p>No account required. Shurongo is open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. Encrypted backups can stay on your Mac or be uploaded manually with an optional account. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
   </div>
   <div id="brew">
     <h3>Homebrew 7+</h3>
     <div class="command"><code>brew install --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy Homebrew install command" aria-live="polite">Copy</button></div>
-    <p><strong>First launch</strong> — Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> next to Shurongo. Confirm when prompted.</p>
+    <p>If macOS blocks the first launch, see <a href="#safety">Open Anyway</a>.</p>
     <details>
       <summary>Updating an existing install?</summary>
-      <p>Choose <strong>Shurongo → Check for Updates</strong>. Finish transfers and stop tunnels before restarting. If the Homebrew refresh fails in Beta 6, quit Shurongo and run this command.</p>
+      <p>Choose <strong>Shurongo → Check for Updates</strong>. Finish transfers and stop tunnels before restarting. To update in Terminal, quit Shurongo and run this command.</p>
       <div class="command"><code>brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
     </details>
   </div>
   <div id="dmg">
     <h3>Disk image or ZIP</h3>
     <ol>
-      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.8/Shurongo-0.1.0-beta.8-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
+      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.0-beta.9/Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
       <li>Verify the file in Terminal. Continue only if it reports <strong>OK</strong>.
         <details>
           <summary>Show SHA-256 commands</summary>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.8-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.8-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.0-beta.9-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
         </details>
       </li>
       <li>Open the DMG or extract the ZIP. Drag <strong>Shurongo.app</strong> into <strong>Applications</strong>. Eject the disk image if you used one.</li>
-      <li>Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> next to Shurongo. Confirm when prompted.</li>
+      <li>Open Shurongo from Applications. See <a href="#safety">first launch instructions</a> below.</li>
     </ol>
   </div>
   <div class="install-note" id="safety">
+    <h3>First launch</h3>
+    <p>Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> beside Shurongo.</p>
     <p>This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. <a href="https://support.apple.com/en-us/102445">Apple’s first-launch guide</a> explains the alerts.</p>
     <details>
       <summary>Optional Terminal alternative for a trusted copy</summary>
@@ -255,7 +270,7 @@ figcaption{font-size:12px}.links{font-size:13px}footer{padding:28px 0;gap:10px 1
 <footer class="wrap"><span>Shurongo for macOS</span><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Guide</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Release notes</a><a href="../LICENSE">MIT license</a><a href="https://github.com/ponickkhan/Shurongo/issues">Report an issue ↗</a></footer>
 <dialog aria-label="Shurongo preview"><button class="close" aria-label="Close preview">×</button>
 <img id="large" alt="" hidden>
-<video controls playsinline muted preload="none" aria-label="Shurongo workspace tour with sample connections" hidden></video>
+<video controls playsinline muted preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden></video>
 <p id="description"></p></dialog>
 <script>
 for (const button of document.querySelectorAll('.command button')) {
@@ -282,7 +297,7 @@ for (const button of document.querySelectorAll('.command button')) {
 
 const root = document.documentElement;
 const hero = document.querySelector('.hero-art img');
-const files = { dark: hero.getAttribute('src'), light: hero.dataset.lightSrc };
+const overview = { dark: hero.getAttribute('src'), light: hero.dataset.lightSrc };
 const system = matchMedia('(prefers-color-scheme: dark)');
 const controls = document.querySelectorAll('[data-mode]');
 const features = document.querySelectorAll('[data-feature]');
@@ -298,10 +313,10 @@ function asset(name,extension) {
 const pending = new WeakMap();
 function paint(image) {
   const name = image.dataset.shot;
-  const url = name === 'files' ? files[root.dataset.theme] : asset(name,'png');
+  const url = name === 'overview' ? overview[root.dataset.theme] : asset(name,'png');
   pending.delete(image);
   if (image.getAttribute('src') === url) {
-    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    image.parentElement.href = image.src.startsWith('data:') ? 'overview.png' : image.src;
     return;
   }
   // Keep the current screenshot visible until the replacement is ready.
@@ -315,14 +330,14 @@ function paint(image) {
     if (pending.get(image) !== next) return;
     pending.delete(image);
     image.src = url;
-    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    image.parentElement.href = image.src.startsWith('data:') ? 'overview.png' : image.src;
   };
   next.onerror = () => {
     if (pending.get(image) !== next) return;
     pending.delete(image);
-    if (!image.naturalWidth && name === 'files') {
-      image.src = url === files.light ? files.dark : files.light;
-      image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    // Leave the decoded image in place. The embedded overview works offline.
+    if (image === preview) {
+      document.querySelector('#caption').textContent = 'Preview unavailable. Try another view.';
     }
   };
   next.src = url;
@@ -331,6 +346,7 @@ function appearance() {
   root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
   controls.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.mode === preference)));
   document.querySelectorAll('[data-shot]').forEach(paint);
+  document.querySelectorAll('#watch,.replay').forEach(link => link.href = asset('tour','mp4'));
 }
 controls.forEach(b => b.addEventListener('click',() => {
   preference = b.dataset.mode;
@@ -358,13 +374,19 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
   description.textContent = enlarged.alt;
   modal.showModal();
 }));
-document.querySelector('#watch').addEventListener('click',() => {
-  video.src = asset('tour','mp4');
+document.querySelectorAll('#watch,.replay').forEach(link => link.addEventListener('click',event => {
+  if (event.metaKey || event.ctrlKey || !modal.showModal) return;
+  event.preventDefault();
+  video.poster = asset('projects','png');
+  video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Search and select connections, use ⌘K to find Port forwarding, see a MySQL greeting check, then explore Files, Share and Account. Sample data.';
+  description.textContent = 'Invoice service · Captioned walkthrough using sample data';
   modal.showModal();
   video.play().catch(() => {});
+}));
+video.addEventListener('error',() => {
+  if (!video.hidden) description.textContent = 'Video unavailable. Close this window and read the walkthrough below.';
 });
 modal.querySelector('.close').addEventListener('click',() => modal.close());
 modal.addEventListener('click',e => { if (e.target === modal) modal.close(); });

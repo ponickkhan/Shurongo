@@ -4,7 +4,7 @@ This is a beta. Use disposable test data, restricted credentials and a trusted M
 
 ## Terminal search
 
-Find across sessions and Follow read normal terminal buffers in the current window. A search sends the literal query to included local renderers. They return temporary excerpts and line references. These actions do not write to a shell, start another login or store queries and excerpts in Activity, preferences or connection backups. Excerpts can reveal sensitive output from background tabs. Close the panel before sharing your screen. Closing search leaves the original scrollback and any shell history intact.
+Find across sessions and Follow read normal terminal buffers in the current workspace. Switching projects keeps running sessions and their in-memory search state. A search sends the literal query to included local renderers. They return temporary excerpts and line references. These actions do not write to a shell, start another login or store queries and excerpts in Activity, preferences or connection backups. Excerpts can reveal sensitive output from background tabs. Close the panel before sharing your screen. Closing search leaves the original scrollback and any shell history intact.
 
 ## Optional accounts and backups
 
@@ -12,11 +12,13 @@ Shurongo sends no account requests on launch. Google sign-in uses a regular syst
 
 Connections and Port forwarding keep local usage counts and last successful connection times by ID. These preferences are separate from Activity and excluded from connection backups. Turn off **Remember usage on this Mac** in each sort menu to clear and disable that history. Manual ordering stores only item IDs.
 
+Project definitions include names, local and remote folder paths, layout positions and saved target references in local preferences. Encrypted backups include layouts, remote file bookmarks, environment labels and display names. Local paths, original identifiers, fingerprints, key references, tunnel rules and commands are excluded. Restored targets require explicit selection. Treat labels and folder names as sensitive. A shell can report its own working directory via OSC 7. Shurongo only offers matching host paths in the SFTP menu and requires an explicit click.
+
 Manual backups use AES-256-GCM with a random nonce and a key derived locally from a separate password using PBKDF2-HMAC-SHA256, 600,000 iterations and a random 16-byte salt. Online backups authenticate the Firebase user ID as additional data. Firestore stores an encrypted blob under the account ID and can observe timestamps and size. The supplied rules require verified ownership. Account compromise can still result in deletion, replacement or offline password guessing. Use strong unique passwords and keep a separate copy. Encryption does not protect an unlocked Mac, local preferences or secrets typed into metadata fields. See [configuration and verification](docs/Accounts.md).
 
 ## Live file sharing
 
-Starting a share launches the bundled croc helper. It may use LAN discovery and public croc relays. Treat transfer codes as secrets. Shurongo passes them in the child environment, never as command arguments, and discards the helper’s raw output. Copying a code puts it on the system clipboard where other apps and clipboard history may retain it. The Share page keeps up to 20 recent transfers in memory for the current window. Clear them with **Clear recent**. Codes are removed from the transfer list when each transfer ends.
+Starting a share launches the bundled croc helper. It may use LAN discovery and public croc relays. Treat transfer codes as secrets. Shurongo passes them in the child environment, never as command arguments, and discards the helper’s raw output. Copying a code puts it on the system clipboard where other apps and clipboard history may retain it. The Share page keeps up to 20 recent transfers in memory for the current workspace. Clear them with **Clear recent**. Codes are removed from the transfer list when each transfer ends.
 
 Starting a download accepts every file offered by the sender. Only use trusted codes and check available space. Shurongo receives into a private staging folder and renames it on success. Forced shutdowns can leave partial files. Do not run untrusted downloads.
 

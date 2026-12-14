@@ -147,7 +147,7 @@ import UniformTypeIdentifiers
         NotificationCenter.default.addObserver(self,selector:#selector(redrawGutter),name:NSView.boundsDidChangeNotification,object:scroll.contentView)
     }
     @objc private func applyTheme() {
-        window.appearance = NSAppearance(named:Appearance.shared.theme == .clean ? .aqua : .darkAqua)
+        window.appearance = NSAppearance(named:Appearance.shared.theme.isLight ? .aqua : .darkAqua)
         window.backgroundColor = NSColor(Ink.bar)
         text.backgroundColor = NSColor(Ink.canvas)
         text.textColor = NSColor(Ink.white)

@@ -131,10 +131,8 @@ struct Pane:View {
             HStack(spacing:8) {
                 pathBar
                 if here.provider != .local {
-                    Button(action:disconnect) {
-                        Label("Disconnect",systemImage:"eject").font(.system(size:12,weight:.medium))
-                            .padding(.horizontal,9).frame(height:34).surface(8,color:Ink.subtle)
-                    }.buttonStyle(.plain).fixedSize().help("Close this location and return to your Mac")
+                    RowAction("Disconnect "+here.label+" and return to this Mac","eject",size:32,action:disconnect)
+                        .foregroundStyle(Ink.quiet)
                 }
             }.padding(.horizontal,13).padding(.bottom,12)
             Divider()
@@ -155,7 +153,7 @@ struct Pane:View {
         .sheet(isPresented:$pane.configure) { Connect(pane:pane,draft:pane.initialDraft ?? here) }
         .sheet(item:$properties) { details in FileProperties(details:details) }
         .sheet(isPresented:$pane.newFolder) { FolderSheet(pane:pane) }
-        .onAppear { if !pane.loading && pane.rows.isEmpty && pane.error.isEmpty { pane.load(here) } }
+        .onAppear { if !pane.visited && !pane.loading && pane.rows.isEmpty && pane.error.isEmpty { pane.load(here) } }
     }
     private var toolbar:some View {
         HStack(spacing:10) {
@@ -166,8 +164,6 @@ struct Pane:View {
                 }
                 Divider()
                 SavedHostMenu(pane:pane)
-                Button("SFTP server…") { pane.initialDraft = Location(provider:.sftp,path:"."); pane.configure = true }
-                Button("Amazon S3…") { pane.initialDraft = Location(provider:.s3,path:""); pane.configure = true }
                 Divider()
                 if here.provider != .local { Button("Disconnect",action:disconnect) }
                 Button("Copy folder path") {
@@ -188,9 +184,11 @@ struct Pane:View {
             if here.provider != .s3 {
                 Button {
                     if here.provider == .local { tabs.open(path:here.path) }
-                    else if let link = here.fileLink { tabs.connect(link.host) }
-                    else { tabs.open(Host(address:here.account,port:here.sftpPort.map(String.init) ?? "",identityID:here.identityID)) }
-                } label: { Image(systemName:"terminal").frame(width:22,height:28) }.help("Open terminal tab")
+                    else {
+                        let host = here.fileLink?.host ?? Host(address:here.account,port:here.sftpPort.map(String.init) ?? "",identityID:here.identityID)
+                        tabs.open(host,fromFile:here.path)
+                    }
+                } label: { Image(systemName:"terminal").frame(width:22,height:28) }.help(here.provider == .local ? "Open terminal here" : "Open a new SSH shell here · requires shell access and a separate login")
             }
             Button { pane.load(here,reset:false) } label: { Image(systemName:"arrow.clockwise").frame(width:22,height:28) }.help("Refresh folder")
             if pane.chosen.count == 1, let file = pane.chosen.first, !file.folder, here.provider != .s3 {
@@ -299,17 +297,17 @@ struct Pane:View {
                 }.buttonStyle(.plain).help("Properties (⌘I)").accessibilityLabel("Properties")
             }
             if !pane.selection.isEmpty {
-                Button("Clear") { pane.selection.removeAll() }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
+                RowAction("Clear selection","xmark",size:26) { pane.selection.removeAll() }
                 Divider().frame(height:12)
             }
-            Button("Select all files") { pane.selectFiles() }.buttonStyle(.plain).foregroundStyle(Ink.mint)
-                .disabled(!pane.shown.contains { !$0.folder }).help("Select all visible files (⌘A)")
+            RowAction("Select all visible files · ⌘A","checklist",size:26) { pane.selectFiles() }
+                .disabled(!pane.shown.contains { !$0.folder })
         }.font(.caption).foregroundStyle(Ink.quiet).padding(.horizontal,16).frame(height:36)
     }
 }
 
 
-// The workspace button targets the right pane. Each location menu targets its own pane.
+// Both the pane toolbar and the Files header use the same destinations.
 struct SavedHostMenu:View {
     let pane:Browser
     @EnvironmentObject private var tabs:Tabs
@@ -324,28 +322,40 @@ struct SavedHostMenu:View {
         return items.sorted { $0.favorite != $1.favorite ? $0.favorite : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     var body:some View {
-        Menu {
-            if !servers.isEmpty {
-                Section("SSH hosts · Browse via SFTP") {
-                    ForEach(servers) { host in
-                        Button(host.name.isEmpty ? host.address : host.title+" · "+host.address) {
-                            tabs.browse(host,in:pane)
-                        }
+        if !tabs.projectFolders.isEmpty {
+            Section(tabs.workspaceTitle) {
+                ForEach(tabs.projectFolders) { folder in
+                    Button { tabs.openProjectFolder(folder,in:pane === tabs.left ? .left : .right) } label: {
+                        Label(folder.label,systemImage:folder.symbol)
                     }
                 }
             }
-            if !saved.isEmpty {
-                Section("File connections") {
-                    ForEach(saved) { item in
-                        Button(item.name+" · "+item.location.provider.rawValue) {
-                            tabs.openFiles(item,in:pane)
-                        }
+        }
+        Section("Amazon S3") {
+            ForEach(saved.filter { $0.location.provider == .s3 }) { item in
+                Button(item.name+" · "+(item.location.bucket.isEmpty ? "All buckets" : item.location.bucket)) {
+                    tabs.openFiles(item,in:pane)
+                }
+            }
+            Button("One-time S3 connection…") { pane.initialDraft = Location(provider:.s3,path:""); pane.configure = true }
+        }
+        Section("SFTP") {
+            ForEach(saved.filter { $0.location.provider == .sftp }) { item in
+                Button(item.name+" · "+item.location.account) { tabs.openFiles(item,in:pane) }
+            }
+            Button("One-time SFTP connection…") { pane.initialDraft = Location(provider:.sftp,path:"."); pane.configure = true }
+        }
+        if !servers.isEmpty {
+            Section("Browse SSH hosts via SFTP") {
+                ForEach(servers) { host in
+                    Button(host.name.isEmpty ? host.address : host.title+" · "+host.address) {
+                        tabs.browse(host,in:pane)
                     }
                 }
             }
-            Divider()
-            Button("Manage connections…") { tabs.hostSearch = ""; tabs.selected = "Connections" }
-        } label: { Label("Saved connections",systemImage:"server.rack") }
+        }
+        Divider()
+        Button("Manage connections…") { tabs.hostSearch = ""; tabs.selected = "Connections" }
     }
 }
 

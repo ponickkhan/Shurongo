@@ -65,7 +65,8 @@ struct SearchHit: Identifiable, Equatable {
         return first
     }
     private func isVisible(_ session: Session) -> Bool {
-        guard let first = primary, !session.closed, session.phase != .disconnecting else { return false }
+        guard tabs?.isForeground == true,let first = primary, !session.closed, session.phase != .disconnecting else { return false }
+        if tabs?.expandedPane == true { return active(first) === session }
         return first === session || tabs?.partner(first) === session
     }
     private func ownsResponder(_ session: Session) -> Bool {
@@ -81,8 +82,14 @@ struct SearchHit: Identifiable, Equatable {
         returnPane = session.id
     }
     // An explicit click supersedes delayed jump and dismissal callbacks.
+    // Restore only the intended identity. A disconnected pane cannot take keyboard input.
+    func restorePane(_ session:Session) {
+        pane = session.id
+        returnPane = session.id
+    }
     func choosePane(_ session: Session) {
-        guard isVisible(session) else { return }
+        // Explicit selection also cancels a pending jump when the chosen slot is offline.
+        guard isVisible(session) || selectedPane === session else { return }
         focusEpoch += 1
         restoring = nil
         jumpTask?.cancel()
@@ -93,8 +100,8 @@ struct SearchHit: Identifiable, Equatable {
     }
     func acceptsKeys(_ session: Session) -> Bool {
         guard isVisible(session), !editing else { return false }
-        if let destination = restoring ?? target { return destination == session.id }
-        return true
+        // A previously focused WebView can still be first responder during a tab change.
+        return (restoring ?? target ?? selectedPane?.id) == session.id
     }
     func shouldFocus(_ session: Session) -> Bool {
         guard let first = primary, isVisible(session), !editing, tabs?.searching == false else { return false }
@@ -110,7 +117,7 @@ struct SearchHit: Identifiable, Equatable {
     }
     func beginEditing() {
         if !editing, let first = primary {
-            let current = [first,tabs?.partner(first)].compactMap { $0 }.first(where:ownsResponder)
+            let current = [first,tabs?.partner(first)].compactMap { $0 }.first { !$0.closed && ownsResponder($0) }
             returnPane = target ?? restoring ?? current?.id ?? active(first).id
             pane = returnPane
         }
@@ -173,6 +180,15 @@ struct SearchHit: Identifiable, Equatable {
                 send(mode == .live ? "resume" : "pause",to:source)
             }
         }
+    }
+    // Preserve the query, matches and Follow stream, but release first
+    // responder and cancel deferred jumps before detaching the workspace.
+    func leaveWorkspace() {
+        focusEpoch += 1
+        restoring = nil
+        jumpTask?.cancel()
+        target = nil
+        editing = false
     }
     func close(restore: Bool = true) {
         guard visible else { return }

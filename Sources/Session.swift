@@ -39,7 +39,33 @@ private final class TerminalWebView: WKWebView {
 @MainActor final class Session: NSObject, ObservableObject, Identifiable, WKScriptMessageHandler, WKNavigationDelegate {
     let id = UUID()
     let title: String
-    let web: WKWebView
+    // A restored pane has no renderer, JS bridge, PTY or login until explicitly opened.
+    private(set) lazy var web:WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        // Detached terminals still drain PTY output. Suspending xterm would
+        // exhaust the delivery credits and eventually block the remote job.
+        config.preferences.inactiveSchedulingPolicy = .none
+        let view = TerminalWebView(frame:CGRect(x:0,y:0,width:900,height:600),configuration:config)
+        view.session = self
+        return view
+    }()
+    let dormant:ProjectTerminal?
+    // The saved slot outlives the process. Extra tabs in this workspace have no slot.
+    var projectPane:ProjectTerminal?
+    let studio:Bool
+    var layout:ProjectTerminal {
+        if let dormant { return dormant }
+        if let host {
+            var link = ProjectLink.ssh(host)
+            link.fileStart = fileStart
+            return .ssh(link)
+        }
+        return .local(path:directory,studio:studio)
+    }
+    @Published private(set) var reportedFolder:String?
+    private var awaitingPaste = false
+    private(set) var fileStart:String?
     private let shell = Shell()
     private let args: [String]
     private var shellEnvironment:[String:String] = [:]
@@ -49,20 +75,59 @@ private final class TerminalWebView: WKWebView {
     weak var owner:Tabs?
     @Published private(set) var hasOutput = false
     @Published private(set) var canFollow = false
+    @Published private(set) var readingHistory = false
+    @Published private(set) var zoom = 0
+    private var defaultSize:Int {
+        let size = UserDefaults.standard.integer(forKey:"terminalSize")
+        return size == 0 ? 16 : size
+    }
+    var fontSize:Int { min(32,max(10,defaultSize + zoom)) }
+    func zoomText(_ delta:Int) {
+        guard dormant == nil else { return }
+        let before = fontSize
+        if delta == 0 { zoom = 0 }
+        else { zoom = min(32,max(10,before+delta)) - defaultSize }
+        if before != fontSize { applyAppearance() }
+    }
+    func showLatest() {
+        guard started,let owner,owner.search.selectedPane === self else { return }
+        web.evaluateJavaScript("window.jumpToLatest?.()")
+    }
     private(set) var started = false
     private var login = LoginSignal()
-    @Published private(set) var phase = SessionPhase.connecting
+    @Published private(set) var phase = SessionPhase.connecting {
+        didSet { if owner?.projectID != nil { owner?.objectWillChange.send() } }
+    }
     var closed:Bool { phase.ended }
     var label:String { host == nil && phase == .connected ? "Local" : phase.rawValue }
     private var terminalError = false
     private var grid: (cols:Int32,rows:Int32)?
 
-    init(host:Host?, path:String? = nil,studio:Bool? = nil) throws {
+    init(restoring pane:ProjectTerminal) {
+        dormant = pane
+        title = pane.title
+        host = nil
+        args = []
+        if case .local(let path,let profile) = pane {
+            directory = path
+            studio = profile
+        } else {
+            directory = ""
+            studio = false
+        }
+        super.init()
+        phase = .disconnected
+    }
+
+    init(host:Host?, path:String? = nil,studio:Bool? = nil,fromFile:String? = nil) throws {
         self.host = host
+        fileStart = fromFile
         let useStudio = studio ?? UserDefaults.standard.bool(forKey:"studioShell")
+        dormant = nil
+        self.studio = host == nil && useStudio
         title = host?.title ?? (useStudio ? "Studio" : "Local")
         if let host {
-            var launch = try host.terminalArguments()
+            var launch = try host.terminalArguments(fromFile:fromFile)
             probe = SystemProbe(host)
             launch.insert(contentsOf:probe?.options ?? [],at:1)
             launch.insert(contentsOf:login.options,at:1)
@@ -78,14 +143,10 @@ private final class TerminalWebView: WKWebView {
             args = ["/bin/zsh","-i"]
         } else { args = ["/bin/zsh","-l"] }
         directory = path ?? fm.homeDirectoryForCurrentUser.path
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        web = TerminalWebView(frame:CGRect(x:0,y:0,width:900,height:600),configuration:config)
         super.init()
-        (web as? TerminalWebView)?.session = self
         web.navigationDelegate = self
         web.setValue(false,forKey:"drawsBackground")
-        config.userContentController.add(self,name:"pty")
+        web.configuration.userContentController.add(self,name:"pty")
         guard let file = Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"Terminal") else {
             stop()
             throw Failure("Missing terminal resources.")
@@ -153,9 +214,14 @@ private final class TerminalWebView: WKWebView {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard !closed, phase != .disconnecting, message.frameInfo.isMainFrame, let body = message.body as? [String:Any] else { return }
         if let packet = body["search"] as? [String:Any] { owner?.search.receive(packet,from:self); return }
+        if let reading = body["history"] as? Bool { readingHistory = reading; return }
         if let valid = body["canFollow"] as? Bool { canFollow = valid; return }
         if body["focused"] as? Bool == true { owner?.search.didFocus(self); return }
-        if let input = body["input"] as? String { shell.send(input); return }
+        if let directory = body["directory"] as? String {
+            reportedFolder = host?.reportedDirectory(directory)
+            return
+        }
+        if let input = body["input"] as? String { receiveInput(input,paste:body["paste"] as? Bool == true); return }
         guard let cols = body["cols"] as? Int32, let rows = body["rows"] as? Int32,
               (3...4096).contains(cols), (2...4096).contains(rows) else { return }
         if started {
@@ -183,6 +249,35 @@ private final class TerminalWebView: WKWebView {
             if host == nil { phase = .connected }
         } catch { display(Data(error.localizedDescription.utf8)); finish(-1) }
     }
+    static func needsConfirmation(_ input:String,paste:Bool,environment:SessionEnvironment?,defaults:UserDefaults = .standard) -> Bool {
+        guard environment == .production,defaults.object(forKey:SessionEnvironment.pasteKey) as? Bool != false else { return false }
+        if !paste && ["\r","\n","\u{1b}\r"].contains(input) { return false }
+        return input.rangeOfCharacter(from:.newlines) != nil
+    }
+    private func receiveInput(_ input:String,paste:Bool) {
+        guard !awaitingPaste else { return }
+        if input.rangeOfCharacter(from:.newlines) != nil { reportedFolder = nil }
+        guard Self.needsConfirmation(input,paste:paste,environment:host?.environment) else {
+            shell.send(input)
+            return
+        }
+        guard let window = web.window,window.isKeyWindow,window.attachedSheet == nil,
+              owner?.search.shouldFocus(self) == true,let host else { return }
+        awaitingPaste = true
+        let state = phase
+        let alert = NSAlert()
+        alert.messageText = "Paste multiple lines into production?"
+        alert.informativeText = "The paste contains a line break. Commands may run immediately on "+host.address+"."
+        alert.addButton(withTitle:"Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle:"Paste")
+        alert.beginSheetModal(for:window) { [weak self,weak window] response in
+            guard let self else { return }
+            self.awaitingPaste = false
+            guard response == .alertSecondButtonReturn,let window,self.web.window === window,
+                  !self.closed,self.phase == state,self.owner?.search.shouldFocus(self) == true else { return }
+            self.shell.send(input)
+        }
+    }
     func insert(_ text:String) {
         guard !closed, started, Snippet.allowed(text) else { return }
         web.window?.makeFirstResponder(web)
@@ -191,11 +286,10 @@ private final class TerminalWebView: WKWebView {
     @objc func applyAppearance() {
         guard started else { return }
         let prefs = UserDefaults.standard
-        let size = prefs.integer(forKey:"terminalSize")
         let preference = prefs.string(forKey:"terminalTheme") ?? "Workspace"
         let theme = preference == "Workspace" ? Appearance.shared.theme.rawValue : preference
         let options:[String:Any] = [
-            "theme":theme, "size":size == 0 ? 16 : size,
+            "theme":theme, "size":fontSize,
             "font":prefs.string(forKey:"terminalFont") ?? "Automatic",
             "height":prefs.object(forKey:"terminalHeight") as? Double ?? 1.25,
             "cursor":prefs.string(forKey:"terminalCursor") ?? "block",
@@ -228,13 +322,58 @@ struct TerminalView: NSViewRepresentable {
     func updateNSView(_ view:WKWebView,context:Context) {}
 }
 
-@MainActor final class Tabs: ObservableObject {
-    let sharing = ShareCenter()
+@MainActor final class FileTab:Identifiable {
+    let id = UUID()
     let left = Browser(fm.homeDirectoryForCurrentUser.path)
     let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
+    func pane(_ side:ProjectFolder.Side) -> Browser { side == .left ? left : right }
+}
+
+@MainActor final class Tabs: ObservableObject {
+    let sharing = ShareCenter()
+    let transfers = Transfers()
+    weak var switcher:ProjectSwitcher?
+    var isForeground = true
+    var beforeLibrary:String?
+    @Published private(set) var fileTabs:[FileTab]
+    @Published private(set) var currentFileTab:FileTab
+    var left:Browser { currentFileTab.left }
+    var right:Browser { currentFileTab.right }
+    var filePanes:[Browser] { fileTabs.flatMap { [$0.left,$0.right] } }
+
+    @discardableResult func newFileTab(_ pending:FileTab? = nil) -> FileTab {
+        let tab = pending ?? FileTab()
+        fileTabs.append(tab)
+        selectFileTab(tab)
+        return tab
+    }
+    func showFiles(opening tab:FileTab?) {
+        if let tab { newFileTab(tab) }
+        else { selected = "Files" }
+    }
+    func selectFileTab(_ tab:FileTab) {
+        guard fileTabs.contains(where:{ $0 === tab }) else { return }
+        currentFileTab = tab
+        // Transfer direction follows the selection in this pair of panes.
+        transfers.rightward = right.selection.isEmpty
+        selected = "Files"
+    }
+    func closeFileTab(_ tab:FileTab) {
+        guard let i = fileTabs.firstIndex(where:{ $0 === tab }),fileTabs.count > 1 else { return }
+        fileTabs.remove(at:i)
+        if currentFileTab === tab { selectFileTab(fileTabs[min(i,fileTabs.count-1)]) }
+        tab.left.endWorkspace()
+        tab.right.endWorkspace()
+    }
     @Published var palette = false
     @Published var selected = "Connections" {
         didSet {
+            if selected != oldValue {
+                if expandedPane { expandedPane = false }
+                if searching { searching = false }
+            }
+            if selected == "Projects",oldValue != "Projects" { beforeLibrary = oldValue }
+            if let id = UUID(uuidString:selected) { lastTerminal = id }
             if let id = UUID(uuidString:selected), let other = pairs[id] {
                 splitLead[id] = id
                 splitLead[other] = id
@@ -248,8 +387,40 @@ struct TerminalView: NSViewRepresentable {
     @Published var favoritesOnly = false
     @Published var railVisible = true
     @Published var stacked = false
+    @Published private(set) var expandedPane = false
+    func toggleExpandedPane() {
+        guard let pane = search.selectedPane,partner(pane) != nil else { return }
+        expandedPane.toggle()
+    }
+    // A tab click targets a pane without changing the order of its pair.
+    func selectTerminal(_ pane:Session) {
+        guard sessions.contains(where:{ $0 === pane }) else { return }
+        searching = false
+        showProjectTab(pane)
+        search.choosePane(pane)
+        if pane.started && search.shouldFocus(pane) { search.focus(pane) }
+    }
+    func stepTerminal(_ delta:Int) {
+        guard let pane = search.selectedPane,let i = sessions.firstIndex(where:{ $0 === pane }),sessions.count > 1 else { return }
+        selectTerminal(sessions[(i + sessions.count + delta) % sessions.count])
+    }
     @Published var searching = false
     let workspaceID = UUID()
+    let projectStore:ProjectStore
+    init(store:ProjectStore? = nil) {
+        projectStore = store ?? .shared
+        let tab = FileTab()
+        fileTabs = [tab]
+        currentFileTab = tab
+    }
+    @Published var projectID:UUID?
+    @Published var saveProject = false
+    @Published var editingProject:Project?
+    // Bookmarks follow library edits across windows, independently of live sessions.
+    var projectFolders:[ProjectFolder] { projectStore.find(projectID)?.folders ?? [] }
+    var projectTunnels:[ProjectLink] { projectStore.find(projectID)?.tunnels ?? [] }
+    @Published var closedTabs:[ClosedProjectTab] = []
+    var lastTerminal:UUID?
     weak var window:NSWindow?
     @Published var revealTunnel:UUID?
     func showTunnel(_ id:UUID) {
@@ -266,12 +437,14 @@ struct TerminalView: NSViewRepresentable {
     @Published var issue: String?
     @Published var pairs: [UUID:UUID] = [:]
     private var splitLead: [UUID:UUID] = [:]
+    func isSplitLead(_ session:Session) -> Bool { splitLead[session.id] == session.id }
     func reveal(_ source: Session) {
         selected = (splitLead[source.id] ?? source.id).uuidString
     }
     @Published var recent: [Recent] = []
     func separate(_ session:Session) {
         if let other = pairs.removeValue(forKey:session.id) {
+            if expandedPane && (selected == session.id.uuidString || selected == other.uuidString) { expandedPane = false }
             pairs.removeValue(forKey:other)
             splitLead.removeValue(forKey:session.id)
             splitLead.removeValue(forKey:other)
@@ -292,11 +465,15 @@ struct TerminalView: NSViewRepresentable {
         recent.insert(Recent(host:session.host,path:session.directory),at:0)
         recent = Array(recent.prefix(30))
     }
-    func browse(_ host:Host,in pane:Browser? = nil) {
+    func browse(_ host:Host,in pane:Browser? = nil,folder:String? = nil) {
         do {
             let browser = pane ?? right
             if browser.location.fileLink?.host != host || !browser.ready {
-                try browser.browse(host,usageID:host.id)
+                try browser.browse(host,folder:folder,usageID:host.id)
+            } else if let folder {
+                var next = browser.location
+                next.path = folder
+                browser.load(next,usageID:host.id)
             }
             selected = "Files"
         } catch {
@@ -306,17 +483,30 @@ struct TerminalView: NSViewRepresentable {
     }
     func connect(_ host:Host) {
         let matches = sessions.filter { $0.host?.id == host.id }
-        if let active = matches.last(where:{ !$0.closed }) { selected = active.id.uuidString }
+        if let active = matches.last(where:{ !$0.closed }) { showProjectTab(active) }
+        else if let slot = sessions.first(where:{ session in
+            guard case .ssh(let link) = session.projectPane else { return false }
+            return link.fileStart == nil && link.matches(.ssh(host))
+        }) { restart(slot,focus:true) }
         else if let old = matches.last { restart(old,focus:true) }
         else { open(host) }
     }
     func restart(_ old:Session,focus:Bool = false) {
+        if old.dormant != nil || old.projectPane != nil {
+            guard old.closed else { return }
+            if focus { showProjectTab(old) }
+            activateProjectPane(old)
+            return
+        }
         guard old.closed, let index = sessions.firstIndex(where: { $0.id == old.id }) else { return }
         do {
             let saved = (try? JSONDecoder().decode([Host].self,from:UserDefaults.standard.data(forKey:"savedHosts.v1") ?? Data())) ?? []
             let latest = saved.first { $0.id == old.host?.id } ?? old.host
             if let latest { ActivityLog.shared.record(.ssh,"Reconnecting",latest.logTarget) }
-            let new = try Session(host:latest,path:old.directory)
+            if old.fileStart != nil,let latest,let previous = old.host,!ProjectLink.ssh(latest).matches(.ssh(previous)) {
+                throw Failure("The SSH host changed. Open the folder again from Files.")
+            }
+            let new = try Session(host:latest,path:old.directory,studio:old.studio,fromFile:old.fileStart)
             let sibling = partner(old)
             separate(old)
             old.stop()
@@ -330,10 +520,10 @@ struct TerminalView: NSViewRepresentable {
             issue = error.localizedDescription
         }
     }
-    func open(_ host:Host? = nil,path:String? = nil, beside:Session? = nil,studio:Bool? = nil) {
+    func open(_ host:Host? = nil,path:String? = nil, beside:Session? = nil,studio:Bool? = nil,fromFile:String? = nil) {
         do {
             if let host { ActivityLog.shared.record(.ssh,"Connecting",host.logTarget) }
-            let session = try Session(host:host,path:path,studio:studio)
+            let session = try Session(host:host,path:path,studio:studio,fromFile:fromFile)
             session.owner = self
             sessions.append(session)
             record(session)
@@ -345,11 +535,30 @@ struct TerminalView: NSViewRepresentable {
         }
     }
     func close(_ session:Session) {
+        guard let index = sessions.firstIndex(where:{ $0 === session }) else { return }
         let other = partner(session)
+        if let pane = session.projectPane {
+            // Drop the renderer and process, preserving the split and saved target.
+            // A late exit callback must never act on its replacement.
+            let placeholder = Session(restoring:pane)
+            let focused = search.selectedPane === session
+            let wasSelected = selected == session.id.uuidString
+            session.stop()
+            install(placeholder,in:session,focus:false)
+            closedTabs.insert(ClosedProjectTab(pane:pane,index:index,partner:other?.id,stacked:stacked,slot:placeholder.id),at:0)
+            closedTabs = Array(closedTabs.prefix(20))
+            if wasSelected || focused {
+                if let other,!other.closed { showProjectTab(other) }
+                else { selected = "Project details" }
+            }
+            return
+        }
+        closedTabs.insert(ClosedProjectTab(pane:session.layout,index:index,partner:other?.id,stacked:stacked),at:0)
+        closedTabs = Array(closedTabs.prefix(20))
         separate(session)
         session.stop()
         sessions.removeAll { $0.id == session.id }
-        if selected == session.id.uuidString { selected = other?.id.uuidString ?? sessions.last?.id.uuidString ?? "Connections" }
+        if selected == session.id.uuidString { selected = other?.id.uuidString ?? sessions.last?.id.uuidString ?? (projectID == nil ? "Connections" : "Project details") }
     }
 }
 

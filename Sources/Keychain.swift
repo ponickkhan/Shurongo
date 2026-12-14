@@ -319,7 +319,7 @@ struct KeychainView:View {
         let all = keys
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text("Keychain").pageTitle()
+                PageHeading("Keychain","key")
                 Spacer()
                 if !all.isEmpty {
                     SearchBox(text:$query,hint:"Find key or connection")
@@ -328,7 +328,7 @@ struct KeychainView:View {
                 }
             }
             if all.isEmpty { welcome } else { directory(all,usage) }
-        }.padding(32).background(Ink.canvas)
+        }.pageInsets().background(Ink.canvas)
         .sheet(item:$action) { choice in
             KeyEditor(action:choice,onSave:{ key in inspect = key.id; query = ""; scope = .all })
         }

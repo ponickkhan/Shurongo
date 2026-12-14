@@ -1,6 +1,6 @@
 # Publishing Shurongo
 
-Review the [Beta 8 walkthrough and remaining checks](Beta8-Validation.md) before distribution.
+Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
 Use the same command for every beta from a clean macOS release checkout.
 
@@ -8,7 +8,7 @@ Use the same command for every beta from a clean macOS release checkout.
 bash publish.sh
 ~~~
 
-Use `bash publish.sh --check` after staging changes for local source and site checks without network access or signing. Open `build/site-preview/index.html` in the release checkout to inspect the exact page. The publisher checks both themes and an embedded primary image before upload. It compares the published homepage and every public asset to the staged bytes after deployment.
+Use `bash publish.sh --check` after staging changes for local source and site checks without network access or signing. Open `build/site-preview/index.html` in the release checkout to inspect the exact page. The publisher checks both themes, the workflow links, the text alternative, and an embedded project overview before upload. It also checks that a missing light image leaves the overview visible. Keep the inline script and stylesheet in site/index.html in sync with site/install.js and site/style.css. It compares the published homepage and every public asset to the staged bytes after deployment.
 
 For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
 

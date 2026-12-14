@@ -98,16 +98,14 @@ struct ActivityView:View {
         let entries = scope.filter { outcome == nil || $0.outcome == outcome }
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:12) {
-                Text("Activity log").pageTitle()
+                PageHeading("Activity log","list.bullet.rectangle")
                 Spacer()
                 SearchBox(text:$query,hint:"Search activity")
                 DirectoryLayout(cards:$cards)
-                Button { export(entries) } label: {
-                    Label("Export",systemImage:"square.and.arrow.up")
-                }.buttonStyle(ActionStyle(primary:false)).disabled(entries.isEmpty).help("Export visible events as JSON")
-                Button { settings.toggle() } label: {
-                    Image(systemName:"slider.horizontal.3").frame(width:34,height:34)
-                }.buttonStyle(SidebarStyle()).help("Recording and privacy").accessibilityLabel("Recording and privacy")
+                RowAction("Export visible events as JSON","square.and.arrow.up",size:32) { export(entries) }
+                    .foregroundStyle(Ink.symbol).disabled(entries.isEmpty)
+                RowAction("Recording and privacy","slider.horizontal.3",size:32) { settings.toggle() }
+                    .foregroundStyle(Ink.symbol)
                     .popover(isPresented:$settings) { options }
             }
             if let warning = log.warning { Text(warning).foregroundStyle(Ink.warning) }
@@ -132,7 +130,7 @@ struct ActivityView:View {
                 }
                 Text("\(entries.count) of \(log.events.count) events").monospacedDigit()
             }.font(.callout).foregroundStyle(Ink.quiet)
-        }.padding(32).background(Ink.canvas)
+        }.pageInsets().background(Ink.canvas)
         .alert("Clear all activity?",isPresented:$clearing) {
             Button("Cancel",role:.cancel) {}
             Button("Clear all",role:.destructive) { log.clear(); reset() }

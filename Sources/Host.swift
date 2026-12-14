@@ -1,5 +1,10 @@
 import Foundation
 
+enum SessionEnvironment:String,Codable,CaseIterable {
+    case production = "Production", staging = "Staging", development = "Development", local = "Local"
+    static let pasteKey = "terminal.confirmProductionPaste"
+}
+
 struct Host: Identifiable, Codable, Equatable {
     var id = UUID()
     var name = ""
@@ -15,6 +20,7 @@ struct Host: Identifiable, Codable, Equatable {
     var detectOS:Bool?
     var filesFolder:String?
     var terminalFolder:String?
+    var environment:SessionEnvironment?
     var title: String { name.isEmpty ? address : name }
     func arguments() throws -> [String] {
         try checkHost(address)
@@ -151,6 +157,7 @@ enum HostOS:String,Codable {
 
 extension Host {
     var endpointID:String { address + ":" + port }
+    var projectAddress:String { port.isEmpty ? address : endpointID }
     static func saved() -> [Host] {
         (try? JSONDecoder().decode([Host].self,from:UserDefaults.standard.data(forKey:"savedHosts.v1") ?? Data())) ?? []
     }
@@ -225,9 +232,27 @@ extension Host {
         }
         return value
     }
-    func terminalArguments() throws -> [String] {
-        var args = try arguments()
-        guard let folder = try Self.startingFolder(terminalFolder) else { return args }
+    // SFTP may report a path relative to the login directory. Keep the
+    // leading ./ so cd cannot parse a filename as an option.
+    static func fileFolder(_ value:String) throws -> String? {
+        if value.hasPrefix("./"),value.rangeOfCharacter(from:.controlCharacters) == nil { return value }
+        return try startingFolder(value)
+    }
+    func reportedDirectory(_ value:String) -> String? {
+        guard value.utf8.count <= 4096,let url = URLComponents(string:value),
+              url.scheme == "file",url.host?.lowercased() == hostname.lowercased(),
+              url.port == nil,url.user == nil,url.password == nil,url.query == nil,url.fragment == nil,
+              !url.path.hasPrefix("//"),url.path.hasPrefix("/"),
+              url.path.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+        return url.path
+    }
+    func terminalArguments(fromFile folderOverride:String? = nil) throws -> [String] {
+        var server = self
+        if folderOverride != nil { server.forwarding = nil }
+        var args = try server.arguments()
+        if folderOverride != nil { args.insert("-oClearAllForwardings=yes",at:1) }
+        let path = try folderOverride.map { try Self.fileFolder($0) } ?? Self.startingFolder(terminalFolder)
+        guard let folder = path else { return args }
         // Quote the path as one literal. No commands are typed into the interactive prompt.
         let literal = "'" + folder.replacingOccurrences(of:"'",with:"'\\''") + "'"
         args.insert("-tt",at:1)

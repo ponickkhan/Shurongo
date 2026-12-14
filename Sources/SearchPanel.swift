@@ -6,7 +6,7 @@ struct SearchWorkspace: View {
     let search: SessionSearch
     var body: some View {
         GeometryReader { space in
-            let split = tabs.partner(primary) != nil
+            let split = tabs.partner(primary) != nil && !tabs.expandedPane
             let bottom = space.size.width < (split && !tabs.stacked ? 1110 : 790)
             let layout = bottom ? AnyLayout(VStackLayout(spacing:0)) : AnyLayout(HStackLayout(spacing:0))
             layout {

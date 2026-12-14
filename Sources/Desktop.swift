@@ -1,43 +1,64 @@
 import SwiftUI
 
 struct Desktop: View {
+    var openProject:UUID? = nil
     @Environment(\.openWindow) private var openWindow
-    @StateObject private var transfers = Transfers()
-    @StateObject private var tabs = Tabs()
+    @StateObject private var projects = ProjectSwitcher()
+
+    var body:some View {
+        ZStack {
+            WorkspaceContent(tabs:projects.active)
+                .id(projects.active.workspaceID)
+                .environmentObject(projects.active)
+                .environmentObject(projects.active.transfers)
+        }
+            .focusedSceneValue(\.shurongoWorkspace,projects.active)
+            .modifier(AutomaticUpdates())
+            .background(WorkspaceWindow(tabs:projects.active))
+            .onAppear {
+                projects.mount(initial:openProject)
+                TunnelMenu.shared.register(projects.active,openWindow)
+            }
+            .onChange(of:Appearance.shared.theme) { _,_ in
+                for tabs in projects.work { tabs.sessions.forEach { $0.applyAppearance() } }
+            }
+            .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
+                ActivityLog.shared.flush()
+            }
+            .onDisappear { projects.shutdown() }
+            .alert("Close \(projects.closing?.workspaceTitle ?? "project")?",
+                   isPresented:Binding(get:{ projects.closing != nil },set:{ if !$0 { projects.closing = nil } }),
+                   presenting:projects.closing) { tabs in
+                Button("Keep open",role:.cancel) {}
+                Button("Close project",role:.destructive) { projects.close(tabs) }
+            } message: { tabs in
+                Text((tabs.closeWarnings + ["The saved project stays in your library."]).joined(separator:"\n\n"))
+            }
+    }
+}
+
+private struct WorkspaceContent:View {
+    @ObservedObject var tabs:Tabs
     @State private var closing: Session?
     @State private var filesVisited = false
     var body: some View {
         HStack(spacing:0) {
             if tabs.railVisible { SiteRail(); Divider() }
             VStack(spacing:0) {
-            if !tabs.sessions.isEmpty || !tabs.railVisible {
-            HStack(spacing:12) {
-                if !tabs.railVisible {
-                    Button { tabs.railVisible = true } label: { Image(systemName:"sidebar.left") }.padding(.leading,80).help("Show sidebar")
-                }
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:4) {
-                            ForEach(tabs.sessions) { session in
-                                tab(session.title,"terminal",session).id(session.id.uuidString)
-                            }
-                        }
-                    }.onChange(of:tabs.selected) { _, id in proxy.scrollTo(id) }
-                }
-                NewTabButton()
-                if let primary = tabs.sessions.first(where:{ $0.id.uuidString == tabs.selected }) {
-                    TerminalActions(primary:primary).padding(.leading,10)
-                }
-            }.buttonStyle(.plain).padding(.horizontal,14).frame(height:54).background(Ink.bar)
+            if UUID(uuidString:tabs.selected) != nil || !tabs.railVisible {
+            TerminalStrip(closing:$closing)
             Divider()
             }
             ZStack {
                 if tabs.selected == "Connections" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }
                 if filesVisited || tabs.selected == "Files" {
-                    Workspace(left:tabs.left,right:tabs.right).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
+                    Workspace(left:tabs.left,right:tabs.right).id(tabs.currentFileTab.id).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
                 }
                 if tabs.selected == "Share" { ShareView(share:tabs.sharing) }
                 if tabs.selected == "Activity log" { ActivityView() }
+                if let projects = tabs.switcher,tabs.selected == "Projects" || tabs.selected == "Project details" {
+                    ProjectsView(projects:projects)
+                }
                 if tabs.selected == "Keychain" { KeychainView() }
                 if tabs.selected == "Account" { AccountView(store:.shared) }
                 if let session = tabs.sessions.first(where: { $0.id.uuidString == tabs.selected }) {
@@ -45,30 +66,16 @@ struct Desktop: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
-        }.ignoresSafeArea(.container,edges:.top).environmentObject(tabs).environmentObject(transfers).preferredColorScheme(Appearance.shared.theme == .clean ? .light : .dark).foregroundStyle(Ink.white).background(Ink.canvas)
+        }.ignoresSafeArea(.container,edges:.top).preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark).foregroundStyle(Ink.white).background(Ink.canvas)
         .tint(Ink.accent)
         .onChange(of:tabs.selected) { _,key in if key == "Files" { filesVisited = true } }
-        .onChange(of:Appearance.shared.theme) { _,_ in tabs.sessions.forEach { $0.applyAppearance() } }
+        .sheet(item:$tabs.editingProject) { ProjectEditor(tabs:tabs,project:$0) }
+        .sheet(isPresented:$tabs.saveProject) { ProjectEditor(tabs:tabs) }
         .sheet(isPresented:$tabs.palette) { CommandPalette().environmentObject(tabs) }
-        .modifier(AutomaticUpdates())
-        .focusedSceneValue(\.shurongoWorkspace,tabs)
-        .background(WorkspaceWindow(tabs:tabs))
-        .onAppear {
-            AppDelegate.workspaces.setObject(transfers,forKey:tabs)
-            TunnelMenu.shared.register(tabs,openWindow)
-        }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in ActivityLog.shared.flush() }
-        .onDisappear {
-            tabs.search.close(restore:false)
-            tabs.sharing.stop()
-            tabs.sessions.forEach { $0.stop() }
-            TunnelManager.shared.close(tabs.workspaceID)
-            AppDelegate.workspaces.removeObject(forKey:tabs)
-        }
-        .alert("Close terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { closing = nil }})) {
+        .alert(closing?.projectPane == nil ? "Close terminal?" : "Disconnect terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { closing = nil }})) {
             Button("Cancel",role:.cancel) {}
             Button("Disconnect",role:.destructive) { if let closing { tabs.close(closing) } }
-        } message: { Text("This ends the session and can interrupt running commands.") }
+        } message: { Text(closing?.projectPane == nil ? "This ends the session and can interrupt running commands." : "Running commands may be interrupted. The saved terminal stays in the project for reconnecting.") }
         .sheet(item:$tabs.unlock) { request in
             S3UnlockSheet(request:request).environmentObject(tabs)
         }
@@ -76,25 +83,98 @@ struct Desktop: View {
             Button("OK") {}
         } message: { Text(tabs.issue ?? "") }
     }
-    func tab(_ title:String,_ icon:String,_ session:Session? = nil) -> some View {
-        let key = session?.id.uuidString ?? title
-        let active = tabs.selected == key
-        return HStack(spacing:10) {
-            Button {
-                if key == "Files" { filesVisited = true }
-                tabs.selected = key
-            } label: {
-                Label { Text(title).foregroundStyle(active ? Ink.white : Ink.quiet) } icon: { Image(systemName:icon).foregroundStyle(active ? Ink.mint : Ink.quiet) }.font(.system(size:15,weight:.medium)).lineLimit(1).frame(maxWidth:180,alignment:.leading).fixedSize(horizontal:true,vertical:false)
+}
+
+struct TerminalStrip:View {
+    @EnvironmentObject var tabs:Tabs
+    @Binding var closing:Session?
+    var body:some View {
+        HStack(spacing:7) {
+            if !tabs.railVisible {
+                Button { tabs.railVisible = true } label: { Image(systemName:"sidebar.left") }.padding(.leading,80).help("Show sidebar")
             }
-            if let session {
-                SearchBadge(search:tabs.search,id:session.id)
-                Button { if session.closed { tabs.close(session) } else { closing = session } } label: {
-                    Image(systemName:"xmark").font(.caption)
-                }.help("Close terminal")
+            if !tabs.railVisible,let projects = tabs.switcher {
+                WorkspacePicker(projects:projects).frame(width:168)
             }
-        }.padding(.horizontal,14).frame(height:37)
-        .foregroundStyle(Ink.quiet)
-        .background(active ? Ink.subtle : Color.clear,in:RoundedRectangle(cornerRadius:8))
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:4) {
+                        ForEach(tabs.sessions) { session in
+                            TerminalTab(session:session,closing:$closing).id(session.id.uuidString)
+                        }
+                    }
+                }.onAppear { proxy.scrollTo(tabs.search.selectedPane?.id.uuidString ?? tabs.selected) }
+                    .onChange(of:tabs.search.selectedPane?.id) { _, id in
+                        if let id { proxy.scrollTo(id.uuidString) }
+                    }
+            }
+            NewTabButton()
+            if !tabs.railVisible,tabs.selected != "Project details",let project = tabs.projectStore.find(tabs.projectID) {
+                Button { tabs.selected = "Project details" } label: {
+                    Label("Overview",systemImage:"rectangle.grid.2x2").fixedSize()
+                }.help("Back to "+project.name).foregroundStyle(Ink.mint)
+            }
+            if let primary = tabs.sessions.first(where:{ $0.id.uuidString == tabs.selected }) {
+                Divider().frame(height:18)
+                TerminalActions(primary:primary)
+            }
+        }.buttonStyle(.plain).padding(.horizontal,14).frame(height:50).background(Ink.bar)
+    }
+}
+
+private struct TerminalTab:View {
+    @EnvironmentObject private var tabs:Tabs
+    @ObservedObject var session:Session
+    @Binding var closing:Session?
+    @State private var hovering = false
+    private var active:Bool { tabs.search.selectedPane === session }
+    private var paired:Bool {
+        guard let selected = tabs.search.selectedPane else { return false }
+        return tabs.partner(selected) === session
+    }
+    private var icon:String {
+        if session.dormant != nil { return "terminal" }
+        if session.phase == .failed { return "exclamationmark.triangle" }
+        if session.host != nil { return "terminal" }
+        return session.studio ? "chevron.left.forwardslash.chevron.right" : "apple.logo"
+    }
+    private var title:String { tabs.search.label(session.id) }
+    private var tint:Color { session.phase == .failed ? Ink.warning : (active ? Ink.mint : Ink.quiet) }
+    private var tabLabel:some View {
+        HStack(spacing:7) {
+            if session.phase == .connecting { ProgressView().controlSize(.mini) }
+            else { Image(systemName:icon).foregroundStyle(tint) }
+            Text(title).font(.system(size:13,weight:active ? .semibold : .medium))
+                .foregroundStyle(active ? Ink.white : Ink.quiet).lineLimit(1).truncationMode(.middle)
+            if session.layout.environment == .production {
+                Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.warning).help("Production")
+            }
+            SearchBadge(search:tabs.search,id:session.id)
+        }.padding(.leading,10).padding(.trailing,5).frame(height:33).contentShape(Rectangle())
+    }
+    private var selectButton:some View {
+        let environment = session.layout.environment?.rawValue ?? "SSH"
+        return Button(action:{ tabs.selectTerminal(session) },label:{ tabLabel })
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityLabel(Text("\(title) · \(environment) · \(session.label)"))
+    }
+    private var closeButton:some View {
+        let action = session.projectPane == nil ? "Close \(title)" : "Disconnect \(title) and keep saved terminal"
+        return RowAction(action,"xmark",size:21) {
+            if session.closed { tabs.close(session) } else { closing = session }
+        }.foregroundStyle(Ink.quiet).opacity(hovering || active ? 1 : 0.55)
+    }
+    var body:some View {
+        let address = session.host?.projectAddress ?? session.layout.title
+        let fill:Color = active ? Ink.highlight : (paired || hovering ? Ink.subtle : .clear)
+        HStack(spacing:3) {
+            selectButton
+            if session.projectPane == nil || session.dormant == nil { closeButton }
+        }.padding(.trailing,5).frame(maxWidth:210)
+            .background(fill,in:RoundedRectangle(cornerRadius:8))
+            .onHover { hovering = $0 }
+            .help(Text("\(title) · \(address) · \(session.label)"))
     }
 }
 
@@ -105,6 +185,14 @@ struct HostsView: View {
     private var forwarding:Bool { tabs.selected == "Port forwarding" }
     private var query:String { forwarding ? "" : tabs.hostSearch }
     @State private var quick = ""
+    @State private var findingConnections = false
+    @FocusState private var filterFocused:Bool
+    private var showingFilter:Bool { !fresh && (findingConnections || !query.isEmpty) }
+    private func closeFilter() {
+        filterFocused = false
+        findingConnections = false
+        tabs.hostSearch = ""
+    }
     private var group:String? { get { tabs.hostGroup } nonmutating set { tabs.hostGroup = newValue } }
     private var favorites:Bool { get { tabs.favoritesOnly } nonmutating set { tabs.favoritesOnly = newValue } }
     @State private var removing: Host?
@@ -157,7 +245,7 @@ struct HostsView: View {
     private var directory:HostDirectory {
         HostDirectory(hosts:hosts,files:saved,query:query,service:kind,group:group,favorites:favorites,order:order,arrangement:arrangement)
     }
-    private var filtered:Bool { !query.isEmpty || group != nil || favorites || kind != "All" }
+    private var filtered:Bool { group != nil || favorites || kind != "All" }
     private var fresh:Bool { !forwarding && hosts.isEmpty && saved.isEmpty && query.isEmpty }
     @AppStorage(Tunnel.storage) private var tunnelData = Data()
     @State private var editingTunnel:Tunnel?
@@ -281,24 +369,34 @@ struct HostsView: View {
     private func selectionView(_ model:HostDirectory) -> some View {
         let ids = Set(model.results.map(\.id))
         let count = selection.intersection(ids).count
-        let all = count == ids.count
+        let all = !ids.isEmpty && count == ids.count
         let starred = model.results.filter { selection.contains($0.id) }.allSatisfy(\.favorite)
         return VStack(spacing:12) {
-            HStack(spacing:14) {
-                Button(all ? "Deselect all" : "Select all") { selection = all ? [] : ids }
+            HStack(spacing:8) {
+                RowAction(all ? "Deselect all" : "Select all visible connections",
+                          all ? "checkmark.square.fill" : count > 0 ? "minus.square.fill" : "square") {
+                    selection = all ? [] : ids
+                }.disabled(ids.isEmpty).foregroundStyle(count > 0 ? Ink.mint : Ink.quiet)
                 Text("\(count) selected").foregroundStyle(Ink.quiet).monospacedDigit()
                 Spacer()
                 Group {
-                    Menu("Move to group") {
+                    Menu {
                         Button("Ungrouped") { changeSelection(groupName:"") }
                         ForEach(model.groups,id:\.self) { name in Button(name) { changeSelection(groupName:name) } }
                         Divider()
                         Button("New group…") { groupName = ""; groupTarget = selectedItems.first }
-                    }.fixedSize()
-                    Button(count > 0 && starred ? "Unfavorite" : "Favorite") { changeSelection(favorite:!starred) }
-                    Button("Duplicate…") { reviewCopies = true }
+                    } label: {
+                        Image(systemName:"folder").frame(width:30,height:30)
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("Move to group").accessibilityLabel("Move to group")
+                    RowAction(count > 0 && starred ? "Remove from favorites" : "Add to favorites",
+                              count > 0 && starred ? "star.fill" : "star") { changeSelection(favorite:!starred) }
+                    RowAction("Duplicate selected connections…","plus.square.on.square") { reviewCopies = true }
                 }.disabled(count == 0)
-            }.buttonStyle(.plain).font(.system(size:13,weight:.medium)).padding(.horizontal,12).frame(height:40).surface(8)
+                Divider().frame(height:16)
+                RowAction("Exit selection","xmark") { endSelection() }
+            }.font(.system(size:13,weight:.medium)).foregroundStyle(Ink.symbol)
+                .padding(.horizontal,8).frame(height:40).surface(8)
             ScrollView {
                 LazyVGrid(columns:[GridItem(cards ? .adaptive(minimum:300) : .flexible(),spacing:12)],spacing:8) {
                     ForEach(model.results) { item in
@@ -367,7 +465,7 @@ struct HostsView: View {
         tunnelData = try TunnelManager.shared.updating(tunnel,in:tunnels,using:hosts,start:start)
         ActivityLog.shared.record(.tunnels,editing ? "Updated tunnel" : "Created tunnel",tunnel.logTarget,.success)
         TunnelManager.shared.clearInactive(tunnel.id)
-        activeOnly = false
+        tunnelScope = .all
         tunnelQuery = ""
         if start {
             tabs.showTunnel(tunnel.id)
@@ -381,7 +479,7 @@ struct HostsView: View {
         editing = SavedConnection(location:Location(provider:provider,path:provider == .sftp ? "." : ""),favorite:favorites,group:group)
     }
     private func resetFilters() {
-        group = nil; kind = "All"; favorites = false; tabs.hostSearch = ""; failure = ""
+        group = nil; kind = "All"; favorites = false; closeFilter(); failure = ""
     }
     @State private var choosing = false
     @AppStorage("connections.cards") private var cards = false
@@ -403,7 +501,7 @@ struct HostsView: View {
     }
     private var header:some View {
         HStack(spacing:12) {
-            Text(forwarding ? "Port forwarding" : "Connections").pageTitle()
+            PageHeading(forwarding ? "Port forwarding" : "Connections",forwarding ? "arrow.left.arrow.right" : "rectangle.connected.to.line.below")
             Spacer()
             if forwarding {
                 if !tunnels.isEmpty || !visible.isEmpty {
@@ -414,12 +512,12 @@ struct HostsView: View {
                     Label("New tunnel",systemImage:"plus")
                 }.buttonStyle(ActionStyle())
             } else {
-                if !tabs.railVisible { SearchBox(text:$tabs.hostSearch,hint:"Search connections") }
                 if !fresh {
-                    DirectorySort(order:$order,data:$arrangementData,grouped:true)
-                    Button(selecting ? "Done" : "Select") {
+                    RowAction(selecting ? "Exit selection" : "Select connections","checklist",size:33) {
                         if selecting { endSelection() } else { selecting = true }
-                    }.buttonStyle(ActionStyle(primary:false))
+                    }.foregroundStyle(selecting ? Ink.mint : Ink.quiet)
+                        .background(selecting ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:8))
+                        .accessibilityAddTraits(selecting ? .isSelected : [])
                     DirectoryLayout(cards:$cards)
                 }
                 Button { choosing.toggle() } label: {
@@ -467,6 +565,26 @@ struct HostsView: View {
             .surface(9,color:Ink.panel)
             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(quickFocused ? Ink.mint : .clear).allowsHitTesting(false))
     }
+    // Keep filter text separate from the SSH draft. Return here never opens a session.
+    private var connectionFilter:some View {
+        HStack(spacing:10) {
+            Image(systemName:"magnifyingglass").foregroundStyle(Ink.mint)
+            TextField("Filter saved connections",text:$tabs.hostSearch)
+                .textFieldStyle(.plain).focused($filterFocused)
+                .task { findingConnections = true; filterFocused = true }
+            if !query.isEmpty {
+                RowAction("Clear search","xmark.circle.fill",size:24) {
+                    tabs.hostSearch = ""
+                    filterFocused = true
+                }.foregroundStyle(Ink.quiet)
+            }
+            Divider().frame(height:17)
+            Button("Done",action:closeFilter).buttonStyle(.plain).foregroundStyle(Ink.mint)
+                .keyboardShortcut(.cancelAction).help("Clear search and return to Quick SSH · Esc")
+        }.font(.system(size:13)).padding(.horizontal,15).frame(height:44)
+            .surface(9,color:Ink.panel)
+            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(filterFocused ? Ink.mint : .clear).allowsHitTesting(false))
+    }
     private func filters(_ model:HostDirectory) -> some View {
         HStack(spacing:10) {
             HStack(spacing:5) {
@@ -505,6 +623,17 @@ struct HostsView: View {
                     .padding(.horizontal,9).frame(height:30).background(favorites ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
             }.buttonStyle(.plain).fixedSize().help(favorites ? "Show all matching connections" : "Show only favorites")
                 .accessibilityAddTraits(favorites ? .isSelected : [])
+            Divider().frame(height:16)
+            HStack(spacing:3) {
+                RowAction("Filter saved connections · ⌘F","magnifyingglass") {
+                    findingConnections = true
+                    filterFocused = true
+                }.keyboardShortcut("f")
+                    .foregroundStyle(showingFilter ? Ink.mint : Ink.quiet)
+                    .background(showingFilter ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+                    .accessibilityAddTraits(showingFilter ? .isSelected : [])
+                DirectorySort(order:$order,data:$arrangementData,grouped:true)
+            }.fixedSize()
         }
     }
     private func star(_ item:DirectoryItem) -> some View {
@@ -548,7 +677,18 @@ struct HostsView: View {
         if group != nil { group = name }
     }
     @State private var tunnelQuery = ""
-    @State private var activeOnly = false
+    private enum TunnelScope { case all,active,project }
+    @State private var tunnelScope:TunnelScope = .project
+    @State private var projectRules:Project?
+    @ViewBuilder private func tunnelRow(_ tunnel:Tunnel,host:Host?,projectLink:ProjectLink?) -> some View {
+        if let projectLink {
+            TunnelRow(tunnel:tunnel,host:host,edit:{ projectRules = tabs.projectStore.find(tabs.projectID) },
+                      context:.project(projectLink),card:tunnelCards)
+        } else {
+            TunnelRow(tunnel:tunnel,host:host,edit:{ editingTunnel = tunnel },
+                      context:.directory(duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel }),card:tunnelCards)
+        }
+    }
     @ViewBuilder private var tunnelPage:some View {
         let arrangement = ConnectionArrangement.decode(tunnelArrangement)
         let saved = arrangement.sorted(tunnels,by:tunnelOrder,title:\.title)
@@ -568,8 +708,13 @@ struct HostsView: View {
                 return tunnel.matches(term,host:host)
             }
             let active = matches.filter { TunnelManager.shared.active($0.id) }
-            let showActive = activeOnly && !saved.isEmpty
-            let rows = showActive ? active : matches
+            let projectLinks = tabs.projectTunnels
+            let projectRows = matches.filter { tunnel in
+                projectLinks.first { $0.id == tunnel.id }?.matches(.tunnel(tunnel,hosts:servers)) == true
+            }
+            let showProject = tunnelScope == .project && !projectLinks.isEmpty && !saved.isEmpty
+            let showActive = tunnelScope == .active && !saved.isEmpty
+            let rows = showProject ? projectRows : showActive ? active : matches
             let linked = attached.filter { host in
                 guard let rule = host.forwarding else { return false }
                 return term.isEmpty || [host.title,host.address,rule.listen,rule.destination,rule.port,rule.kind.rawValue]
@@ -577,15 +722,18 @@ struct HostsView: View {
             }
             if !saved.isEmpty {
                 HStack(spacing:5) {
-                    ScopeButton("All tunnels",matches.count,selected:!activeOnly) { activeOnly = false }
-                    ScopeButton("Active",active.count,selected:activeOnly) { activeOnly = true }
+                    ScopeButton("All tunnels",matches.count,selected:!showActive && !showProject) { tunnelScope = .all }
+                    if !projectLinks.isEmpty {
+                        ScopeButton("This project",projectRows.count,selected:showProject) { tunnelScope = .project }
+                    }
+                    ScopeButton("Active",active.count,selected:showActive) { tunnelScope = .active }
                     Spacer()
                     DirectorySort(order:$tunnelOrder,data:$tunnelArrangement,grouped:false)
                 }
             }
-            if rows.isEmpty && (showActive || linked.isEmpty) {
+            if rows.isEmpty && (showProject || showActive || linked.isEmpty) {
                 EmptyResults(title:showActive && term.isEmpty ? "No active tunnels" : "No matching tunnels") {
-                    activeOnly = false
+                    tunnelScope = .all
                     tunnelQuery = ""
                 }
             } else {
@@ -601,11 +749,11 @@ struct HostsView: View {
                                     tunnelOrder = .manual
                                 }
                             }) { tunnel in
-                                TunnelRow(tunnel:tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
-                                    edit:{ editingTunnel = tunnel },duplicate:{ duplicate(tunnel) },remove:{ removingTunnel = tunnel },card:tunnelCards)
+                                tunnelRow(tunnel,host:tunnel.server ?? servers.first(where:{ $0.id == tunnel.hostID }),
+                                          projectLink:showProject ? projectLinks.first(where:{ $0.id == tunnel.id }) : nil)
                             }
                         }
-                        if !linked.isEmpty && !showActive {
+                        if !linked.isEmpty && !showActive && !showProject {
                             Text("Starts with SSH login").font(.headline).padding(.top,4)
                             LazyVGrid(columns:directoryColumns(tunnelCards),spacing:14) {
                                 ForEach(linked) { host in card(host) }
@@ -629,13 +777,13 @@ struct HostsView: View {
             header
             if forwarding {
                 tunnelPage.onChange(of:tabs.revealTunnel,initial:true) { _,id in
-                    if id != nil { activeOnly = false; tunnelQuery = "" }
+                    if id != nil { tunnelScope = .all; tunnelQuery = "" }
                 }.onChange(of:Set(TunnelManager.shared.runs.values.filter { $0.attention != nil }.map(\.tunnel.id))) { old,new in
-                    if new.contains(where:{ !old.contains($0) }) { activeOnly = false }
+                    if new.contains(where:{ !old.contains($0) }) { tunnelScope = .all }
                 }
             }
             else {
-                quickConnect
+                if showingFilter { connectionFilter } else { quickConnect }
                 if !failure.isEmpty { Text(failure).foregroundStyle(Ink.warning) }
                 if fresh {
                     Text("Add your first connection").font(.system(size:19,weight:.semibold)).padding(.top,10)
@@ -672,30 +820,27 @@ struct HostsView: View {
                     }
                 }
             }
-        }.padding(32)
+        }.pageInsets()
+        .sheet(item:$projectRules) { ProjectEditor(tabs:tabs,project:$0,section:.tunnels) }
         .sheet(item:$editingTunnel,onDismiss:{ copyInfo = nil }) { [copyInfo] item in
             TunnelEditor(draft:item,hosts:hosts,usedPorts:copies.usedPorts(except:item.id),
                 existing:tunnels.contains { $0.id == item.id },copying:copyInfo?.id == item.id,save:saveTunnel)
         }
-        .alert("Remove tunnel?",isPresented:Binding(get:{removingTunnel != nil},set:{ if !$0 { removingTunnel = nil } }),presenting:removingTunnel) { item in
+        .alert("Delete saved tunnel?",isPresented:Binding(get:{removingTunnel != nil},set:{ if !$0 { removingTunnel = nil } }),presenting:removingTunnel) { item in
             Button("Cancel",role:.cancel) {}
-            Button("Remove",role:.destructive) {
+            Button("Delete tunnel",role:.destructive) {
                 if let data = try? TunnelManager.shared.removing(item.id,from:tunnels) {
                     tunnelData = data
                     TunnelManager.shared.changed()
                     ActivityLog.shared.record(.tunnels,"Removed tunnel",item.logTarget,.success)
                 }
             }
-        } message: { _ in Text("This stops the tunnel and cancels any retry. The saved SSH host will stay in Connections.") }
+        } message: { _ in Text("This deletes the rule for all projects and stops the tunnel. The saved SSH host stays in Connections.") }
     }
     func choice(_ service:ConnectionKind,_ subtitle:String,action:@escaping ()->Void) -> some View {
         Button(action:action) {
             VStack(alignment:.leading,spacing:8) {
-                HStack {
-                    ConnectionMark(kind:service)
-                    Spacer()
-                    Image(systemName:"plus").foregroundStyle(Ink.quiet)
-                }.padding(.bottom,10)
+                ConnectionMark(kind:service).padding(.bottom,10)
                 Text(service.rawValue).font(.system(size:16,weight:.medium))
                 Text(subtitle).foregroundStyle(Ink.quiet).font(.system(size:13))
             }.padding(20).frame(maxWidth:.infinity,alignment:.leading).surface()
@@ -822,12 +967,6 @@ struct HostsView: View {
         }.surface(12).clipShape(RoundedRectangle(cornerRadius:12))
             .frame(maxHeight:.infinity,alignment:.top)
     }
-    private func rowAction(_ label:String,_ symbol:String,action:@escaping () -> Void) -> some View {
-        Button(action:action) {
-            Image(systemName:symbol).font(.system(size:14)).foregroundStyle(Ink.quiet)
-                .frame(width:30,height:30).contentShape(Rectangle())
-        }.buttonStyle(SidebarStyle()).help(label).accessibilityLabel(label)
-    }
     private func connectionRow(_ item:DirectoryItem,session:Session?) -> some View {
         let presentation = ConnectionSummary(item)
         func launch() {
@@ -859,10 +998,10 @@ struct HostsView: View {
                 HStack(spacing:4) {
                     Spacer(minLength:0)
                     if case .ssh(let host) = item {
-                        rowAction("Browse files","folder") { tabs.browse(host) }
-                        rowAction("Open terminal","terminal",action:launch)
+                        RowAction("Browse files on "+item.title,"folder") { tabs.browse(host) }
+                        RowAction("Open terminal for "+item.title,"terminal",action:launch)
                     } else {
-                        rowAction("Browse files","folder",action:launch)
+                        RowAction("Browse files on "+item.title,"folder",action:launch)
                     }
                     star(item)
                     itemMenu(item)
@@ -892,7 +1031,7 @@ struct HostsView: View {
         let session = linked.last(where:{ !$0.closed }) ?? linked.last
         return VStack(spacing:14) {
         HStack {
-            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),.ssh,system:host.system) { tabs.connect(host) }
+            tile(host.title,host.address + (host.port.isEmpty ? "" : ":" + host.port),[host.system?.rawValue ?? "SSH",host.environment?.rawValue ?? "",host.group].filter { !$0.isEmpty }.joined(separator:"  ·  "),.ssh,system:host.system) { tabs.connect(host) }
             star(.ssh(host))
             itemMenu(.ssh(host))
         }
@@ -913,24 +1052,18 @@ struct HostsView: View {
             }.buttonStyle(.plain).help("Edit forwarding")
         }
         Divider()
-        HStack(spacing:12) {
+        HStack(spacing:6) {
+            if let session { SessionControls(session:session) }
+            else { Spacer(minLength:0) }
             if !forwarding {
-                Button { tabs.browse(host) } label: {
-                    Label("Browse files",systemImage:"folder").foregroundStyle(Ink.white.opacity(0.9))
-                }.help("Browse this server using SFTP")
+                RowAction("Browse "+host.title+" using SFTP","folder",size:26) { tabs.browse(host) }
             }
-            Spacer(minLength:0)
             if let session {
-                Button { tabs.selected = session.id.uuidString } label: {
-                    Label("Terminal",systemImage:"terminal")
-                }
+                RowAction("Show terminal for "+host.title,"terminal",size:26) { tabs.showProjectTab(session) }
             } else {
-                Button { tabs.connect(host) } label: {
-                    Label(forwarding ? "Connect" : "Open terminal",systemImage:"terminal")
-                }
+                RowAction("Open terminal for "+host.title,"terminal",size:26) { tabs.connect(host) }
             }
-        }.buttonStyle(.plain).font(.system(size:13,weight:.medium)).frame(height:24)
-        if let session { SessionControls(session:session).frame(height:24) }
+        }.font(.system(size:13,weight:.medium)).frame(height:26)
         }.padding(18).surface()
         .contextMenu { itemActions(.ssh(host)) }
     }
@@ -946,7 +1079,7 @@ struct HostsView: View {
         HStack {
             Text(summary.detail).foregroundStyle(Ink.quiet)
             Spacer()
-            Button { open(entry) } label: { Label("Browse files",systemImage:"folder").foregroundStyle(Ink.white.opacity(0.9)) }.buttonStyle(.plain)
+            RowAction("Browse files on "+entry.name,"folder",size:26) { open(entry) }
         }.font(.system(size:13,weight:.medium)).frame(height:24)
         }.padding(18).surface()
         .contextMenu { itemActions(.file(entry)) }

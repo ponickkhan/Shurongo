@@ -91,7 +91,16 @@ struct HostEditor:View {
                         }.frame(width:202)
                     }
                     VStack(alignment:.leading,spacing:10) {
-                        Label("Connection",systemImage:"network").font(.headline)
+                        HStack {
+                            Label("Connection",systemImage:"network").font(.headline)
+                            Spacer()
+                            Picker("Environment",selection:$draft.environment) {
+                                Text("Unspecified").tag(nil as SessionEnvironment?)
+                                ForEach(SessionEnvironment.allCases.filter { $0 != .local },id:\.self) { item in
+                                    Text(item.rawValue).tag(Optional(item))
+                                }
+                            }.fixedSize()
+                        }
                         HStack(spacing:12) {
                             field("Hostname or IP address","server.example.com or SSH alias",$server,.server)
                             field("Port","22",$draft.port,.port).frame(width:94)
@@ -159,10 +168,33 @@ struct HostEditor:View {
     }
 }
 
+extension Session {
+    var canEndSSH:Bool { host != nil && (phase == .connected || phase == .connecting) }
+}
+
+// Attach confirmation to the exact session. If it exits while the alert is
+// open, the replacement in that slot must never receive the disconnect.
+struct EndSSHButton:View {
+    @ObservedObject var session:Session
+    @State private var confirming = false
+    var body:some View {
+        let connecting = session.phase == .connecting
+        RowAction((connecting ? "Cancel connection to " : "Disconnect from ")+session.title,
+                  connecting ? "xmark" : "power",size:26) {
+            if connecting { session.stop() } else { confirming = true }
+        }.foregroundStyle(Ink.quiet)
+            .alert("Disconnect from \(session.title)?",isPresented:$confirming) {
+                Button("Keep session",role:.cancel) {}
+                Button("Disconnect",role:.destructive) { session.stop() }
+            } message: {
+                Text("This ends the SSH session and any ports forwarded by it. Running commands may be interrupted. The tab stays available for reconnecting.")
+            }
+    }
+}
+
 struct SessionControls:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var session:Session
-    @State private var confirming = false
     var body:some View {
         HStack(spacing:8) {
             if session.phase == .disconnecting || session.phase == .connecting {
@@ -171,17 +203,11 @@ struct SessionControls:View {
             Text(session.label).foregroundStyle(session.phase.color).lineLimit(1)
             Spacer(minLength:4)
             if session.closed {
-                Button("Reconnect") { tabs.restart(session,focus:true) }.foregroundStyle(Ink.mint)
-            } else if session.phase != .disconnecting {
-                Button(session.phase == .connecting ? "Cancel" : "Disconnect") {
-                    if session.phase == .connecting { session.stop() } else { confirming = true }
-                }.foregroundStyle(Ink.white)
+                RowAction("Reconnect to "+session.title,"arrow.clockwise",size:24) { tabs.restart(session,focus:true) }.foregroundStyle(Ink.mint)
+            } else if session.canEndSSH {
+                EndSSHButton(session:session)
             }
-        }.font(.system(size:13,weight:.medium)).buttonStyle(.plain)
-            .alert("Disconnect from \(session.title)?",isPresented:$confirming) {
-                Button("Keep session",role:.cancel) {}
-                Button("Disconnect",role:.destructive) { session.stop() }
-            } message: { Text("Running commands may be interrupted. The terminal will remain available for reconnecting.") }
+        }.font(.system(size:13,weight:.medium))
     }
 }
 

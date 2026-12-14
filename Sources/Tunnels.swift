@@ -253,9 +253,13 @@ struct TunnelRow:View {
     let tunnel:Tunnel
     let host:Host?
     let edit:()->Void
-    let duplicate:()->Void
-    let remove:()->Void
+    enum Context {
+        case directory(duplicate:()->Void,remove:()->Void)
+        case project(ProjectLink)
+    }
+    let context:Context
     var card = false
+    @State private var stoppingShared:TunnelRun?
     @EnvironmentObject private var tabs:Tabs
     private var run:TunnelRun? { TunnelManager.shared.runs[tunnel.id] }
     private var status:String {
@@ -271,25 +275,41 @@ struct TunnelRow:View {
         if run?.attention != nil {
             Button("Dismiss issue") { TunnelManager.shared.clearInactive(tunnel.id) }
         }
-        Button("Edit tunnel…",action:edit).disabled(run?.active == true)
-        Button("Duplicate tunnel…",action:duplicate)
-        Button("Remove tunnel",role:.destructive,action:remove)
+        switch context {
+        case .directory(let duplicate,let remove):
+            Button("Edit tunnel…",action:edit).disabled(run?.active == true)
+            Button("Duplicate tunnel…",action:duplicate)
+            Button("Delete saved tunnel…",role:.destructive,action:remove)
+        case .project:
+            Button("Show in Port forwarding") { tabs.showTunnel(tunnel.id) }
+            Button("Edit project tunnels…",action:edit)
+        }
     }
     private var control:some View {
         HStack(spacing:8) {
             if let run,run.active {
-                Button(run.status == "Starting" ? "Cancel" : run.status == "Stopping…" ? "Stopping…" : "Stop") {
-                    TunnelManager.shared.stop(tunnel.id)
-                }.disabled(run.status == "Stopping…").accessibilityLabel("Stop tunnel "+tunnel.title)
+                let pending = run.status == "Starting"
+                RowAction((pending ? "Cancel connection to " : "Stop tunnel ")+tunnel.title,pending ? "xmark" : "stop.fill") {
+                    if run.owner != tabs.workspaceID { stoppingShared = run }
+                    else { TunnelManager.shared.stop(tunnel.id) }
+                }.disabled(run.status == "Stopping…")
             } else if host == nil {
-                Button("Edit",action:edit)
+                RowAction("Edit tunnel "+tunnel.title,"pencil",action:edit)
             } else {
-                Button(run?.attention != nil ? "Retry" : "Start") { tabs.startTunnel(tunnel) }
-                    .accessibilityLabel((run?.attention != nil ? "Retry tunnel " : "Start tunnel ")+tunnel.title)
+                let retry = run?.attention != nil
+                RowAction((retry ? "Retry tunnel " : "Start tunnel ")+tunnel.title,retry ? "arrow.clockwise" : "play.fill") {
+                    if case .project(let link) = context {
+                        guard tabs.projectTunnels.contains(link),let latest = ProjectCatalog.current().tunnel(link) else {
+                            tabs.issue = "The saved tunnel changed. Review it in Edit project tunnels."
+                            return
+                        }
+                        tabs.startTunnel(latest)
+                    } else { tabs.startTunnel(tunnel) }
+                }.foregroundStyle(Ink.mint)
             }
             Menu { actions } label: { Image(systemName:"ellipsis").frame(width:26,height:26) }
                 .rowOptions(tunnel.title)
-        }.buttonStyle(ActionStyle(primary:false)).fixedSize()
+        }.fixedSize()
     }
     private var identity:some View {
         HStack(spacing:10) {
@@ -316,7 +336,8 @@ struct TunnelRow:View {
         HStack(spacing:6) {
             Circle().fill(stateColor).frame(width:6,height:6)
             Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor).help(status)
-        }.lineLimit(1).accessibilityLabel(run?.running == true ? status : "SSH "+status)
+        }.fixedSize(horizontal:true,vertical:false).accessibilityElement(children:.ignore)
+            .accessibilityLabel(run?.running == true ? status : "SSH "+status)
     }
     @ViewBuilder private var summary:some View {
         if card {
@@ -327,7 +348,7 @@ struct TunnelRow:View {
             HStack(spacing:12) {
                 identity.frame(minWidth:120)
                 TunnelRoute(tunnel:tunnel).frame(minWidth:222,maxWidth:.infinity,alignment:.leading)
-                state.frame(width:98,alignment:.leading)
+                state.frame(minWidth:98,alignment:.leading)
                 control
             }.frame(height:48)
         }
@@ -335,13 +356,17 @@ struct TunnelRow:View {
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             summary.contentShape(Rectangle()).contextMenu { actions }
+            if let run,run.active,run.owner != tabs.workspaceID {
+                Text(run.owner == nil ? "Running in the menu bar" : "Shared with another workspace")
+                    .font(.callout).foregroundStyle(Ink.quiet)
+            }
             if let run,let child = run.child,child.phase == .starting,!run.recovering {
                 SSHStatus(run:child,compact:true).id(child.id).padding(.leading,card ? 0 : 35)
             }
             if let detail = run?.detail {
                 Label(detail,systemImage:run?.attention != nil ? "exclamationmark.circle" : "clock")
                     .foregroundStyle(run?.attention != nil ? Ink.warning : Ink.quiet)
-                    .font(.callout).padding(.leading,card ? 0 : 35)
+                    .font(.callout).fixedSize(horizontal:false,vertical:true).padding(.leading,card ? 0 : 35)
             }
             if tunnel.checksMySQL {
                 HStack {
@@ -354,13 +379,18 @@ struct TunnelRow:View {
                         }
                     }
                     Spacer()
-                    Button("Check MySQL") { TunnelManager.shared.check(tunnel.id) }
-                        .buttonStyle(ActionStyle(primary:false)).disabled(run?.running != true || run?.checking == true)
-                        .help("Read the greeting once, without signing in or running SQL. The server may log the connection.")
-                        .accessibilityLabel("Check MySQL for "+tunnel.title)
+                    RowAction("Check MySQL for "+tunnel.title+" · Read the server greeting once without signing in. The server may log this connection.","waveform.path.ecg") {
+                        TunnelManager.shared.check(tunnel.id)
+                    }.disabled(run?.running != true || run?.checking == true)
                 }.font(.system(size:12.5)).padding(.leading,card ? 0 : 35)
             }
         }.padding(.horizontal,16).padding(.vertical,14).modifier(DirectoryHover())
+        .alert("Stop shared tunnel?",isPresented:Binding(get:{ stoppingShared != nil },set:{ if !$0 { stoppingShared = nil } }),presenting:stoppingShared) { pending in
+            Button("Cancel",role:.cancel) {}
+            Button("Stop tunnel",role:.destructive) {
+                if run === pending { TunnelManager.shared.stop(tunnel.id) }
+            }
+        } message: { _ in Text("Stopping “"+tunnel.title+"” disconnects everyone using this tunnel on this Mac. The saved rule stays available.") }
     }
 }
 
