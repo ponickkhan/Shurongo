@@ -22,7 +22,7 @@ for (const button of document.querySelectorAll('.command button')) {
 
 const root = document.documentElement;
 const hero = document.querySelector('.hero-art img');
-const files = { dark: hero.getAttribute('src'), light: hero.dataset.lightSrc };
+const overview = { dark: hero.getAttribute('src'), light: hero.dataset.lightSrc };
 const system = matchMedia('(prefers-color-scheme: dark)');
 const controls = document.querySelectorAll('[data-mode]');
 const features = document.querySelectorAll('[data-feature]');
@@ -38,10 +38,10 @@ function asset(name,extension) {
 const pending = new WeakMap();
 function paint(image) {
   const name = image.dataset.shot;
-  const url = name === 'files' ? files[root.dataset.theme] : asset(name,'png');
+  const url = name === 'overview' ? overview[root.dataset.theme] : asset(name,'png');
   pending.delete(image);
   if (image.getAttribute('src') === url) {
-    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    image.parentElement.href = image.src.startsWith('data:') ? 'overview.png' : image.src;
     return;
   }
   // Keep the current screenshot visible until the replacement is ready.
@@ -55,14 +55,14 @@ function paint(image) {
     if (pending.get(image) !== next) return;
     pending.delete(image);
     image.src = url;
-    image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    image.parentElement.href = image.src.startsWith('data:') ? 'overview.png' : image.src;
   };
   next.onerror = () => {
     if (pending.get(image) !== next) return;
     pending.delete(image);
-    if (!image.naturalWidth && name === 'files') {
-      image.src = url === files.light ? files.dark : files.light;
-      image.parentElement.href = image.src.startsWith('data:') ? 'files.png' : image.src;
+    // Leave the decoded image in place. The embedded overview works offline.
+    if (image === preview) {
+      document.querySelector('#caption').textContent = 'Preview unavailable. Try another view.';
     }
   };
   next.src = url;
@@ -71,6 +71,7 @@ function appearance() {
   root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
   controls.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.mode === preference)));
   document.querySelectorAll('[data-shot]').forEach(paint);
+  document.querySelectorAll('#watch,.replay').forEach(link => link.href = asset('tour','mp4'));
 }
 controls.forEach(b => b.addEventListener('click',() => {
   preference = b.dataset.mode;
@@ -98,13 +99,19 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
   description.textContent = enlarged.alt;
   modal.showModal();
 }));
-document.querySelector('#watch').addEventListener('click',() => {
-  video.src = asset('tour','mp4');
+document.querySelectorAll('#watch,.replay').forEach(link => link.addEventListener('click',event => {
+  if (event.metaKey || event.ctrlKey || !modal.showModal) return;
+  event.preventDefault();
+  video.poster = asset('projects','png');
+  video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Search and select connections, use ⌘K to find Port forwarding, see a MySQL greeting check, then explore Files, Share and Account. Sample data.';
+  description.textContent = 'Invoice service · Captioned walkthrough using sample data';
   modal.showModal();
   video.play().catch(() => {});
+}));
+video.addEventListener('error',() => {
+  if (!video.hidden) description.textContent = 'Video unavailable. Close this window and read the walkthrough below.';
 });
 modal.querySelector('.close').addEventListener('click',() => modal.close());
 modal.addEventListener('click',e => { if (e.target === modal) modal.close(); });
