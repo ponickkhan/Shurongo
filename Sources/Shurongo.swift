@@ -1,7 +1,7 @@
 import SwiftUI
 import Darwin
 
-#if !PROJECT_TEST
+#if !PROJECT_TEST && !OLONGHON_LAB
 @main
 #endif
 struct Shurongo: App {

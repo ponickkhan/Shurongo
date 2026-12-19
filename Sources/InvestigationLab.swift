@@ -1,0 +1,196 @@
+#if OLONGHON_LAB
+import AppKit
+import Darwin
+
+enum LabError: Error { case client, invalid, launch, service }
+
+private struct LabTarget: Codable, Equatable {
+    let Project, Kind, ID, Revision, Capability: String
+    static let scope = [
+        LabTarget(Project:"north", Kind:"server", ID:"app", Revision:"r1", Capability:"server.health"),
+        LabTarget(Project:"north", Kind:"log", ID:"sync-errors", Revision:"r2", Capability:"logs.search"),
+        LabTarget(Project:"north", Kind:"view", ID:"diagnostics", Revision:"r3", Capability:"jobs.history")
+    ]
+}
+private struct LabRequest: Decodable {
+    let ID: Int
+    let Scope: [LabTarget]?
+    let Target: LabTarget?
+}
+private struct LabBinding: Encodable { let Actor, Client, Project, Revision: String }
+private struct LabReply: Encodable {
+    let ID: Int
+    let Approved: Bool
+    let Binding: LabBinding?
+    let Rows: [[String:String]]?
+}
+
+// Run the actual Shurongo project model in an isolated process. The normal
+// workspace, auto-reconnect, updates and saved vault never initialize here.
+@main enum InvestigationLab {
+    @MainActor static func main() {
+        signal(SIGPIPE, SIG_IGN)
+        let args = CommandLine.arguments
+        #if OLONGHON_DIALOG_TEST
+        guard args.count == 4, ["test-allow","test-deny"].contains(args[3]) else { exit(2) }
+        #else
+        guard args.count == 3 else { exit(2) }
+        #endif
+        guard args[1] == "--investigate", args[2].hasPrefix("/"),
+              let client = try? InvestigationClient.current() else {
+            fputs("Shurongo requires a verified Claude Code or Codex parent.\n",stderr)
+            exit(3)
+        }
+        let folder = URL(fileURLWithPath:args[2], isDirectory:true)
+        // A launch consumes a fresh directory. Never reopen a previous session.
+        guard mkdir(folder.path, 0o700) == 0 else { exit(4) }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+        let project = Project(name:"North · disposable lab")
+        let gate = SessionGate()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.screensDidSleepNotification] {
+            workspace.addObserver(forName:name, object:nil, queue:.main) { _ in gate.end() }
+        }
+        DistributedNotificationCenter.default().addObserver(forName:NSNotification.Name("com.apple.screenIsLocked"),
+            object:nil, queue:.main) { _ in gate.end() }
+        let accepted = InvestigationApproval.present(client, project:project, folder:folder)
+        let decision = ["client":client.kind.rawValue, "decision":accepted ? "allowed":"denied",
+                        "project":project.id.uuidString, "verification":"signed-parent"]
+        do { try JSONEncoder().encode(decision).write(to:folder.appendingPathComponent("decision.json"),options:.withoutOverwriting) }
+        catch { exit(4) }
+        guard accepted, gate.live else { exit(5) }
+
+        signal(SIGTERM, SIG_IGN)
+        let termination = DispatchSource.makeSignalSource(signal:SIGTERM, queue:.global())
+        termination.setEventHandler { gate.end() }
+        termination.resume()
+        let timer = Timer.scheduledTimer(withTimeInterval:0.5, repeats:true) { _ in
+            if getppid() != client.pid { gate.end() }
+        }
+        DispatchQueue.global().async {
+            do {
+                try run(project, client, folder, gate)
+                exit(0)
+            } catch {
+                fputs("Shurongo investigation stopped.\n",stderr)
+                exit(6)
+            }
+        }
+        withExtendedLifetime((termination,timer)) { app.run() }
+        gate.end()
+    }
+
+    private static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate) throws {
+        let service = try InvestigationService()
+        defer { try? service.finish(folder) }
+        var project = chosen
+        let revision = try service.start(project:&project)
+        let binding = LabBinding(Actor:"uid-\(client.uid)", Client:client.label,
+                                 Project:project.id.uuidString, Revision:revision)
+        var pair = [Int32](repeating:-1,count:2)
+        guard socketpair(AF_UNIX,SOCK_STREAM,0,&pair) == 0 else { throw LabError.launch }
+        defer { gate.end(); close(pair[0]) }
+        let child: pid_t
+        do {
+            defer { close(pair[1]) }
+            try gate.attach(pair[0])
+            child = try launch(pair[1],folder.appendingPathComponent("audit").path)
+        }
+        var status: Int32 = 0
+        do {
+            try serve(pair[0],service,client,project,binding,gate,folder)
+        } catch {
+            gate.end()
+            kill(child,SIGTERM)
+            waitpid(child,&status,0)
+            throw error
+        }
+        guard waitpid(child,&status,0) == child, status == 0 else { throw LabError.invalid }
+    }
+
+    private static func serve(_ fd:Int32, _ service:InvestigationService, _ client:InvestigationClient,
+                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL) throws {
+        let channel = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
+        var frame = Data()
+        var buffer = [UInt8](repeating:0,count:4096)
+        var id = 1
+        while true {
+            let n = Darwin.read(fd,&buffer,4096)
+            if n == 0 { break }
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { throw LabError.invalid }
+            frame.append(contentsOf:buffer.prefix(n))
+            guard frame.count <= 8192 else { throw LabError.invalid }
+            guard frame.last == 10 else { continue }
+            let request = try JSONDecoder().decode(LabRequest.self,from:frame)
+            frame.removeAll(keepingCapacity:true)
+            guard gate.live, request.ID == id, try InvestigationClient.current() == client else { throw LabError.client }
+            let reply: LabReply
+            if id == 1 {
+                guard request.Scope == LabTarget.scope, request.Target == nil else { throw LabError.invalid }
+                reply = LabReply(ID:id,Approved:true,Binding:binding,Rows:nil)
+            } else {
+                guard id <= 4, request.Scope == nil, let t = request.Target,
+                      t.Project == binding.Project, t.Revision == binding.Revision,
+                      LabTarget.scope.contains(where:{ $0.Kind == t.Kind && $0.ID == t.ID && $0.Capability == t.Capability })
+                else { throw LabError.invalid }
+                let rows = try service.read(t.Capability,project:project)
+                // Finish before delivery. Some clients terminate the entire process
+                // group immediately after receiving the last permitted result.
+                if id == 4 { try service.finish(folder) }
+                reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
+            }
+            guard gate.live, try InvestigationClient.current() == client else { throw LabError.client }
+            var data = try JSONEncoder().encode(reply)
+            data.append(10)
+            try channel.write(contentsOf:data)
+            id += 1
+        }
+        guard id > 1, frame.isEmpty else { throw LabError.invalid }
+    }
+
+    private static func launch(_ socket: Int32, _ audit: String) throws -> pid_t {
+        guard let helper = Bundle.main.url(forAuxiliaryExecutable: "policy-mcp") else { throw LabError.launch }
+        var actions: posix_spawn_file_actions_t?
+        var attr: posix_spawnattr_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else { throw LabError.launch }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        guard posix_spawnattr_init(&attr) == 0 else { throw LabError.launch }
+        defer { posix_spawnattr_destroy(&attr) }
+        guard posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0,
+              posix_spawn_file_actions_addinherit_np(&actions, 0) == 0,
+              posix_spawn_file_actions_addinherit_np(&actions, 1) == 0,
+              posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
+              posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
+        var child: pid_t = 0
+        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup("shurongo-lab"), strdup(audit), nil]
+        defer { for arg in args { free(arg) } }
+        let environment: [UnsafeMutablePointer<CChar>?] = [nil]
+        guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }
+        return child
+    }
+
+}
+
+private final class SessionGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var socket: Int32?
+    private var ended = false
+    var live: Bool { lock.withLock { !ended } }
+    func attach(_ fd:Int32) throws {
+        try lock.withLock {
+            guard !ended else { throw LabError.invalid }
+            socket = fd
+        }
+    }
+    func end() {
+        lock.withLock {
+            ended = true
+            if let fd = socket { shutdown(fd,SHUT_RDWR); socket = nil }
+        }
+    }
+}
+#endif
