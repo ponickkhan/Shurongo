@@ -47,7 +47,7 @@ struct CommandPalette:View {
             commands.append(Command("cpu","Agents","Operations, Olonghon permissions and audit trail") {
                 tabs.selected = "Agents"
             })
-            commands.append(Command("slider.horizontal.3","MCP settings","Project access for Claude Code and Codex") {
+            commands.append(Command("slider.horizontal.3","MCP settings","Manage agents and project access") {
                 tabs.showMCPSettings = true
             })
             #endif

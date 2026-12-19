@@ -161,6 +161,16 @@ private struct InvestigationAudit: Decodable {
         objectWillChange.send()
     }
 
+    func removeClient(project: UUID, client: InvestigationClient.Kind) {
+        guard !busy, !ChatLinks.shared.busy, ProjectMCP.clients(project).contains(client),
+              let links = try? ChatLink.all(client), !links.contains(where:{ $0.project == project }) else { return }
+        // Keep rules and history while overriding any legacy saved preference.
+        UserDefaults.standard.set("removed",forKey:ProjectMCP.key(project,client))
+        let details = AgentEvent(project:project,agent:client.title,policy:.load(project,client))
+        journal.append("Agent removed",details)
+        objectWillChange.send()
+    }
+
     var busy: Bool { owner != nil }
     var canStop: Bool { busy && !stopped && gate?.live == true }
     func revoke(_ workspace: UUID? = nil, reason: String = "Workspace closed or changed") {

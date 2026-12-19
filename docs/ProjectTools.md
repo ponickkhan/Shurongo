@@ -1,17 +1,25 @@
 # Use project tools from chat
 
-Open a saved project and select **Agents**. Shurongo includes the permission engine. Sign in with Claude Code or Codex on your Mac once. You can keep using your regular chat or send a request from Agents.
+Open a saved project and select **Agents**. Select **Use Claude Code** or **Use Codex**. You only need the one you use. Install and sign in to that command-line app on your Mac. Shurongo checks the installation and signature, and the client handles account access. You can keep using your regular chat or send a request from Agents.
+
+## Set up a project
 
 1. Open **MCP settings** and choose **Connect…**. Select a trusted local MCP server executable that speaks stdio without startup arguments. Confirm the exact program. Discovery starts it with your macOS permissions. Only connect software you trust.
-2. Choose Claude Code or Codex. Shurongo lists the server's tools. Hover over a tool to inspect its original name and description. The read-only hint comes from the server.
+2. Shurongo lists the server's tools. Hover over a tool to inspect its original name and description. The read-only hint comes from the server.
 3. Choose **Allow** for routine calls where every valid input is acceptable. Keep sensitive operations on **Ask** to check the tool and inputs each time. **Block** hides the tool. Settings are separate for each project and client on this Mac.
 4. To keep using your usual chat, follow the steps below. To start a session inside Shurongo, describe the outcome you need in the request field and press ⌘Return. You can work in another tab during a run. Use **Revoke access** to stop additional calls. Check **Activity log** for the tools, decisions and result sizes. An uncertain outcome needs checking in the connected service before another attempt.
 
 The local preview includes a disposable project service in North. Choose **Try a request** to fill the composer. Allow **Queue Depth** and **Failed Builds** for the selected client, then send. The example reads two metrics. Leave **Replica Lag Seconds** on Ask and request the standby lag to see a one-time approval. **Worker lab** contains the earlier isolated SSH examples.
 
+## Manage agents
+
+Each project shows the agents you’ve added. To use a second one, choose **MCP settings → Add agent…**. When you have two, switch between their tabs in Agents. The access switch pauses an agent and keeps it visible. To remove it, unlink its folder first if necessary, then use **… → Remove from project…** beside the switch. Saved rules and activity stay on your Mac. Removing the last agent brings back setup.
+
+Projects from earlier previews keep clients with a saved rule, explicit access setting or linked folder. Installing a client alone never selects it.
+
 ## Use in existing chats
 
-1. Put Shurongo where you plan to keep it. Open **Agents → MCP settings → Use in existing chats**. Choose **Link folder…** beside Claude Code or Codex and select the exact folder you start that client in. Confirm **Link chats**. Repeat for the other client if you use both.
+1. Put Shurongo where you plan to keep it. Open **Agents → MCP settings → Use in existing chats**. Choose **Link folder…** for your agent and select the exact folder you start that client in. Confirm **Link chats**. Repeat for the other client if you use both.
 2. Reconnect MCP in your client or restart it once from the linked folder and resume your conversation. The link applies to every local chat started there by that client. A subfolder, a separate worktree or a replacement directory gets no access through this link.
 3. Quit the Shurongo workspace. With the North sample and the rules above, ask “Use Shurongo to check the mail queue depth.” Expect 7. Ask “How many seconds behind is the standby replica?” and inspect the one-time approval on your Mac.
 

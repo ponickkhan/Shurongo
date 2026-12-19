@@ -19,7 +19,11 @@ struct AgentsShortcut: View {
 
     private var detail: String {
         if model.owner == tabs.workspaceID { return model.clientName + " · " + model.state }
-        if let last = model.records.first(where:{ $0.project == item.id }) {
+        let configured = ProjectMCP.clients(item.id)
+        if configured.isEmpty { return "Choose an agent for this project" }
+        if let last = model.records.first(where:{ row in
+            row.project == item.id && configured.contains(where:{ $0.title == row.client })
+        }) {
             return "Last run · \(last.client) · \(last.outcome)"
         }
         return "Run operations or manage agent permissions"
@@ -53,7 +57,11 @@ struct AgentsPage: View {
     @State private var question = ""
     @FocusState private var enteringQuestion:Bool
     @State private var history = false
-    @AppStorage("olonghon.preferredClient") private var client = InvestigationClient.Kind.claude
+    @AppStorage("olonghon.preferredClient") private var preferred = InvestigationClient.Kind.claude
+    private var clients: [InvestigationClient.Kind] { ProjectMCP.clients(item.id) }
+    private var client: InvestigationClient.Kind {
+        clients.contains(preferred) ? preferred : (clients.first ?? preferred)
+    }
     private var enabled: Bool { ProjectMCP.enabled(item.id,client) }
     private var policy: InvestigationPolicy { .load(item.id,client) }
     private var running: Bool { model.owner == tabs.workspaceID }
@@ -70,8 +78,37 @@ struct AgentsPage: View {
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             header
+            if clients.isEmpty {
+                ScrollView {
+                    AgentSetup(project:item.id,choices:InvestigationClient.Kind.allCases)
+                        .frame(maxWidth:480).padding(.top,65).padding(.bottom,30)
+                }.scrollBounceBehavior(.basedOnSize).frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                configuredPage
+            }
+        }.padding(.horizontal,30).padding(.top,26).frame(maxWidth:1100)
+            .frame(maxWidth:.infinity).background(Ink.canvas)
+        #if OLONGHON_DIALOG_TEST
+        .onAppear { legacy = !WorkspaceTest.toolsOnly && CommandLine.arguments[1] != "--workspace-ui" }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("test.openHistory"))) { _ in history = true }
+        #endif
+        .onChange(of:item.id) { _,_ in question = ""; legacy = false }
+        .onChange(of:legacy) { _,_ in question = "" }
+        .onChange(of:clients) { _,_ in question = "" }
+        .onChange(of:client) { _,_ in question = "" }
+        .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
+    }
+
+    private var configuredPage: some View {
+        VStack(alignment:.leading,spacing:0) {
             HStack(spacing:12) {
-                AgentTabs(selection:$client).disabled(model.busy)
+                if clients.count > 1 {
+                    AgentTabs(selection:$preferred).disabled(model.busy)
+                } else {
+                    ClientMark(kind:client,size:20)
+                    Text(client.title).font(.system(size:14,weight:.semibold)).foregroundStyle(Ink.white)
+                        .frame(height:49)
+                }
                 Spacer()
                 #if OLONGHON_PREVIEW
                 if item.id == WorkspaceInvestigation.sampleID {
@@ -125,17 +162,8 @@ struct AgentsPage: View {
                     }.padding(.top,24).padding(.bottom,20).padding(.horizontal,2)
                 }.scrollBounceBehavior(.basedOnSize)
             }
-        }.padding(.horizontal,30).padding(.top,26).frame(maxWidth:1100)
-            .frame(maxWidth:.infinity).background(Ink.canvas)
-        #if OLONGHON_DIALOG_TEST
-        .onAppear { legacy = !WorkspaceTest.toolsOnly && CommandLine.arguments[1] != "--workspace-ui" }
-        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("test.openHistory"))) { _ in history = true }
-        #endif
+        }
         .task(id:item) { await discovery.refresh(item.id) }
-        .onChange(of:item.id) { _,_ in question = ""; legacy = false }
-        .onChange(of:legacy) { _,_ in question = "" }
-        .onChange(of:client) { _,_ in question = "" }
-        .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
     }
 
     private var blocked:Bool { workflow ? (inventory?.selection(policy).isEmpty ?? true) : InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
@@ -230,12 +258,16 @@ struct AgentsPage: View {
             }.buttonStyle(AgentButtonStyle(quiet:true)).help("Open this project in Activity log")
             Button { tabs.showMCPSettings = true } label: {
                 HStack(spacing:9) {
-                    MCPIndicator(status:model.mcpStatus(item.id,client))
+                    if clients.isEmpty {
+                        Text("MCP settings")
+                    } else {
+                        MCPIndicator(status:model.mcpStatus(item.id,client))
+                    }
                     Rectangle().fill(Ink.line).frame(width:1,height:14)
                     Image(systemName:"slider.horizontal.3")
                 }
             }.buttonStyle(AgentButtonStyle()).help("MCP settings for this project")
-                .accessibilityLabel("MCP settings · " + client.title + " · " + model.mcpStatus(item.id,client).rawValue)
+                .accessibilityLabel(clients.isEmpty ? "MCP settings" : "MCP settings · " + client.title + " · " + model.mcpStatus(item.id,client).rawValue)
                 .accessibilityIdentifier("agents.mcpSettings")
         }
     }

@@ -64,6 +64,7 @@ extension ChatHost {
         }
         var operation: AgentOperation { name.hasPrefix("tools-") ? .workflow : question != nil ? .custom : name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
     }
+    static var setupChecked = false
     static var installationChecked = false
     static var prompts = 0
     static let toolsOnly = ["--workspace-tools","--verify-tools-audit"].contains(CommandLine.arguments[1])
@@ -119,9 +120,19 @@ extension ChatHost {
         precondition(!InvestigationPlan.validQuestion(" \n") && !InvestigationPlan.validQuestion(String(repeating:"x",count:1001)))
         let id = UUID(), other = UUID()
         let mcpKey = ProjectMCP.key(id,.claude)
-        precondition(ProjectMCP.enabled(id,.claude))
+        precondition(ProjectMCP.clients(id).isEmpty && !ProjectMCP.enabled(id,.claude))
+        precondition(!ProjectMCP.enabled(id,.codex) && !ProjectMCP.enabled(other,.claude))
+        let defaults = UserDefaults.standard
+        let savedLinks = defaults.object(forKey:ChatLink.key(.codex))
+        let oldLink = try! ChatLink(project:id,url:output)
+        try! ChatLink.save([oldLink],.codex)
+        precondition(ProjectMCP.clients(id) == [.codex] && ProjectMCP.enabled(id,.codex))
+        WorkspaceInvestigation.shared.removeClient(project:id,client:.codex)
+        precondition(ProjectMCP.enabled(id,.codex))
+        defaults.set(savedLinks,forKey:ChatLink.key(.codex))
+        precondition(ProjectMCP.clients(id).isEmpty)
         UserDefaults.standard.set(Data("invalid".utf8),forKey:mcpKey)
-        precondition(!ProjectMCP.enabled(id,.claude) && ProjectMCP.enabled(id,.codex) && ProjectMCP.enabled(other,.claude))
+        precondition(!ProjectMCP.enabled(id,.claude) && !ProjectMCP.enabled(id,.codex) && !ProjectMCP.enabled(other,.claude))
         UserDefaults.standard.removeObject(forKey:mcpKey)
         let key = InvestigationPolicy.key(id,.claude)
         defer { UserDefaults.standard.removeObject(forKey:key) }
@@ -138,6 +149,7 @@ extension ChatHost {
                 for c in InvestigationRule.allCases {
                     let value = InvestigationPolicy(health:a,log:b,jobs:c)
                     value.save(id,.claude)
+                    precondition(ProjectMCP.clients(id) == [.claude] && ProjectMCP.enabled(id,.claude))
                     precondition(InvestigationPolicy.load(id,.claude) == value)
                     precondition(InvestigationPolicy.load(other,.claude) == .init())
                     precondition(InvestigationPolicy.load(id,.codex) == .init())
@@ -268,7 +280,12 @@ extension ChatHost {
         }
         verifyRules()
         for kind in InvestigationClient.Kind.allCases {
-            UserDefaults.standard.removeObject(forKey:ProjectMCP.key(WorkspaceInvestigation.sampleID,kind))
+            let id = WorkspaceInvestigation.sampleID
+            let ui = CommandLine.arguments[1] == "--workspace-ui"
+            if ui { UserDefaults.standard.removeObject(forKey:ProjectMCP.key(id,kind)) }
+            else { UserDefaults.standard.set("enabled",forKey:ProjectMCP.key(id,kind)) }
+            UserDefaults.standard.removeObject(forKey:InvestigationPolicy.key(id,kind))
+            UserDefaults.standard.removeObject(forKey:ChatLink.key(kind))
         }
         tabs = switcher.active
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
@@ -300,7 +317,7 @@ extension ChatHost {
         if index == 0 { capture("overview") }
         UserDefaults.standard.set(trial.client.rawValue,forKey:"olonghon.preferredClient")
         tabs.selected = "Agents"
-        if !toolsOnly {
+        if !toolsOnly && CommandLine.arguments[1] != "--workspace-ui" {
             WorkspaceInvestigation.shared.setPolicy(trial.policy,project:WorkspaceInvestigation.sampleID,client:trial.client)
         }
         clicked = false
@@ -310,27 +327,7 @@ extension ChatHost {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
             if index == 0 { capture("agents") }
             if CommandLine.arguments[1] == "--workspace-ui" {
-                WorkspaceInvestigation.shared.setPolicy(.init(),project:WorkspaceInvestigation.sampleID,client:trial.client)
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-                    capture("default")
-                    tabs.showMCPSettings = true
-                    Task { @MainActor in
-                        for _ in 0..<120 where !installationChecked { try? await Task.sleep(for:.milliseconds(100)) }
-                        guard installationChecked else { exit(10) }
-                        try? await Task.sleep(for:.milliseconds(400))
-                        captureSettings("mcp-settings")
-                        WorkspaceInvestigation.shared.setMCP(false,project:WorkspaceInvestigation.sampleID,client:.claude)
-                        DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                            captureSettings("mcp-disabled")
-                            tabs.showMCPSettings = false
-                            DispatchQueue.main.asyncAfter(deadline:.now()+0.65) {
-                                capture("mcp-off")
-                                WorkspaceInvestigation.shared.setMCP(true,project:WorkspaceInvestigation.sampleID,client:.claude)
-                                captureCompactLayout(tabs)
-                            }
-                        }
-                    }
-                }
+                Task { @MainActor in await captureAgentChoices(tabs) }
                 return
             }
             if toolsOnly {
@@ -353,6 +350,63 @@ extension ChatHost {
             WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation,question:trial.question)
         }
     }
+    static func captureAgentChoices(_ tabs: Tabs) async {
+        let id = WorkspaceInvestigation.sampleID
+        let model = WorkspaceInvestigation.shared
+        func settle() async { try? await Task.sleep(for:.milliseconds(650)) }
+        func settings() async {
+            installationChecked = false
+            tabs.showMCPSettings = true
+            for _ in 0..<120 where !installationChecked { try? await Task.sleep(for:.milliseconds(100)) }
+            guard installationChecked else { exit(10) }
+            await settle()
+        }
+        for _ in 0..<180 where !setupChecked { try? await Task.sleep(for:.milliseconds(100)) }
+        precondition(setupChecked && ProjectMCP.clients(id).isEmpty)
+        await settle()
+        capture("choose-agent")
+        model.setMCP(true,project:id,client:.claude)
+        precondition(ProjectMCP.clients(id) == [.claude] && !ProjectMCP.enabled(id,.codex))
+        await settle()
+        capture("claude-only")
+        try? await Task.sleep(for:.milliseconds(200))
+        capture("default")
+        await settings()
+        captureSettings("mcp-settings")
+        model.setMCP(false,project:id,client:.claude)
+        precondition(ProjectMCP.clients(id) == [.claude] && !ProjectMCP.enabled(id,.claude))
+        await settle()
+        captureSettings("mcp-disabled")
+        tabs.showMCPSettings = false
+        await settle()
+        capture("mcp-off")
+        model.setMCP(true,project:id,client:.claude)
+        model.setMCP(true,project:id,client:.codex)
+        precondition(ProjectMCP.clients(id) == [.claude,.codex])
+        await settle()
+        capture("both-agents")
+        await settings()
+        captureSettings("both-settings")
+        model.setPolicy(InvestigationPolicy(health:.block),project:id,client:.claude)
+        model.removeClient(project:id,client:.claude)
+        precondition(ProjectMCP.clients(id) == [.codex] && !ProjectMCP.enabled(id,.claude))
+        precondition(InvestigationPolicy.load(id,.claude).health == .block)
+        await settle()
+        captureSettings("codex-settings")
+        tabs.showMCPSettings = false
+        await settle()
+        // Stored tab preference is still Claude here. It must fall back to Codex.
+        capture("codex-only")
+        model.removeClient(project:id,client:.codex)
+        precondition(ProjectMCP.clients(id).isEmpty)
+        await settle()
+        capture("after-removal")
+        model.setMCP(true,project:id,client:.codex)
+        await settle()
+        print("PASS setup, each single agent, pause, both, removal and saved rules")
+        captureCompactLayout(tabs)
+    }
+
     static func captureCompactLayout(_ tabs:Tabs) {
         // Only the separate UI test bundle uses these temporary settings.
         let appearance = Appearance.shared

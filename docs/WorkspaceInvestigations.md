@@ -1,6 +1,6 @@
 # Agents in the Shurongo workspace
 
-Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
+Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Choose **Use Claude Code** or **Use Codex** the first time you open Agents. One signed-in client is enough. Runs may incur usage.
 
 For automatic MCP discovery and linking a folder to your usual Claude Code or Codex CLI chat, see [Project tools](ProjectTools.md). Select **Worker lab** in the North preview for the earlier SSH examples below.
 
@@ -8,14 +8,14 @@ For automatic MCP discovery and linking a folder to your usual Claude Code or Co
 
 Open **Agents** and click the **MCP** indicator at the top right. You can also use **Shurongo → Project MCP Settings…** or search for **MCP settings** with ⌘K in a saved project.
 
-- Each switch applies to one client in this project on this Mac. Both start enabled for on-demand use. Turning a switch on never starts the client or changes the project’s Allow, Ask and Block rules.
+- Each switch applies to one client in this project on this Mac. New projects start with no agents selected. To configure a second client, choose **Add agent…**. Turning a switch on never starts the client or changes the project’s Allow, Ask and Block rules.
 - **Check installation** checks for the local executable and verifies its signature without launching it. It cannot check the provider login. Sign in separately through the client.
 - **Idle** means there is no active in-app run. Use the client switch to disable linked chats. **Connecting** covers startup and verification. **Awaiting approval** means access is still pending. **Active** means Olonghon has opened access for this run. The access strip stays visible when you change tabs.
 - **Revoke access** stops the current run. Turning the client **Off** also prevents future launches. A restart already dispatched cannot be recalled. Turning a client back on requires a new run. Activity log records changes and interrupted runs.
 
 ## Ask a question in Worker lab
 
-Open **Agents**, choose **Claude Code** or **Codex** and type a question. Click the arrow or press ⌘Return. Each send starts a fresh read-only session in the local lab. The agent chooses which available tools to call and in what order.
+Open **Agents → Worker lab** and type a question. Click the arrow or press ⌘Return. Each send starts a fresh read-only session in the local lab. The agent chooses which available tools to call and in what order.
 
 - Set **Worker health** to **Allow** and leave the other tools on **Ask**. Try “Is the worker online? Check health only.” A health read runs silently.
 - Set **Job history** to **Allow**. Ask “What error is in the sync log and what happened to that job?” Only the log needs your approval. Declining stops further reads. The audit still shows any earlier reads.
@@ -27,7 +27,7 @@ The lab supports app and worker health, the latest sync error and failed job his
 
 ## Try the shortcuts
 
-1. Select the **Claude Code** or **Codex** tab. The permissions on the right and the three most recent runs on the left follow that selection. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
+1. If you added two agents, select the tab for the agent you want to use. The permissions on the right and the three most recent runs on the left follow that selection. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
 2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**.
 3. Run **Check worker health**. It reads app and worker status without a prompt. This operation cannot read logs or job history even when the project allows them.
 4. For **Investigate nightly sync**, choose **Run allowed only** to use only health. Choose **Ask for 1 more…** to include the log. **Allow once** applies only to this new run. **Deny** cancels the request before any read. Neither decision changes the rules. Blocked sources stay out of the available tools.

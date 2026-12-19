@@ -1,16 +1,105 @@
 #if OLONGHON_WORKSPACE
 import SwiftUI
 
-// Connection eligibility is separate from the capabilities granted for a run.
-// Existing projects retain their on-demand behavior and their source rules.
+// Selection is explicit per project. Older previews had implicit switches,
+// so keep actual links and saved rules, never the mere presence of a CLI.
 enum ProjectMCP {
-    static func key(_ project: UUID, _ client: InvestigationClient.Kind) -> String {
+    typealias Kind = InvestigationClient.Kind
+
+    static func key(_ project: UUID, _ client: Kind) -> String {
         "olonghon.mcp.v1.\(project.uuidString).\(client.rawValue)"
     }
 
-    static func enabled(_ project: UUID, _ client: InvestigationClient.Kind) -> Bool {
-        guard let value = UserDefaults.standard.object(forKey:key(project,client)) else { return true }
-        return value as? String == "enabled"
+    static func linked(_ project: UUID, _ client: Kind) -> Bool {
+        (try? ChatLink.all(client).contains { $0.project == project }) == true
+    }
+
+    private static func state(_ project: UUID, _ client: Kind) -> String? {
+        let defaults = UserDefaults.standard
+        if let saved = defaults.object(forKey:key(project,client)) {
+            return (saved as? String) ?? "disabled"
+        }
+        if linked(project,client) || defaults.object(forKey:InvestigationPolicy.key(project,client)) != nil {
+            return "enabled"
+        }
+        return nil
+    }
+
+    static func clients(_ project: UUID) -> [Kind] {
+        Kind.allCases.filter {
+            guard let value = state(project,$0) else { return false }
+            return value != "removed"
+        }
+    }
+
+    static func enabled(_ project: UUID, _ client: Kind) -> Bool {
+        state(project,client) == "enabled"
+    }
+}
+
+struct AgentSetup: View {
+    let project: UUID
+    let choices: [InvestigationClient.Kind]
+    var didAdd: () -> Void = {}
+    @ObservedObject private var model = WorkspaceInvestigation.shared
+    @ObservedObject private var journal = AgentAudit.shared
+    @State private var checks: [InvestigationClient.Kind:InvestigationTransport.Installation] = [:]
+    @State private var refresh = 0
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            VStack(alignment:.leading,spacing:7) {
+                Text(choices.count > 1 ? "Choose your agent" : "Add another agent")
+                    .font(.system(size:21,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Text(choices.count > 1 ? "Pick the one you use for this project. You can add another later." :
+                        "Each agent has its own permissions and chat folder.")
+                    .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            }
+            VStack(spacing:0) {
+                ForEach(choices,id:\.self) { kind in
+                    if kind != choices.first { DirectoryDivider() }
+                    HStack(spacing:14) {
+                        ClientMark(kind:kind,size:28)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(kind.title).font(.system(size:15,weight:.semibold))
+                            Text(checks[kind]?.rawValue ?? "Checking installation…")
+                                .font(.callout).foregroundStyle(Ink.quiet)
+                        }
+                        Spacer()
+                        Button("Use " + kind.title) {
+                            model.setMCP(true,project:project,client:kind)
+                            if ProjectMCP.enabled(project,kind) { didAdd() }
+                        }.buttonStyle(AgentButtonStyle())
+                            .accessibilityIdentifier("agents.add." + kind.rawValue)
+                            .disabled(checks[kind] != .verified || journal.warning != nil || model.busy)
+                    }.padding(16)
+                }
+            }.directoryPanel()
+            if let warning = journal.warning {
+                Text(warning).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true)
+            }
+            Text("Install and sign in to your chosen command-line app on this Mac. Shurongo uses that sign-in.")
+                .lineSpacing(2).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            Button { refresh += 1 } label: {
+                Label("Check installation",systemImage:"arrow.clockwise")
+            }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(checks.isEmpty)
+        }
+        .task(id:refresh) {
+            checks = [:]
+            // An absent or slow second client must never delay the first.
+            await withTaskGroup(of:(InvestigationClient.Kind,InvestigationTransport.Installation).self) { group in
+                for kind in choices {
+                    group.addTask(priority:.userInitiated) { (kind,InvestigationTransport.installation(kind)) }
+                }
+                for await (kind,status) in group {
+                    if Task.isCancelled { return }
+                    checks[kind] = status
+                }
+            }
+            #if OLONGHON_DIALOG_TEST
+            if !Task.isCancelled { WorkspaceTest.setupChecked = checks.count == choices.count }
+            #endif
+        }
     }
 }
 
@@ -54,6 +143,11 @@ struct MCPSettings: View {
     @State private var refresh = 0
     @ObservedObject private var links = ChatLinks.shared
 
+    @State private var adding = false
+    @State private var removing: InvestigationClient.Kind?
+    private var clients: [InvestigationClient.Kind] { ProjectMCP.clients(project.id) }
+    private var remaining: [InvestigationClient.Kind] { InvestigationClient.Kind.allCases.filter { !clients.contains($0) } }
+    private var choosing: Bool { clients.isEmpty || (adding && !remaining.isEmpty) }
     private var hasRun: Bool { model.busy && model.lastProject == project.id }
 
     var body: some View {
@@ -62,10 +156,51 @@ struct MCPSettings: View {
                 Text("MCP settings").font(.system(size:21,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Text(project.name).font(.system(size:13)).foregroundStyle(Ink.quiet).lineLimit(1)
             }
+            if choosing {
+                AgentSetup(project:project.id,choices:remaining) { adding = false }
+                    .id(remaining)
+            } else {
+                settings
+            }
+            Rectangle().fill(Ink.line).frame(height:1)
+            HStack {
+                if !choosing {
+                    if !remaining.isEmpty {
+                        Button { adding = true } label: {
+                            Label("Add agent…",systemImage:"plus")
+                        }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(links.busy || model.busy)
+                    }
+                    Button { refresh += 1 } label: {
+                        Image(systemName:"arrow.clockwise")
+                    }.help("Check installation").accessibilityLabel("Check installation")
+                        .buttonStyle(AgentButtonStyle(quiet:true)).disabled(checks.isEmpty)
+                }
+                Spacer()
+                Button(adding ? "Back" : "Done") {
+                    if adding { adding = false } else { dismiss() }
+                }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+            }
+        }.padding(22).frame(width:530).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
+            .onAppear { links.message = nil }
+            .alert("Remove agent from this project?",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),presenting:removing) { kind in
+                Button("Remove",role:.destructive) {
+                    model.removeClient(project:project.id,client:kind)
+                    links.message = nil
+                }
+                Button("Cancel",role:.cancel) {}
+            } message: { kind in
+                Text("This stops access for " + kind.title + ". Saved rules and activity will be kept if you add it again.")
+            }
+    }
+
+    private var settings: some View {
+        VStack(alignment:.leading,spacing:18) {
             VStack(spacing:0) {
-                clientRow(.claude)
-                DirectoryDivider()
-                clientRow(.codex)
+                ForEach(clients,id:\.self) { kind in
+                    if kind != clients.first { DirectoryDivider() }
+                    clientRow(kind)
+                }
             }.directoryPanel()
             HStack {
                 VStack(alignment:.leading,spacing:4) {
@@ -108,33 +243,26 @@ struct MCPSettings: View {
                 Text("Use in existing chats").font(.headline)
                 Text("Link the folder you work in. Your project rules apply there even when Shurongo is closed.")
                     .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-                ForEach(InvestigationClient.Kind.allCases,id:\.self) { kind in chatRow(kind) }
+                ForEach(clients,id:\.self) { kind in chatRow(kind) }
                 if let message = links.message {
                     Text(message).foregroundStyle(Ink.quiet).font(.callout).fixedSize(horizontal:false,vertical:true)
                 }
             }
             .disabled(links.busy || model.busy)
-            Rectangle().fill(Ink.line).frame(height:1)
-            HStack {
-                Button { refresh += 1 } label: {
-                    Label(checks.isEmpty ? "Checking…" : "Check installation",systemImage:"arrow.clockwise")
-                }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(checks.isEmpty)
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
-            }
-        }.padding(22).frame(width:530).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
-            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
+        }
+            .id(clients)
             .task(id:refresh) {
                 checks = [:]
+                let configured = clients
                 let results = await Task.detached(priority:.userInitiated) {
-                    Dictionary(uniqueKeysWithValues:InvestigationClient.Kind.allCases.map {
+                    Dictionary(uniqueKeysWithValues:configured.map {
                         ($0,InvestigationTransport.installation($0))
                     })
                 }.value
                 if !Task.isCancelled {
                     checks = results
                     #if OLONGHON_DIALOG_TEST
-                    WorkspaceTest.installationChecked = results.count == InvestigationClient.Kind.allCases.count
+                    WorkspaceTest.installationChecked = results.count == configured.count
                     #endif
                 }
             }
@@ -143,8 +271,10 @@ struct MCPSettings: View {
     private func chatRow(_ kind:InvestigationClient.Kind)->some View {
         let link = (try? ChatLink.all(kind))?.first { $0.project == project.id }
         return HStack(spacing:10) {
-            ClientMark(kind:kind,size:18)
-            Text(kind.title).frame(width:88,alignment:.leading)
+            if clients.count > 1 {
+                ClientMark(kind:kind,size:18)
+                Text(kind.title).frame(width:88,alignment:.leading)
+            }
             if let link {
                 Text(link.folder).font(.callout).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(Ink.quiet).help(link.folder)
@@ -154,7 +284,7 @@ struct MCPSettings: View {
                     .disabled(!ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
                 Button("Unlink") { links.configure(project.id,kind,link:nil) }.buttonStyle(AgentButtonStyle(quiet:true))
             } else {
-                Spacer()
+                if clients.count > 1 { Spacer() }
                 Button("Link folder…") { links.link(project,kind) }.buttonStyle(AgentButtonStyle())
                     .disabled(checks[kind] != .verified || ProjectProvider.selected(project.id) == nil ||
                               !ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
@@ -181,6 +311,15 @@ struct MCPSettings: View {
             Toggle("Enable MCP for " + kind.title,isOn:enabled)
                 .toggleStyle(AgentSwitchStyle()).accessibilityIdentifier("mcp." + kind.rawValue)
                 .disabled(journal.warning != nil && !enabled.wrappedValue)
+            Menu {
+                if ProjectMCP.linked(project.id,kind) {
+                    Text("Unlink the folder before removing this agent.")
+                } else {
+                    Button("Remove from project…",role:.destructive) { removing = kind }
+                }
+            } label: { Image(systemName:"ellipsis") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Manage " + kind.title).disabled(links.busy || model.busy)
         }.padding(.horizontal,16).padding(.vertical,14)
     }
 }
