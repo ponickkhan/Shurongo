@@ -17,7 +17,7 @@ struct Desktop: View {
             .background(WorkspaceWindow(tabs:projects.active))
             .onAppear {
                 TransferBoard.shared.load()
-                #if OLONGHON_WORKSPACE
+                #if OLONGHON_PREVIEW
                 projects.mount(initial:openProject ?? WorkspaceInvestigation.sample())
                 #if OLONGHON_DIALOG_TEST
                 WorkspaceTest.begin(projects)

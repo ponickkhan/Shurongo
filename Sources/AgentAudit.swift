@@ -20,7 +20,9 @@ struct AgentEvent: Codable {
     var localUID = getuid()
 
     var rules: String {
-        DiagnosticSource.allCases.map { $0.title + " · " + policy[$0].rawValue }.joined(separator:"   /   ")
+        let tools = (policy.tools ?? [:]).sorted { $0.key < $1.key }.map { $0.key + " · " + $0.value.Mode.rawValue }
+        if operation == .workflow { return (tools + ["Other tools · Ask"]).joined(separator:"   /   ") }
+        return DiagnosticSource.allCases.map { $0.title + " · " + policy[$0].rawValue }.joined(separator:"   /   ")
     }
     var search: String {
         [project.uuidString,run?.uuidString ?? "",agent,rules,operation?.rawValue ?? "",

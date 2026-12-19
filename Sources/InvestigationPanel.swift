@@ -45,6 +45,11 @@ struct AgentsPage: View {
     @EnvironmentObject private var tabs: Tabs
     @ObservedObject private var model = WorkspaceInvestigation.shared
     @ObservedObject private var journal = AgentAudit.shared
+    @ObservedObject private var discovery = ProjectDiscovery.shared
+    @State private var legacy = false
+    private var inventory:ProjectInventory? { discovery.inventories[item.id] }
+    private var workflow:Bool { !legacy }
+    private var action:AgentOperation { workflow ? .workflow : .custom }
     @State private var question = ""
     @FocusState private var enteringQuestion:Bool
     @State private var history = false
@@ -68,8 +73,15 @@ struct AgentsPage: View {
             HStack(spacing:12) {
                 AgentTabs(selection:$client).disabled(model.busy)
                 Spacer()
-                Label("Disposable SSH lab",systemImage:"lock.shield")
+                #if OLONGHON_PREVIEW
+                if item.id == WorkspaceInvestigation.sampleID {
+                    Picker("Source",selection:$legacy) {
+                        Text("Project tools").tag(false)
+                        Text("Worker lab").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:193).disabled(model.busy)
+                }
                 Rectangle().fill(Ink.line).frame(width:1,height:13)
+                #endif
                 Label("5 min limit",systemImage:"timer")
             }.font(.callout).foregroundStyle(Ink.quiet)
                 .background(alignment:.bottom) { Rectangle().fill(Ink.line).frame(height:1) }
@@ -89,11 +101,15 @@ struct AgentsPage: View {
                         HStack(alignment:.top,spacing:area.size.width < 820 ? 22 : 34) {
                             VStack(alignment:.leading,spacing:0) {
                                 composer.padding(.bottom,24)
+                                if workflow {
+                                    serverStatus
+                                } else {
                                 Text("Shortcuts").font(.system(size:16,weight:.semibold)).frame(height:30)
                                     .accessibilityAddTraits(.isHeader)
-                                ForEach(AgentOperation.allCases.filter { $0 != .custom },id:\.self) { operation in
+                                ForEach(AgentOperation.allCases.filter { $0 != .custom && $0 != .workflow },id:\.self) { operation in
                                     operationRow(operation)
                                     Rectangle().fill(Ink.line).frame(height:1)
+                                }
                                 }
                                 recentRuns.padding(.top,25)
                             }.frame(maxWidth:.infinity,alignment:.leading)
@@ -101,7 +117,7 @@ struct AgentsPage: View {
                                 permissions
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
-                                    Text("Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
+                                    Text(workflow ? "Rules apply to chats started here. Direct connections outside Shurongo have separate access." : "Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
                                         .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                                 }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
                             }.frame(width:min(350,max(278,area.size.width*0.355)))
@@ -112,21 +128,24 @@ struct AgentsPage: View {
         }.padding(.horizontal,30).padding(.top,26).frame(maxWidth:1100)
             .frame(maxWidth:.infinity).background(Ink.canvas)
         #if OLONGHON_DIALOG_TEST
+        .onAppear { legacy = !WorkspaceTest.toolsOnly && CommandLine.arguments[1] != "--workspace-ui" }
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("test.openHistory"))) { _ in history = true }
         #endif
-        .onChange(of:item.id) { _,_ in question = "" }
+        .task(id:item) { await discovery.refresh(item.id) }
+        .onChange(of:item.id) { _,_ in question = ""; legacy = false }
+        .onChange(of:legacy) { _,_ in question = "" }
         .onChange(of:client) { _,_ in question = "" }
         .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
     }
 
-    private var blocked:Bool { InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
+    private var blocked:Bool { workflow ? (inventory?.selection(policy).isEmpty ?? true) : InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
     private var canSend:Bool {
         enabled && !model.busy && journal.warning == nil && !blocked && InvestigationPlan.validQuestion(question)
     }
 
     private func submit() {
         guard canSend else { return }
-        model.start(client,in:tabs,includeAsk:true,operation:.custom,question:question)
+        model.start(client,in:tabs,includeAsk:true,operation:action,question:question)
         question = ""
         enteringQuestion = false
     }
@@ -136,15 +155,15 @@ struct AgentsPage: View {
             HStack(spacing:8) {
                 Text("Ask \(client.title)").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("Read only").font(.callout).foregroundStyle(Ink.quiet)
+                Text(workflow ? "Project session" : "Read only").font(.callout).foregroundStyle(Ink.quiet)
             }.frame(height:26)
             HStack(alignment:.bottom,spacing:8) {
-                TextField("Lab question",text:$question,
-                          prompt:Text("Ask about the worker, sync log or jobs…").foregroundColor(Ink.quiet),
+                TextField("Project request",text:$question,
+                          prompt:Text(workflow ? "What would you like to do?" : "Ask about the worker, sync log or jobs…").foregroundColor(Ink.quiet),
                           axis:.vertical)
                     .textFieldStyle(.plain).font(.system(size:14)).lineLimit(2...5)
                     .focused($enteringQuestion).onSubmit(submit)
-                    .accessibilityLabel("Question about the lab")
+                    .accessibilityLabel("Project request")
                     .accessibilityIdentifier("agents.question")
                 Button(action:submit) {
                     Image(systemName:"arrow.up").font(.system(size:14,weight:.semibold))
@@ -155,13 +174,47 @@ struct AgentsPage: View {
             }.padding(12).background(Ink.panel,in:RoundedRectangle(cornerRadius:9))
                 .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(enteringQuestion ? Ink.mint : Ink.line) }
             Group {
-                if blocked { Text("Set a read tool to Allow or Ask to send a question.") }
+                if workflow && inventory == nil { Text("Connect a trusted tool server in MCP settings.") }
+                else if blocked { Text("Set a tool to Allow or Ask to send a request.") }
                 else if question.utf8.count > 1000 { Text("Shorten your question to 1,000 bytes or less.") }
-                else if running && model.plan?.operation == .custom { Text(model.state) }
+                else if running && model.plan?.operation == action { Text(model.state) }
+                else if workflow { Text("Your request and tool results go to \(client.title). Omit secrets.") }
                 else { Text("Your question and filtered results go to \(client.title). Omit secrets.") }
             }.font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-            if let result, result.operation == .custom {
+            if let result, result.operation == action {
                 runResult(result)
+            }
+        }
+    }
+
+    private var serverStatus:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text("Connected tools").font(.system(size:16,weight:.semibold))
+                Spacer()
+                Button { tabs.showMCPSettings = true } label: { Text("Manage…") }.buttonStyle(AgentButtonStyle(quiet:true))
+            }
+            if let error = discovery.errors[item.id] {
+                Text(error).foregroundStyle(Ink.warning)
+            } else if discovery.scanning.contains(item.id) {
+                ProgressView().controlSize(.small)
+            } else if let inventory {
+                HStack(spacing:12) {
+                    Image(systemName:"server.rack").font(.system(size:18)).foregroundStyle(Ink.symbol)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(inventory.provider.Checksum.isEmpty ? "Disposable project service" : URL(fileURLWithPath:inventory.provider.Command).lastPathComponent).fontWeight(.medium)
+                        Text("\(inventory.tools.count) discovered · \(inventory.selection(policy).count) available to \(client.title)").foregroundStyle(Ink.quiet).font(.callout)
+                    }
+                    Spacer()
+                    Button { Task { await discovery.refresh(item.id) } } label: { Image(systemName:"arrow.clockwise") }
+                        .buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy).help("Refresh tools")
+                }
+                if inventory.provider.Checksum.isEmpty {
+                    Button("Try a request") { question = "How many messages are in the mail queue and how many API builds failed?"; enteringQuestion = true }
+                        .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
+                }
+            } else {
+                Button("Connect a local MCP server…") { discovery.change(item.id) }.disabled(model.busy)
             }
         }
     }
@@ -253,7 +306,7 @@ struct AgentsPage: View {
 
     private func runResult(_ result:InvestigationRecord) -> some View {
         VStack(alignment:.leading,spacing:10) {
-            if result.operation == .custom, let question = model.lastQuestion {
+            if result.operation == .custom || result.operation == .workflow, let question = model.lastQuestion {
                 Text(verbatim:question).fontWeight(.medium).lineLimit(4).textSelection(.enabled)
                 Rectangle().fill(Ink.line).frame(height:1)
             }
@@ -270,7 +323,7 @@ struct AgentsPage: View {
         }
         switch plan.operation {
         case .health: return "Check the app and worker status."
-        case .custom: return "Choose tools as needed."
+        case .workflow, .custom: return "Choose tools as needed."
         case .investigation: return "Trace the failed nightly job."
         case .recovery: return "Restart only if offline. Verify with two checks."
         }
@@ -279,7 +332,7 @@ struct AgentsPage: View {
     private func operationIcon(_ operation: AgentOperation) -> some View {
         let name: String
         switch operation {
-        case .custom: name = "text.bubble"
+        case .workflow, .custom: name = "text.bubble"
         case .health: name = "waveform.path.ecg"
         case .investigation: name = "doc.text.magnifyingglass"
         case .recovery: name = "arrow.clockwise"
@@ -326,24 +379,46 @@ struct AgentsPage: View {
                 OlonghonMark()
                 Text("Tool permissions").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Reset to Ask") { model.setPolicy(.init(),project:item.id,client:client) }
+                Button("Reset to Ask") {
+                    var next = workflow ? policy : InvestigationPolicy()
+                    next.tools = workflow ? nil : policy.tools
+                    next.invalid = nil
+                    model.setPolicy(next,project:item.id,client:client)
+                }
                     .font(.callout).buttonStyle(.plain).foregroundStyle(Ink.mint)
                     .help("Reset to Ask for \(client.title)").accessibilityLabel("Reset to Ask")
                     .disabled(model.busy || policy == .init() || journal.warning != nil)
             }.frame(height:26).padding(.bottom,11)
             HStack(spacing:0) {
-                Text("Lab tool")
+                Text(workflow ? "Tool" : "Lab tool")
                 Spacer(minLength:0)
                 ForEach(InvestigationRule.allCases,id:\.self) { option in
                     Text(option.rawValue).frame(width:AgentRulePicker.columnWidth)
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:28)
-            ForEach(DiagnosticSource.allCases,id:\.self) { source in
+            if workflow {
+                ForEach(inventory?.tools ?? []) { tool in
+                    Rectangle().fill(Ink.line).frame(height:1)
+                    HStack(spacing:0) {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(tool.label).font(.system(size:13,weight:.medium)).lineLimit(2)
+                            Text(tool.ReadOnly ? "Read only¹" : "May make changes").font(.caption).foregroundStyle(tool.ReadOnly ? Ink.quiet : Ink.warning)
+                        }.help(tool.Name + "\n" + tool.Description)
+                        Spacer(minLength:0)
+                        AgentRulePicker(title:tool.Name,rule:Binding(get:{ policy[tool] },set:{ mode in
+                            var next = policy
+                            next[tool] = mode
+                            model.setPolicy(next,project:item.id,client:client)
+                        })).disabled(model.busy || journal.warning != nil)
+                    }.frame(minHeight:56)
+                }
+            }
+            ForEach(workflow ? [] : DiagnosticSource.allCases,id:\.self) { source in
                 Rectangle().fill(Ink.line).frame(height:1)
                 permission(source).frame(minHeight:48)
             }
             Rectangle().fill(Ink.line).frame(height:1).padding(.bottom,14)
-            Text("Olonghon checks each tool \(client.title) requests. Allow runs silently. Ask requires your approval.")
+            Text(workflow ? "Allow covers all valid inputs. Ask checks each call. Block hides the tool.\n\n¹ Reported by the connected server." : "Olonghon checks each tool \(client.title) requests. Allow runs silently. Ask requires your approval.")
                 .font(.callout).lineSpacing(2).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
         }
     }
@@ -388,6 +463,7 @@ private extension InvestigationRecord {
     }
     var summary: String {
         if noGrant { return "No access granted" }
+        if operation == .workflow { return "\(delivered) \(delivered == 1 ? "result" : "results") · \(bytes) B" }
         if operation == .recovery && outcome == "Completed" { return "1 restart · 2 probes passed" }
         if !confirmedClosed { return "Closure unconfirmed" }
         let count = reads.count == 1 ? "1 read" : "\(reads.count) reads"
@@ -396,7 +472,7 @@ private extension InvestigationRecord {
     var mode: String? {
         guard let prompted, let requested, !requested.isEmpty else { return nil }
         if prompted.isEmpty { return confirmedClosed ? "No prompt" : nil }
-        return operation == .custom && prompted.count > 1 ? "Asked \(prompted.count) times" : "Asked once"
+        return (operation == .custom || operation == .workflow) && prompted.count > 1 ? "Asked \(prompted.count) times" : "Asked once"
     }
     var explanation: String {
         switch outcome {
@@ -405,6 +481,10 @@ private extension InvestigationRecord {
         case "Recovery interrupted": return "The session ended before a restart was dispatched. Check the Activity log for details."
         case "Needs review": return "The restart may have reached the worker. Recovery is unconfirmed. Check the audit trail before taking further action."
         case "No evidence": return "No lab data was read. Ask about worker health, the sync log or job history. Use the restart shortcut for recovery."
+        case "Tool outcome unknown": return "The tool may have run. Check the service before trying again."
+        case "No tools used": return "The agent used no tools. Try a request supported by the connected service."
+        case "Tool session interrupted": return "Check the server and refresh the tool list. Review earlier calls in Activity log."
+        case "Denied" where operation == .workflow: return "Access was declined. Check Activity log for any earlier calls."
         case "Denied" where !reads.isEmpty: return "Further access was declined. Earlier reads are recorded in the audit trail."
         case "Denied": return "The request was declined or expired. No lab data was read."
         case "Client unavailable", "Could not verify client":
@@ -432,7 +512,7 @@ private struct InvestigationResult: View {
                 Text(row.date,style:.time).foregroundStyle(Ink.quiet)
             }.font(.callout)
             if let requested = row.requested, row.outcome == "Completed", row.operation != .recovery {
-                Text(requested.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" · "))
+                Text(row.operation == .workflow ? row.reads.joined(separator:" · ") : requested.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" · "))
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
             // Model output is plain selectable text. Do not create clickable links.
@@ -471,7 +551,7 @@ private struct PermissionRow: View {
             }
             Spacer(minLength:5)
             if let end = model.expires, model.canStop {
-                if model.plan?.operation != .recovery {
+                if model.plan?.operation != .recovery && model.plan?.operation != .workflow {
                     Text(model.plan?.operation == .custom
                          ? "\(model.reads.count) reads · \(model.plan?.sources.count ?? 0) max"
                          : "\(model.reads.count) of \(model.plan?.sources.count ?? 0) reads")
@@ -588,7 +668,7 @@ private struct InvestigationHistory: View {
                             (row.prompted ?? []).compactMap { DiagnosticSource(rawValue:$0)?.title }.joined(separator:", ") : ""))
                     }
                     if !row.reads.isEmpty {
-                        Text("Read from lab · " + row.reads.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" → "))
+                        Text(row.operation == .workflow ? "Tools · " + row.reads.joined(separator:" → ") : "Read from lab · " + row.reads.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" → "))
                     }
                     if let starts = row.workerStarts { Text("Worker starts recorded · " + String(starts)) }
                     if row.confirmedClosed { Text("Access closed · \(row.bytes) bytes authorized for \(row.client)") }

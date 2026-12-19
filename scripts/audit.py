@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
-APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {

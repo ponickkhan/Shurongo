@@ -2,6 +2,8 @@
 
 Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
 
+For automatic MCP discovery, see [Project tools](ProjectTools.md). Select **Worker lab** in the North preview for the earlier SSH examples below.
+
 ## MCP settings
 
 Open **Agents** and click the **MCP** indicator at the top right. You can also use **Shurongo → Project MCP Settings…** or search for **MCP settings** with ⌘K in a saved project.
@@ -61,7 +63,7 @@ Health and investigation remain read-only, with one read and 1 KiB of filtered r
 
 ## Build and verify
 
-Set `OLONGHON_SOURCE` to an Olonghon checkout at `37eddc8` or a compatible revision supporting `shurongo-dynamic`, `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
+Set `OLONGHON_SOURCE` to an Olonghon checkout at `c9efc03` or a compatible revision supporting `shurongo-dynamic`, `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
 
 ```sh
 open "$(./scripts/workspace-build.sh)"

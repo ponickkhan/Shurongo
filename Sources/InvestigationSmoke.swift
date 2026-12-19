@@ -18,6 +18,9 @@ import AppKit
         let expectedPrompt: [String]
         var question:String? {
             switch name {
+            case "tools-silent": return "Use the project tools to check the mail queue depth and failed builds for api. Report both counts. Only these two."
+            case "tools-ask","tools-denied","tools-revoke": return "Use the project tool to check replica lag for standby only. Report the seconds."
+            case "tools-blocked": return "Check the mail queue."
             case "dynamic-health": return "Is the worker currently online? Check health only."
             case "dynamic-pair": return "What error is in the sync log and what does job history say about that job? Use only those two sources."
             case "dynamic-denied": return "What error is in the sync log? Check only that log."
@@ -26,12 +29,22 @@ import AppKit
             default: return nil
             }
         }
-        var operation: AgentOperation { question != nil ? .custom : name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
+        var operation: AgentOperation { name.hasPrefix("tools-") ? .workflow : question != nil ? .custom : name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
     }
     static var installationChecked = false
     static var prompts = 0
+    static let toolsOnly = ["--workspace-tools","--verify-tools-audit"].contains(CommandLine.arguments[1])
     static let mcpOnly = ["--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1])
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
+        if toolsOnly {
+            return [
+                Trial(client:kind,policy:.init(),includeAsk:true,name:"tools-silent",outcome:"Completed",expectedScope:["queue_depth","failed_builds"],expectedPrompt:[]),
+                Trial(client:kind,policy:.init(),includeAsk:true,name:"tools-ask",outcome:"Completed",expectedScope:["replica_lag_seconds"],expectedPrompt:["replica_lag_seconds"]),
+                Trial(client:kind,policy:.init(),includeAsk:true,name:"tools-denied",outcome:"Denied",expectedScope:["replica_lag_seconds"],expectedPrompt:["replica_lag_seconds"]),
+                Trial(client:kind,policy:.init(),includeAsk:true,name:"tools-revoke",outcome:"Revoked",expectedScope:["replica_lag_seconds"],expectedPrompt:[]),
+                Trial(client:kind,policy:.init(),includeAsk:true,name:"tools-blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[])
+            ]
+        }
         let mixed = InvestigationPolicy(health:.allow,log:.ask,jobs:.block)
         let silent = InvestigationPolicy(health:.allow,log:.allow,jobs:.allow)
         let pair = ["server.health","logs.search"]
@@ -134,11 +147,15 @@ import AppKit
                 $0.audit?.run == row.id && $0.audit?.project == row.project && $0.audit?.agent == row.client &&
                 $0.audit?.operation == row.operation
             })
-            let local = timeline.filter { $0.action.hasPrefix("Read locally") }
+            let local = timeline.filter { $0.action.hasPrefix(row.operation == .workflow ? "Result authorized" : "Read locally") }
             let authorized = timeline.filter { ($0.audit?.bytes ?? 0) > 0 }
             precondition(local.count == row.reads.count && authorized.count == row.delivered)
             precondition(authorized.reduce(0) { $0 + ($1.audit?.bytes ?? 0) } == row.bytes)
             precondition(timeline.filter { $0.action.hasPrefix("Asked for ") }.count == (row.prompted?.isEmpty == true ? 0 : 1))
+            if toolsOnly {
+                let dispatches = timeline.filter { $0.action.hasPrefix("Dispatch ·") }
+                precondition(dispatches.count == row.delivered)
+            }
             if row.outcome == "Revoked" {
                 precondition(timeline.contains { $0.action.contains("Stopped by operator") || $0.action.contains("MCP turned off") })
             }
@@ -171,7 +188,7 @@ import AppKit
         for question in cases.compactMap(\.question) {
             precondition(!text.contains(question) && !String(decoding:data,as:UTF8.self).contains(question))
         }
-        for privateValue in ["fixture-secret","private-customer","worker heartbeat lost","worker unavailable","/Users/","/private/","North · disposable lab"] {
+        for privateValue in ["fixture-secret","private-customer","worker heartbeat lost","worker unavailable","/Users/", "/private/","North · disposable lab"] {
             precondition(!text.contains(privateValue))
         }
         try json.write(to:output.appendingPathComponent("audit-export.json"))
@@ -198,14 +215,14 @@ import AppKit
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
+        guard CommandLine.arguments.count == 3, ["--workspace-tools","--verify-tools-audit","--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
         if CommandLine.arguments[1].hasPrefix("--verify-") {
             do { try verifyAudit() } catch { print(error); exit(8) }
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
                 let run = AgentAudit.shared.events.first(where:{
-                    mcpOnly ? $0.action.contains("MCP turned off") : $0.action.hasPrefix("Recovery verified")
+                    toolsOnly ? $0.action.hasPrefix("Result authorized") : mcpOnly ? $0.action.contains("MCP turned off") : $0.action.hasPrefix("Recovery verified")
                 })?.audit?.run
                 switcher.active.openAgentLog(run:run)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
@@ -250,7 +267,9 @@ import AppKit
         if index == 0 { capture("overview") }
         UserDefaults.standard.set(trial.client.rawValue,forKey:"olonghon.preferredClient")
         tabs.selected = "Agents"
-        WorkspaceInvestigation.shared.setPolicy(trial.policy,project:WorkspaceInvestigation.sampleID,client:trial.client)
+        if !toolsOnly {
+            WorkspaceInvestigation.shared.setPolicy(trial.policy,project:WorkspaceInvestigation.sampleID,client:trial.client)
+        }
         clicked = false
         prompts = 0
         print("Starting",trial.client.title,trial.name)
@@ -281,6 +300,23 @@ import AppKit
                 }
                 return
             }
+            if toolsOnly {
+                Task { @MainActor in
+                    let project = WorkspaceInvestigation.sampleID
+                    let discovery = ProjectDiscovery.shared
+                    for _ in 0..<120 where discovery.scanning.contains(project) { try? await Task.sleep(for:.milliseconds(100)) }
+                    guard let inventory = discovery.inventories[project],inventory.provider.Checksum.isEmpty,
+                          Set(inventory.tools.map(\.Name)) == ["queue_depth","failed_builds","replica_lag_seconds"] else { exit(18) }
+                    var policy = InvestigationPolicy()
+                    for tool in inventory.tools {
+                        policy[tool] = trial.name == "tools-blocked" ? .block :
+                          (tool.Name == "replica_lag_seconds" ? (trial.name == "tools-revoke" ? .allow : .ask) : trial.name == "tools-silent" ? .allow : .block)
+                    }
+                    WorkspaceInvestigation.shared.setPolicy(policy,project:project,client:trial.client)
+                    WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:true,operation:.workflow,question:trial.question)
+                }
+                return
+            }
             WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation,question:trial.question)
         }
     }
@@ -294,7 +330,11 @@ import AppKit
         UserDefaults.standard.set(InvestigationClient.Kind.codex.rawValue,forKey:"olonghon.preferredClient")
         let id = WorkspaceInvestigation.sampleID
         let saved = InvestigationPolicy.load(id,.codex)
-        WorkspaceInvestigation.shared.setPolicy(.init(health:.allow,log:.ask,jobs:.block,restart:.block),project:id,client:.codex)
+        var layout = InvestigationPolicy(health:.allow,log:.ask,jobs:.block,restart:.block)
+        for tool in ProjectDiscovery.shared.inventories[id]?.tools ?? [] {
+            layout[tool] = tool.Name == "queue_depth" ? .allow : tool.Name == "failed_builds" ? .block : .ask
+        }
+        WorkspaceInvestigation.shared.setPolicy(layout,project:id,client:.codex)
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
             capture("compact-light")
             if let size, let window = tabs.window { window.setFrame(NSRect(origin:window.frame.origin,size:size),display:true) }
@@ -331,6 +371,11 @@ import AppKit
             clicked = true
         }
     }
+    static func beforeDispatch() {
+        guard trial.name == "tools-revoke", let button = revokeButton, button.window != nil, button.isEnabled else { return }
+        button.performClick(nil)
+        clicked = true
+    }
     static func didDispatch() {
         if trial.name == "restart-stopped", let button = revokeButton, button.window != nil, button.isEnabled {
             button.performClick(nil)
@@ -347,7 +392,11 @@ import AppKit
         }
         ok = ok && row.prompted == trial.expectedPrompt
         ok = ok && prompts == (trial.expectedPrompt.isEmpty ? 0 : 1)
-        ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy
+        if !toolsOnly { ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy }
+        if toolsOnly && mode == "Completed" {
+            let result = WorkspaceInvestigation.shared.answer ?? ""
+            ok = ok && (trial.name == "tools-silent" ? result.contains("7") && result.contains("3") : result.contains("4"))
+        }
         switch mode {
         case "Completed":
             ok = ok && row.auditClosed == true && closed && cleaned && row.bytes > 0 && row.bytes <= 1024 * row.delivered
@@ -356,9 +405,13 @@ import AppKit
             } else {
                 ok = ok && row.delivered == trial.expectedScope.count && row.reads.sorted() == trial.expectedScope.sorted()
             }
+        case "Denied" where toolsOnly:
+            ok = ok && row.delivered == 0 && row.bytes == 0 && row.reads.isEmpty
         case "Needs review":
             ok = ok && clicked && closed && cleaned && row.workerStarts == 1 && row.reads == ["worker.preflight"]
             ok = ok && row.delivered == 0 && row.bytes == 0
+        case "Revoked" where toolsOnly:
+            ok = ok && clicked && row.reads.isEmpty && row.bytes == 0 && row.delivered == 0
         case "Revoked":
             ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
             if trial.operation == .recovery { ok = ok && row.workerStarts == 0 && row.reads == ["worker.preflight"] }
@@ -382,6 +435,7 @@ import AppKit
         index += 1
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
             capture(shot)
+            if toolsOnly { capture(shot + (row.client == "Codex" ? "-codex" : "-claude")) }
             if shot.hasPrefix("dynamic-") { capture(shot + "-" + (row.client == "Codex" ? "codex" : "claude")) }
             if shot == "restart" { capture(row.client == "Codex" ? "codex-restart" : "claude-restart") }
             next()

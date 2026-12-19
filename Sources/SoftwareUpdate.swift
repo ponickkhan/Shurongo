@@ -12,7 +12,7 @@ struct AutomaticUpdates:ViewModifier {
     }
 
     @MainActor private func check() {
-        #if OLONGHON_WORKSPACE
+        #if OLONGHON_PREVIEW
         return
         #else
         let updates = UpdateCenter.shared

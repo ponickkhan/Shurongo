@@ -41,7 +41,22 @@ struct InvestigationPolicy: Codable, Equatable {
     var jobs: InvestigationRule = .ask
     // Absence in a previous preview never confers write access.
     var restart: InvestigationRule?
-    static let blocked = Self(health:.block,log:.block,jobs:.block,restart:.block)
+    var tools:[String:ToolRule]?
+    var invalid:Bool?
+    static let blocked = Self(health:.block,log:.block,jobs:.block,restart:.block,invalid:true)
+    subscript(tool:ProjectTool) -> InvestigationRule {
+        get {
+            if invalid == true { return .block }
+            guard let saved = tools?[tool.Name] else { return .ask }
+            if saved.Mode == .block { return .block }
+            return saved.Digest == tool.Digest ? saved.Mode : .ask
+        }
+        set {
+            if tools == nil { tools = [:] }
+            tools?[tool.Name] = newValue == .ask ? nil : ToolRule(Digest:tool.Digest,Mode:newValue)
+            if tools?.isEmpty == true { tools = nil }
+        }
+    }
 
     subscript(source: DiagnosticSource) -> InvestigationRule {
         get {
@@ -79,6 +94,7 @@ struct InvestigationPolicy: Codable, Equatable {
 }
 
 enum AgentOperation: String, Codable, CaseIterable {
+    case workflow = "Project request"
     case custom = "Lab question"
     case health = "Check worker health"
     case investigation = "Investigate nightly sync"
@@ -86,6 +102,7 @@ enum AgentOperation: String, Codable, CaseIterable {
 
     var sources: [DiagnosticSource] {
         switch self {
+        case .workflow: return []
         case .health: return [.health]
         case .investigation, .custom: return [.health,.log,.jobs]
         case .recovery: return [.health,.restart]
@@ -93,6 +110,7 @@ enum AgentOperation: String, Codable, CaseIterable {
     }
     var prompt: String {
         switch self {
+        case .workflow: return "Use only the connected project tools to complete the user request."
         case .custom: return "Answer the user's question about the disposable North lab. This session is read only."
         case .recovery: return "Restart only the failed sync worker in the disposable North lab. Call worker.restart exactly once with empty arguments. Report only the verified outcome. Do not retry, replay jobs or call other tools."
         case .health: return "Check only the current app and worker health in the disposable North lab. Report both statuses."
@@ -102,13 +120,15 @@ enum AgentOperation: String, Codable, CaseIterable {
 }
 
 struct InvestigationPlan {
+    let inventory:ProjectInventory?
     let operation: AgentOperation
     let policy: InvestigationPolicy
     let allowed: [DiagnosticSource]
     let extra: [DiagnosticSource]
     let sources: [DiagnosticSource]
 
-    init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation) {
+    init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation, inventory:ProjectInventory? = nil) {
+        self.inventory = inventory
         self.operation = operation
         self.policy = policy
         if operation == .recovery && operation.sources.contains(where:{ policy[$0] == .block || (!includeAsk && policy[$0] == .ask) }) {
@@ -123,8 +143,12 @@ struct InvestigationPlan {
         !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && value.utf8.count <= 1000 && !value.contains("\0")
     }
 
-    var capabilities: [String] { sources.map(\.rawValue) }
+    var capabilities: [String] {
+        if operation == .workflow { return inventory?.selection(policy).keys.sorted() ?? [] }
+        return sources.map(\.rawValue)
+    }
     var budget: String {
+        if operation == .workflow { return "Up to 24 calls · 5 min" }
         if operation == .recovery { return "1 restart · 2 health checks · 5 min" }
         let n = sources.count
         return "\(n) \(n == 1 ? "read" : "reads") · \(n) KiB · 5 min"

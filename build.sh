@@ -39,6 +39,7 @@ else
   codesign --verify --strict "$helper"
   "$helper" --version
 fi
+bash scripts/agent-helpers.sh "$app" "${archs[@]}"
 compile_arch() {
   local arch="$1" target start=$SECONDS
   echo "Building Shurongo for ${arch}..."
@@ -46,7 +47,7 @@ compile_arch() {
   clang -O2 -target "$target" -c Sources/PTY.c -o "$tmp/$arch.o"
   swiftc -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -import-objc-header Sources/PTY.h "$tmp/$arch.o" -swift-version 5 -parse-as-library \
-    -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
+    -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
   swiftc -target "$target" -O -whole-module-optimization -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -swift-version 5 -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tools/Updater.swift -o "$tmp/update-$arch"
   echo "Built $arch in $((SECONDS-start))s"

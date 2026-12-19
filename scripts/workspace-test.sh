@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 umask 077
 bundle=${1:-$(./scripts/workspace-build.sh test)}
 mode=${2:-all}
-[[ "$mode" == all || "$mode" == mcp ]]
+[[ "$mode" == all || "$mode" == mcp || "$mode" == tools ]]
 [[ "$(basename "$bundle")" == ShurongoWorkspaceTest.app ]]
 codesign --verify --strict --deep "$bundle"
 /usr/bin/python3 -I Tests/InvestigationSSH.py "$bundle"
@@ -15,7 +15,7 @@ echo "$output"
 from pathlib import Path
 import subprocess,sys
 binary=Path(sys.argv[1])/"Contents/MacOS/Shurongo"
-test, verify = ("--workspace-mcp","--verify-mcp-audit") if sys.argv[3] == "mcp" else ("--workspace-test","--verify-agent-audit")
+test, verify = ("--workspace-tools","--verify-tools-audit") if sys.argv[3]=="tools" else ("--workspace-mcp","--verify-mcp-audit") if sys.argv[3] == "mcp" else ("--workspace-test","--verify-agent-audit")
 subprocess.run([binary,test,sys.argv[2]],timeout=720,check=True)
 subprocess.run([binary,verify,sys.argv[2]],timeout=45,check=True)
 PY

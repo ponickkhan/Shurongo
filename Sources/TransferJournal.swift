@@ -134,7 +134,7 @@ struct TransferJournalError:LocalizedError {
 // the entire folder. Sync file data before renaming each record into place.
 final class TransferJournal {
     static let root:URL = {
-        #if TESTING || OLONGHON_WORKSPACE
+        #if TESTING || OLONGHON_PREVIEW
         return fm.temporaryDirectory.appendingPathComponent("transfer-tests-"+UUID().uuidString)
         #else
         return fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Shurongo/Transfers")

@@ -62,7 +62,7 @@ extension Tunnel {
 
 @MainActor final class ActivityLog:ObservableObject {
     static let limit = 500
-    #if TESTING || OLONGHON_WORKSPACE
+    #if TESTING || OLONGHON_PREVIEW
     static let shared = ActivityLog(file:nil)
     #else
     static let shared = ActivityLog(file:fm.urls(for:.applicationSupportDirectory,in:.userDomainMask).first?

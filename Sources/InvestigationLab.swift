@@ -231,8 +231,8 @@ enum InvestigationLab {
         try gate.deliver(data,to:channel)
     }
 
-    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?, _ recovery:Bool, _ dynamic:Bool) throws -> pid_t {
-        guard let helper = Bundle.main.url(forAuxiliaryExecutable: "policy-mcp") else { throw LabError.launch }
+    static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?, _ recovery:Bool, _ dynamic:Bool, workflow:Bool = false) throws -> pid_t {
+        guard let helper = Bundle.main.url(forAuxiliaryExecutable: workflow ? "olonghon-mcp" : "policy-mcp") else { throw LabError.launch }
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw LabError.launch }
@@ -245,7 +245,7 @@ enum InvestigationLab {
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
-        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(dynamic ? "shurongo-dynamic" : recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
+        let args: [UnsafeMutablePointer<CChar>?] = workflow ? [strdup(helper.path),strdup("host"),nil] : [strdup(helper.path), strdup(dynamic ? "shurongo-dynamic" : recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
         defer { for arg in args { free(arg) } }
         let environment: [UnsafeMutablePointer<CChar>?] = [nil]
         guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }

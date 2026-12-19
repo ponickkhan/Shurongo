@@ -12,7 +12,7 @@ export COPYFILE_DISABLE=1
 umask 077
 mkdir -p build
 name=ShurongoWorkspace
-flags=(-D OLONGHON_WORKSPACE)
+flags=(-D OLONGHON_WORKSPACE -D OLONGHON_PREVIEW)
 case "${1:-manual}" in
     manual) ;;
     test) name=ShurongoWorkspaceTest; flags+=(-D OLONGHON_DIALOG_TEST) ;;
@@ -34,6 +34,7 @@ target="$(uname -m)-apple-macosx14.0"
 clang -target "$target" -c Sources/PTY.c -o "$root/pty.o"
 swiftc -target "$target" -Onone -whole-module-optimization -import-objc-header Sources/PTY.h "$root/pty.o" -swift-version 5 -parse-as-library \
     -module-name Shurongo "${flags[@]}" Sources/*.swift -o "$bin/Shurongo"
+(cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/olonghon-mcp" ./cmd/olonghon-mcp && go build -trimpath -o "$bin/project-service" ./examples/mcp-workflow)
 (cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/policy-mcp" ./examples/shurongo-investigation)
 (cd Tools/InvestigationLab && go build -trimpath -o "$bin/lab-ssh" . && go build -trimpath -o "$bin/investigation-relay" ./relay)
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -50,7 +51,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
-for item in "$bin/lab-ssh" "$bin/policy-mcp" "$bin/investigation-relay" "$app"; do
+for item in "$bin/olonghon-mcp" "$bin/project-service" "$bin/lab-ssh" "$bin/policy-mcp" "$bin/investigation-relay" "$app"; do
     codesign --force --options runtime --sign - "$item"
 done
 codesign --verify --strict --deep "$app"

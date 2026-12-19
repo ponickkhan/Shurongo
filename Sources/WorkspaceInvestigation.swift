@@ -67,6 +67,11 @@ private struct InvestigationAudit: Decodable {
     private var currentClient: InvestigationClient.Kind?
     private var requestedTools = [String]()
     private var declined = false
+    private var workflowBytes = 0
+    private var pendingTool:String?
+    private var dispatchedTool:String?
+    private var workflowFailed = false
+    private var workflowClosed = false
     private var prompted: [String] = []
     private var verifiedPID: Int32?
     private var restartAttempted = false
@@ -113,6 +118,10 @@ private struct InvestigationAudit: Decodable {
     func setPolicy(_ policy: InvestigationPolicy, project: UUID, client: InvestigationClient.Kind) {
         guard !busy else { return }
         let old = InvestigationPolicy.load(project,client)
+        for name in Set((old.tools ?? [:]).keys).union((policy.tools ?? [:]).keys).sorted() where old.tools?[name] != policy.tools?[name] {
+            let change = AgentEvent(project:project,agent:client.title,policy:policy,operation:.workflow,previous:old.tools?[name]?.Mode ?? .ask)
+            guard journal.append("\(name) · \(old.tools?[name]?.Mode.rawValue ?? "Ask") → \(policy.tools?[name]?.Mode.rawValue ?? "Ask")",change) else { return }
+        }
         for source in DiagnosticSource.allCases where old[source] != policy[source] {
             let change = AgentEvent(project:project,agent:client.title,policy:policy,source:source,previous:old[source])
             guard journal.append("\(source.title) · \(old[source].rawValue) → \(policy[source].rawValue)",change) else { return }
@@ -165,6 +174,7 @@ private struct InvestigationAudit: Decodable {
     private var valid: Bool {
         guard let tabs, let active, let currentClient, let plan, ProjectMCP.enabled(active.id,currentClient),
               InvestigationPolicy.load(active.id,currentClient) == plan.policy else { return false }
+        if plan.operation == .workflow, ProjectProvider.selected(active.id) != plan.inventory?.provider { return false }
         return tabs.workspaceID == owner && tabs.isForeground && tabs.projectID == active.id &&
             tabs.projectStore.find(active.id) == active
     }
@@ -177,9 +187,16 @@ private struct InvestigationAudit: Decodable {
         }
     }
     func start(_ kind: InvestigationClient.Kind, in tabs:Tabs, includeAsk: Bool, operation: AgentOperation = .investigation, question:String? = nil) {
-        guard (operation == .custom) == (question != nil), question.map(InvestigationPlan.validQuestion) ?? true else { return }
+        guard ([.custom,.workflow].contains(operation)) == (question != nil), question.map(InvestigationPlan.validQuestion) ?? true else { return }
         guard !busy, tabs.isForeground, let project = tabs.projectStore.find(tabs.projectID) else { return }
-        let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk,operation:operation)
+        let inventory = operation == .workflow ? ProjectDiscovery.shared.inventories[project.id] : nil
+        guard operation != .workflow || (inventory != nil && inventory?.provider == ProjectProvider.selected(project.id)) else { return }
+        let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk,operation:operation,inventory:inventory)
+        workflowBytes = 0
+        pendingTool = nil
+        dispatchedTool = nil
+        workflowFailed = false
+        workflowClosed = false
         self.plan = plan
         currentClient = kind
         prompted = []
@@ -215,7 +232,7 @@ private struct InvestigationAudit: Decodable {
             guard log("\(source.title) · \(decision)", plan.policy[source] == .block ? .stopped : .info,source:source)
                 else { finish(id,"Audit unavailable",nil,nil,nil); return }
         }
-        guard !plan.sources.isEmpty else { finish(id,"Blocked",nil,nil,nil); return }
+        guard !plan.capabilities.isEmpty else { finish(id,"Blocked",nil,nil,nil); return }
         connection = .starting
         state = "Verifying " + kind.title + "…"
         let runner: InvestigationTransport
@@ -250,14 +267,22 @@ private struct InvestigationAudit: Decodable {
                         }
                     }
                     guard self.valid, gate.live, (try? client.revalidate()) == true else { return false }
-                    let basis = operation == .custom ? "Check each tool on request" : plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
+                    let basis = operation == .custom || operation == .workflow ? "Check each tool on request" : plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
                     guard self.log(basis + " · " + plan.budget,.success) else { return false }
                     self.expires = Date().addingTimeInterval(300)
                     self.connection = .starting
-                    self.state = operation == .custom ? "Choosing lab tools…" : "Preparing access"
+                    self.state = operation == .workflow ? "Selecting project tools…" : operation == .custom ? "Choosing lab tools…" : "Preparing access"
                     return true
                 }
-                if accepted {
+                if accepted, let inventory {
+                    outcome = "Tool session interrupted"
+                    try InvestigationLab.workflow(inventory,rules:inventory.selection(plan.policy),client:client,transport:fd,gate:gate) { event in
+                        DispatchQueue.main.sync {
+                            self.handleTool(event,id:id,client:client,folder:runner.root)
+                        }
+                    }
+                    complete = true
+                } else if accepted {
                     outcome = operation == .recovery ? "Recovery interrupted" : "Investigation interrupted"
                     let grant = operation == .recovery ? RecoveryGrant(Run:id.uuidString,
                         Health:plan.policy.health.rawValue,Restart:plan.policy[.restart].rawValue,
@@ -305,6 +330,15 @@ private struct InvestigationAudit: Decodable {
             }
             let audit = try? JSONDecoder().decode(InvestigationAudit.self,from:Data(contentsOf:runner.root.appendingPathComponent("audit/events.json")))
             let actual = try? JSONDecoder().decode([String].self,from:Data(contentsOf:runner.root.appendingPathComponent("ssh-reads.json")))
+            if operation == .workflow {
+                DispatchQueue.main.sync {
+                    self.workflowClosed = complete
+                    let result = self.declined ? "Denied" : !complete || self.workflowFailed || self.dispatchedTool != nil || self.pendingTool != nil ? "Tool session interrupted" :
+                        self.reads.isEmpty ? "No tools used" : answer == nil ? "Answer unavailable" : "Completed"
+                    self.finish(id,result,self.reads,nil,answer)
+                }
+                return
+            }
             if operation == .recovery {
                 // Neither the model's answer nor a dispatch acknowledgment is proof.
                 if complete, let audit, audit.closed, audit.Events.first?.Session == id.uuidString,
@@ -333,6 +367,60 @@ private struct InvestigationAudit: Decodable {
             DispatchQueue.main.sync {
                 self.finish(id,outcome,actual,audit,answer)
             }
+        }
+    }
+
+    private func handleTool(_ event:WorkflowEvent,id:UUID,client:InvestigationClient,folder:URL)->Bool {
+        guard id == runID, valid, canStop, let active, let plan, let expires, expires > Date(),
+              !declined, !workflowFailed, let inventory = plan.inventory, let tool = inventory.tools.first(where:{ $0.Name == event.Name && $0.Digest == event.Digest }),
+              plan.policy[tool].rawValue == event.Mode, plan.policy[tool] != .block else { return false }
+        let name = event.Name
+        switch event.Phase {
+        case "request":
+            guard pendingTool == nil, dispatchedTool == nil, requestedTools.count < 24, let args = event.Arguments else { return false }
+            requestedTools.append(name)
+            if plan.policy[tool] == .ask {
+                guard args.utf8.count <= 512 else {
+                    workflowFailed = true
+                    log("Approval details too long · " + name,.stopped)
+                    return false
+                }
+                prompted.append(name)
+                connection = .approval
+                state = "Awaiting approval"
+                guard log("Asked for " + name) else { return false }
+                let details = "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
+                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name) else {
+                    declined = true
+                    log("Approval declined or expired",.stopped)
+                    return false
+                }
+            }
+            guard valid, canStop, expires > Date(), log("\(name) · " + (plan.policy[tool] == .ask ? "Approved once" : "Allowed by project"),.success) else { return false }
+            pendingTool = name
+            connection = .active
+            state = "Using " + tool.label
+            #if OLONGHON_DIALOG_TEST
+            WorkspaceTest.beforeDispatch()
+            #endif
+            return true
+        case "dispatch":
+            guard pendingTool == name, dispatchedTool == nil, log("Dispatch · " + name) else { return false }
+            pendingTool = nil
+            dispatchedTool = name
+            return true
+        case "result":
+            guard dispatchedTool == name, let bytes = event.Bytes, (1...16384).contains(bytes),
+                  log("Result authorized · " + name,.success,bytes:bytes) else { return false }
+            dispatchedTool = nil
+            workflowBytes += bytes
+            reads.append(name)
+            state = "Waiting for \(clientName)"
+            return true
+        default:
+            workflowFailed = true
+            log("Result withheld · " + name,.stopped)
+            return false
         }
     }
 
@@ -411,10 +499,15 @@ private struct InvestigationAudit: Decodable {
         gate?.end()
         let outcome: String
         let custom = plan?.operation == .custom
-        let closed = custom ? audit?.dynamicClosed : audit?.closed
+        let workflow = plan?.operation == .workflow
+        let closed = workflow ? workflowClosed : custom ? audit?.dynamicClosed : audit?.closed
         let recovery = plan?.operation == .recovery
         let starts = actual?.filter { $0 == "worker.started" }.count
-        if recovery && restartAttempted && (result != "Completed" || stopped) {
+        if workflow && dispatchedTool != nil {
+            outcome = "Tool outcome unknown"
+        } else if workflow && stopped {
+            outcome = "Revoked"
+        } else if recovery && restartAttempted && (result != "Completed" || stopped) {
             outcome = "Needs review"
         } else if stopped {
             outcome = audit == nil && expires == nil && reads.isEmpty ? "Cancelled" :
@@ -450,13 +543,14 @@ private struct InvestigationAudit: Decodable {
         if recovery, let starts {
             log("Lab removed · Worker starts recorded · \(starts)",source:.restart)
         }
-        let count = audit?.delivered.count ?? 0
+        if workflow, workflowClosed { log("Tool session closed") }
+        let count = workflow ? reads.count : audit?.delivered.count ?? 0
         let summary = recovery && outcome == "Completed" ? "Recovery verified · one start and two successful probes" : outcome == "Completed" ? "Completed · \(count) \(count == 1 ? "result" : "results") authorized" : outcome
         log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled","MCP off"].contains(outcome) ? .stopped : .failed)
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
-            reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
-            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:closed,
-            requested:outcome == "MCP off" ? [] : custom ? requestedTools : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
+            reads:workflow ? reads : (actual ?? []).filter { Self.titles[$0] != nil },delivered:count,
+            bytes:workflow ? workflowBytes : audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:closed,
+            requested:outcome == "MCP off" ? [] : (custom || workflow) ? requestedTools : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)

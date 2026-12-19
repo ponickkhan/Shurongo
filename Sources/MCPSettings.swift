@@ -49,6 +49,7 @@ struct MCPSettings: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = WorkspaceInvestigation.shared
     @ObservedObject private var journal = AgentAudit.shared
+    @ObservedObject private var discovery = ProjectDiscovery.shared
     @State private var checks: [InvestigationClient.Kind:InvestigationTransport.Installation] = [:]
     @State private var refresh = 0
 
@@ -65,6 +66,19 @@ struct MCPSettings: View {
                 DirectoryDivider()
                 clientRow(.codex)
             }.directoryPanel()
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Project tool server").fontWeight(.medium)
+                    if let provider = ProjectProvider.selected(project.id) {
+                        Text(provider.Checksum.isEmpty ? "Disposable project service" : URL(fileURLWithPath:provider.Command).lastPathComponent).foregroundStyle(Ink.quiet).lineLimit(1)
+                    } else { Text("No server connected").foregroundStyle(Ink.quiet) }
+                }
+                Spacer()
+                if ProjectProvider.selected(project.id)?.Checksum.isEmpty == false {
+                    Button("Disconnect") { discovery.change(project.id,disconnect:true) }
+                }
+                Button("Connect…") { discovery.change(project.id) }
+            }.disabled(model.busy || discovery.scanning.contains(project.id))
             if let warning = journal.warning {
                 Text(warning).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true)
             }
@@ -81,7 +95,7 @@ struct MCPSettings: View {
                     }
                     Text(model.state).foregroundStyle(Ink.quiet)
                     if model.canStop, let end = model.expires {
-                        Text((plan.operation == .custom ? "Available on request · " : "") + plan.sources.map(\.title).joined(separator:" · ")).font(.callout)
+                        Text(plan.operation == .workflow ? "Project tools active" : (plan.operation == .custom ? "Available on request · " : "") + plan.sources.map(\.title).joined(separator:" · ")).font(.callout)
                         HStack {
                             Text("Access expires").foregroundStyle(Ink.quiet)
                             Text(end,style:.time)
@@ -90,7 +104,7 @@ struct MCPSettings: View {
                 }.padding(14).directoryPanel()
             }
             VStack(alignment:.leading,spacing:14) {
-                note("bolt.horizontal.circle", "On demand", "Sign in on this Mac. Only runs started in Agents can connect to the disposable lab. Filtered results may go to the provider.")
+                note("bolt.horizontal.circle", "On demand", "Sign in on this Mac. Start a request from Agents to use project permissions. Tool results may go to the provider.")
                 note("shield.lefthalf.filled", "Project permissions", "Turning off a client stops its access and keeps your rules. It can’t undo a restart already sent.")
             }
             Rectangle().fill(Ink.line).frame(height:1)
