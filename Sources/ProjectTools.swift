@@ -135,8 +135,11 @@ struct WorkflowEvent:Decodable {
     let Arguments:String?
     let Bytes:Int?
     var requiresApproval = false
+    var riskReason = ""
+    var actionLabel:String?
+    var auditSuffix:String { riskReason.isEmpty ? "" : " · "+riskReason }
     var rejectionLabel:String {
-        Name == "project_action" ? "Blocked unavailable action or invalid input" : "Blocked unavailable action or invalid input · "+Name
+        Name == "project_action" ? "Blocked unavailable action or invalid input" : "Blocked unavailable action or invalid input · "+Name+auditSuffix
     }
     enum CodingKeys:String,CodingKey { case ID,Name,Digest,Mode,Phase,Arguments,Bytes }
 }
@@ -211,24 +214,36 @@ extension InvestigationLab {
                   rule.Mode.rawValue == event.Mode, rule.Mode != .block,
                   gate.live, try client.revalidate() else { throw LabError.invalid }
             var value:String?
-            var read:AgentRead?
+            var plan:AgentPlan?
             if let binding = bindings[event.Name] {
                 guard current(binding),let args = event.Arguments else { throw LabError.invalid }
+                guard let profile = expectedPolicy.resources else { throw LabError.invalid }
+                let env = binding.target.env
+                var decision:RiskDecision?
                 if binding.action.dynamic {
-                    guard let profile = expectedPolicy.resources else { throw LabError.invalid }
-                    let env = binding.target.env
-                    let candidate = try? binding.dynamicRead(args,scope:profile.scope(env))
-                    let effective = candidate?.effective(rule.Mode,policy:profile,env:env)
-                    guard let plan = candidate, effective != .block else {
+                    plan = try? binding.dynamicPlan(args,scope:profile.scope(env))
+                    decision = plan.map { OlonghonPolicy.evaluate($0,policy:profile,env:env) }
+                        ?? RiskDecision(.block,"Unsupported syntax")
+                    event.actionLabel = plan?.label
+                } else {
+                    let unit = try binding.service(args)
+                    if binding.action == .restart_failed && profile.changes(env).profile != .off {
+                        decision = OlonghonPolicy.recovery(unit,policy:profile,env:env)
+                    }
+                }
+                if let decision {
+                    event.riskReason = decision.reason
+                    if decision.mode == .block {
                         guard event.Phase == "request",pending == nil else { throw LabError.invalid }
-                        _ = decide(WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"rejected",Arguments:nil,Bytes:nil))
-                        try send(Reply(ID:id,Approved:false,Value:candidate == nil ? "unsupported" : "policy"))
+                        var denial = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"rejected",Arguments:nil,Bytes:nil)
+                        denial.riskReason = decision.reason
+                        _ = decide(denial)
+                        try send(Reply(ID:id,Approved:false,Value:binding.action.dynamic && plan == nil ? "unsupported" : "policy"))
                         id += 1
                         continue
                     }
-                    event.requiresApproval = effective == .ask
-                    read = plan
-                } else { _ = try binding.service(args) }
+                    event.requiresApproval = decision.mode == .ask
+                }
                 switch event.Phase {
                 case "request":
                     guard pending == nil else { throw LabError.invalid }
@@ -242,7 +257,7 @@ extension InvestigationLab {
                 switch event.Phase {
                 case "request": pending = (event.Name,args)
                 case "dispatch":
-                    value = try binding.execute(args,read:read,gate:gate) { current(binding) }
+                    value = try binding.execute(args,plan:plan,gate:gate) { current(binding) }
                 case "result": pending = nil
                 default: throw LabError.invalid
                 }

@@ -15,7 +15,7 @@ struct QueryScope:Codable,Equatable {
     }
 }
 
-struct AgentSelect {
+struct AgentSQL {
     private let tokens:[String]
     private let scope:QueryScope
     private var index = 0
@@ -163,6 +163,139 @@ struct AgentSelect {
         guard index == tokens.count else { throw LabError.invalid }
         return sql+" LIMIT "+String(limit)
     }
+    private mutating func name()throws ->String {
+        guard QueryScope.identifier(token) else { throw LabError.invalid }
+        let value = token
+        index += 1
+        return value
+    }
+    private mutating func literal()throws ->String {
+        guard token.hasPrefix("'") || token.first?.isNumber == true || ["true","false","null"].contains(token) else { throw LabError.invalid }
+        let value = token
+        index += 1
+        return value
+    }
+    private mutating func recordID()throws ->String {
+        guard let id = Int64(token), id > 0, String(id) == token else { throw LabError.invalid }
+        index += 1
+        return String(id)
+    }
+    private mutating func assignments(_ separator:String)throws ->[(String,String)] {
+        var pairs:[(String,String)] = []
+        repeat {
+            let column = try name()
+            guard column != "id", !pairs.contains(where:{ $0.0 == column }),pairs.count < 6 else { throw LabError.invalid }
+            try require("=")
+            pairs.append((column,try literal()))
+        } while eat(separator)
+        return pairs
+    }
+    mutating func plan()throws ->AgentPlan {
+        if token == "select" {
+            let sql = try compile()
+            return .sql(sql,scope)
+        }
+        let insert = eat("insert")
+        if insert { try require("into") }
+        else { try require("update") }
+        var table = try name()
+        if eat(".") {
+            guard table == scope.schema else { throw LabError.invalid }
+            table = try name()
+        }
+        var ids:[String] = [], values:[(String,String)] = [], previous:[(String,String)] = []
+        if insert {
+            try require("(")
+            try require("id")
+            var fields:[String] = []
+            try require(",")
+            repeat {
+                let field = try name()
+                guard field != "id",!fields.contains(field),fields.count < 6 else { throw LabError.invalid }
+                fields.append(field)
+            } while eat(",")
+            try require(")")
+            try require("values")
+            try require("(")
+            ids.append(try recordID())
+            for field in fields { try require(","); values.append((field,try literal())) }
+            try require(")")
+        } else {
+            try require("set")
+            values = try assignments(",")
+            try require("where")
+            try require("id")
+            if eat("=") { ids.append(try recordID()) }
+            else {
+                try require("in")
+                try require("(")
+                repeat {
+                    let id = try recordID()
+                    guard ids.count < 10, !ids.contains(id) else { throw LabError.invalid }
+                    ids.append(id)
+                } while eat(",")
+                try require(")")
+            }
+            if eat("and") {
+                previous = try assignments("and")
+                guard Set(previous.map{$0.0}) == Set(values.map{$0.0}) else { throw LabError.invalid }
+            }
+        }
+        _ = eat(";")
+        guard index == tokens.count else { throw LabError.invalid }
+        return .write(SQLChange(scope:scope,table:table,ids:ids,values:values,previous:previous,insert:insert))
+    }
+}
+
+// A positive integer primary key is checked on the database. Only explicit
+// IDs are permitted. A stale compare, missing ID or failed readback aborts
+// the entire transaction before COMMIT. No source SQL goes to the server.
+struct SQLChange {
+    let scope:QueryScope
+    let table:String
+    let ids:[String]
+    let values,previous:[(String,String)]
+    let insert:Bool
+    var guarded:Bool { !previous.isEmpty }
+    var fields:[String] { values.map { $0.0 } }
+    var count:Int { ids.count }
+    var relation:String { "\""+scope.schema+"\".\""+table+"\"" }
+    var predicate:String { "\"id\" IN ("+ids.joined(separator:", ")+")" }
+    func matches(_ pairs:[(String,String)])->String {
+        pairs.map { " AND \""+$0.0+"\" IS NOT DISTINCT FROM "+$0.1 }.joined()
+    }
+    var statement:String {
+        if insert {
+            let columns = fields.map { "\""+$0+"\"" }.joined(separator:", ")
+            return "INSERT INTO \(relation) (\"id\", \(columns)) VALUES (\(ids[0]), \(values.map{$0.1}.joined(separator:", ")))"
+        }
+        let changes = values.map { "\""+$0.0+"\" = "+$0.1 }.joined(separator:", ")
+        return "UPDATE ONLY \(relation) SET \(changes) WHERE "+predicate+matches(previous)
+    }
+    var input:String {
+        """
+        BEGIN;
+        SET LOCAL search_path = pg_catalog;
+        SET LOCAL standard_conforming_strings = on;
+        SET LOCAL statement_timeout = '2500ms';
+        SET LOCAL lock_timeout = '500ms';
+        SELECT "id" FROM ONLY \(relation) LIMIT 0;
+        SELECT 1 / count(*) FROM pg_class c
+        JOIN pg_index i ON i.indrelid=c.oid AND i.indisprimary AND i.indisvalid AND i.indnkeyatts=1
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=i.indkey[0] AND a.attname='id'
+        WHERE c.oid='\(relation)'::regclass AND c.relkind='r' AND NOT c.relispartition
+          AND NOT c.relhasrules AND NOT c.relhastriggers
+          AND a.atttypid IN ('int2'::regtype,'int4'::regtype,'int8'::regtype)
+          AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=current_user AND NOT rolsuper AND NOT rolbypassrls AND oid<>c.relowner);
+        WITH changed AS (\(statement) RETURNING "id")
+        SELECT 1 / (count(*) = \(count))::int FROM changed;
+        SELECT 1 / (count(*) = \(count))::int FROM ONLY \(relation) WHERE \(predicate)\(matches(values));
+        COMMIT;
+        SELECT 'committed \(count)';
+
+        """
+    }
+    var receipt:String { "1\n1\n1\ncommitted \(count)\n" }
 }
 
 // No free-form shell. Each stage has a fixed executable and an argument
@@ -237,16 +370,35 @@ struct AgentCommand {
         } else { command = pipeline }
     }
 }
-enum AgentRead {
+enum AgentPlan {
     case sql(String,QueryScope)
     case terminal(AgentCommand)
+    case write(SQLChange)
+    case service(ServiceChange)
+    var changes:Bool {
+        switch self {
+        case .write,.service:return true
+        default:return false
+        }
+    }
+    var label:String {
+        switch self {
+        case .write(let change):return change.insert ? "Insert a record" : "Update records"
+        case .service(let op):return op.verb.capitalized+" service"
+        case .sql:return "Read SQL"
+        case .terminal:return "Run diagnostics"
+        }
+    }
     var preview:String {
         switch self {
         case .sql(let sql,let scope):return "Database · "+scope.database+"\n"+sql
         case .terminal(let pipeline):return pipeline.preview
+        case .write(let change):return "Database · "+change.scope.database+"\n"+change.statement
+        case .service(let op):return op.preview
         }
     }
     var input:String? {
+        if case .write(let change) = self { return change.input }
         guard case .sql(let sql,_) = self else { return nil }
         return """
         BEGIN READ ONLY;
@@ -261,17 +413,25 @@ enum AgentRead {
     }
     var remote:String {
         switch self {
+        case .service(let op):return op.command
+        case .write(let change):
+            return "/usr/bin/env -i LC_ALL=C PGCLIENTENCODING=UTF8 /usr/bin/psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -d "+change.scope.database
         case .sql(_,let scope):
             return "/usr/bin/env -i LC_ALL=C PGCLIENTENCODING=UTF8 PGOPTIONS='-c default_transaction_read_only=on' /usr/bin/psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -d "+scope.database
         case .terminal(let pipeline):
             return pipeline.command
         }
     }
-    func effective(_ rule:InvestigationRule,policy:ResourcePolicy,env:SessionEnvironment)->InvestigationRule {
-        guard case .terminal(let pipeline) = self,let action = pipeline.inherits else { return rule }
-        let parent = policy[env,action]
-        if rule == .block || parent == .block { return .block }
-        return rule == .ask || parent == .ask ? .ask : .allow
+    func verified(_ data:Data)throws ->String? {
+        switch self {
+        case .write(let change):
+            guard data == Data(change.receipt.utf8) else { throw LabError.service }
+            return change.count == 1 ? "Committed and checked one row." : "Committed and checked \(change.count) rows."
+        case .service:
+            guard data == Data("1".utf8) else { throw LabError.service }
+            return "Command succeeded. Service is active."
+        default: return nil
+        }
     }
 }
 #endif
@@ -279,7 +439,7 @@ enum AgentRead {
 #if OLONGHON_WORKSPACE && OLONGHON_DIALOG_TEST
 func verifyDynamicReads()throws {
     func read(_ source:String)throws ->String {
-        var compiler = try AgentSelect(source,scope:QueryScope())
+        var compiler = try AgentSQL(source,scope:QueryScope())
         return try compiler.compile()
     }
     let result = try read("SELECT state, COUNT(*) AS total FROM jobs WHERE queue = 'mail' GROUP BY state ORDER BY total DESC LIMIT 5;")
@@ -300,16 +460,17 @@ func verifyDynamicReads()throws {
         precondition((try? AgentCommand(invalid)) == nil)
     }
     var policy = ResourcePolicy()
+    policy[.development,.terminal] = .allow
     policy[.development,.disk] = .block
     policy[.development,.uptime] = .ask
-    let disk = AgentRead.terminal(try AgentCommand("df -h /"))
-    let uptime = AgentRead.terminal(try AgentCommand("uptime -p"))
-    precondition(disk.effective(.allow,policy:policy,env:.development) == .block)
-    precondition(uptime.effective(.allow,policy:policy,env:.development) == .ask)
+    let disk = AgentPlan.terminal(try AgentCommand("df -h /"))
+    let uptime = AgentPlan.terminal(try AgentCommand("uptime -p"))
+    precondition(OlonghonPolicy.evaluate(disk,policy:policy,env:.development).mode == .block)
+    precondition(OlonghonPolicy.evaluate(uptime,policy:policy,env:.development).mode == .ask)
     let pipeline = try AgentCommand("uname -s | wc -l")
     precondition(pipeline.command.hasPrefix("/bin/bash -o pipefail -c "))
     precondition(policy[.production,.sql] == .block && policy[.production,.terminal] == .block)
-    precondition(policy[.staging,.sql] == .ask && policy[.development,.terminal] == .ask)
+    precondition(policy[.staging,.sql] == .ask && ResourcePolicy()[.development,.terminal] == .ask)
     policy[.development,.sql] = .allow
     policy.setScope(QueryScope(database:"ops",schema:"reports"),environment:.development)
     precondition(policy[.development,.sql] == .ask)

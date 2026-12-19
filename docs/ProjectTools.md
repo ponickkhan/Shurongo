@@ -17,11 +17,11 @@ Open a saved project and select **Agents**. Select **Use Claude Code** or **Use 
 | SQL reads and terminal diagnostics | Ask | Ask | Block |
 | Recover a failed service | Ask | Ask | Block |
 
-These are defaults after enabling access. **Allow** applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
+These are defaults after enabling access. With the change policy off, **Allow** for failed-service recovery applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
 
 ### Ask a question without adding another tool
 
-Choose **Agents → Action permissions**, select the environment and review the hosts. **SQL reads** and **Terminal diagnostics** each have one rule for that environment, project and agent. Enable access and reconnect your linked chat. Try “Use Shurongo to count jobs by state on staging” or “Show the five busiest processes on development by CPU.” The agent can compose a fresh request each time.
+Choose **Agents → Action permissions**, select the environment and review the hosts. **SQL** and **Terminal** each have one rule for that environment, project and agent. Enable access and reconnect your linked chat. Try “Use Shurongo to count jobs by state on staging” or “Show the five busiest processes on development by CPU.” The agent can compose a fresh request each time.
 
 ```sql
 SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state
@@ -33,11 +33,45 @@ ps -eo pid,comm,pcpu --sort=-pcpu | head -n 6
 
 **Ask** previews the destination and the compiled request. **Allow** skips that dialog for supported reads. A stricter disk, uptime or service status rule also applies to the corresponding terminal command, even inside a pipeline. For example, blocking disk usage stops `df -h / | head -n 1` even when terminal diagnostics are allowed. Unsupported input is refused before approval. The agent cannot supply an environment, database connection, or credentials.
 
-**PostgreSQL setup.** In **SQL scope…**, select an existing database and schema. The defaults are `postgres` and `agent_read`. Every enabled host in the selected environment uses these names. Changing the scope resets SQL Allow to Ask. Use a dedicated SSH login with a matching, restricted PostgreSQL role. The host needs `/usr/bin/psql` and passwordless local access through `/var/run/postgresql`. Shurongo does not provision roles, schemas or tables. Expose only reviewed views or tables and columns that this agent may share. Avoid untrusted functions, data types or views with side effects.
+**PostgreSQL setup.** In **SQL scope…**, select an existing database and schema. The defaults are `postgres` and `agent_read`. Every enabled host in the selected environment uses these names. Changing the scope turns off changes and resets SQL Allow to Ask. Use a dedicated SSH login with a matching, restricted PostgreSQL role. The host needs `/usr/bin/psql` and passwordless local access through `/var/run/postgresql`. Shurongo does not provision roles, schemas or tables. Expose only reviewed views or tables and columns that this agent may share. Avoid untrusted functions, data types or views with side effects.
 
-- SQL accepts one SELECT of up to 480 ASCII bytes. Use lowercase identifiers, optional AS aliases, comparisons, AND/OR, IS NULL, up to three equality joins (inner or left), count, sum, min, max, avg, GROUP BY, ORDER BY and LIMIT 1–25. Table names are bound to the selected schema. Shurongo rebuilds the query and sends it through standard input in a read-only transaction with a 2.5 second statement timeout. No writes, extra statements, arbitrary function calls or psql commands.
+- SQL accepts one SELECT of up to 480 ASCII bytes. Use lowercase identifiers, optional AS aliases, comparisons, AND/OR, IS NULL, up to three equality joins (inner or left), count, sum, min, max, avg, GROUP BY, ORDER BY and LIMIT 1–25. Table names are bound to the selected schema. Shurongo rebuilds the query and sends it through standard input in a read-only transaction with a 2.5 second statement timeout. This read path rejects extra statements, arbitrary function calls and psql commands.
 - Terminal accepts up to 384 ASCII bytes. Start with `uname`, `arch`, `nproc`, `free`, `date`, `uptime`, `df`, `ps -eo` with selected columns, or `systemctl is-active NAME.service`. Combine with up to four filters using pipes. Supported filters include `head -n N`, `tail -n N`, `sort`, `uniq`, `wc -l`, `grep -F WORD` and `cut -c RANGE`. Only selected options are accepted. The host needs the corresponding programs under `/usr/bin` and Bash for pipelines. No script execution, redirects, substitutions, file inputs or process argument listings.
 - Results go to the selected AI provider. Data is not automatically masked. The limits of 25 SQL rows and 4 KiB of output per call do not limit the cumulative amount shared over multiple calls. Oversized output is withheld. Activity records decisions and dispatches without recording the SQL scope, command, query or result text. The chat provider may retain the conversation.
+
+### Let Olonghon decide when to ask
+
+**Change policy starts Off**, including on upgrade. An old Allow for SQL or Terminal grants no new write access. The separate **Restart failed service** action retains its own permission when the change policy is off.
+
+1. Under **Agents → Action permissions**, choose the project environment. Check the hosts, agent and SQL scope. Choose the value beside **Change policy**.
+2. Choose a profile. List writable columns such as `jobs.state, jobs.queue` and service names such as `sync, scheduler`. An empty list permits no changes of that kind. Save. The same boundaries apply to every enabled host in this environment for the selected agent.
+3. Choose **Allow** for SQL or Terminal if you want Olonghon to decide when to prompt. The optional switch in the editor changes only the listed Ask rules to Allow and leaves blocked actions alone. **Ask** always requires a dialog, and **Block** always wins. Service changes also respect **Restart failed service** and **Service status**. Check these rules before enabling silent starts. A change profile also limits the older failed-service recovery action to the selected units.
+4. Reconnect the linked client when rules change. Ask “Use Shurongo to move job 42 from held to ready only if it's still held.” For a service, try “Use Shurongo to start sync.service on development and check that it is active.” Check **Activity log → Agents** for the decision and dispatch.
+
+| Profile | Local and development | Staging | Production |
+| --- | --- | --- | --- |
+| Protected | Ask for every change | Ask | Ask for a single update or service change |
+| Balanced | Automatic guarded update of one ID or service start | Ask | Same production limits |
+| Autonomous | Automatic guarded updates up to 10 IDs or service starts | Unavailable | Unavailable |
+| Custom | Choose 0–10 automatic IDs and automatic starts | Same controls | Same production limits |
+
+These are maximum permissions. Other supported changes require approval. Production blocks inserts and multi-ID updates. Thresholds apply to each statement independently. They do not impose a cumulative limit across calls, chats or clients. Use Protected where repeated small updates would be unsafe. Restoring defaults turns changes off. Changing the database or schema clears the change policy and resets SQL Allow to Ask.
+
+#### What can change
+
+```sql
+UPDATE jobs SET state = 'ready' WHERE id = 42 AND state = 'held'
+UPDATE jobs SET queue = 'fast' WHERE id IN (42, 43) AND queue = 'normal'
+INSERT INTO jobs (id, state) VALUES (44, 'held')
+```
+
+Send one statement per call. Use up to six approved fields, literal values, and an explicit positive integer ID or list of up to ten distinct IDs. Each changed field needs an expected old value for silent execution. Updates without an expected value and single-row inserts require review. No DELETE, DDL, arbitrary expressions or unbounded updates.
+
+Use a dedicated, non-owner PostgreSQL login without superuser or row-security bypass privileges. Grant only required reads and column-specific writes. Use reviewed ordinary tables with a single integer primary key named `id`, no rules or triggers, and trusted types, policies, constraints and defaults. Some foreign keys install triggers that make a table ineligible. The application checks the table, exact affected count and resulting field values inside the same transaction. A mismatch aborts the statement and transaction. Success requires a receipt after commit. If the connection drops, inspect the database before another attempt. There is no automatic retry or guarantee of exactly-once delivery.
+
+On Linux, `systemctl start sync.service`, `systemctl restart sync.service` and `systemctl reload sync.service` use the selected unit names only. Only starts may run automatically. The SSH account must already have the appropriate noninteractive access. A successful command requires a subsequent active-state check. This cannot establish application health. Shell scripts, redirects and unrecognized commands remain unavailable even after approval.
+
+Only requests routed through Shurongo are covered. The signed client supplies the request, and the saved connection determines its environment. The native Olonghon policy evaluates the compiled action before dispatch. Approval is tied to that request, destination and active policy. Results can reach your AI provider. Audit entries omit raw queries, command arguments, writable field names, service lists and row values.
 
 ### What discovery covers
 
@@ -69,7 +103,7 @@ Projects from earlier previews keep clients with a saved rule, explicit access s
 
 The link adds one local MCP entry to the chosen client's default user settings, named `shurongo` (`shurongo_preview` for the preview). The client starts a helper from the app on demand. No daemon or separate Olonghon installation is required. Each project can link one folder per client. Unlink before moving the app. Shurongo refuses to replace an unrelated registration with the same name.
 
-**Allow** runs without a Shurongo prompt. **Ask** opens a native dialog on the Mac. **Block** hides the tool. The client can still ask for its own approval. In the Shurongo composer, Codex hands off approval of the reserved project_action tool to Shurongo for that run. An independently launched noninteractive Codex client may refuse the action if it cannot show its own prompt. The location comes from the local client's working directory at connection time. The signed client and folder identify the project, not an individual person or conversation.
+**Allow** bypasses the routine prompt. The change policy or a stricter inherited rule can still require review. **Ask** opens a native dialog on the Mac. **Block** hides the tool. The client can still ask for its own approval. In the Shurongo composer, Codex hands off approval of the reserved project_action tool to Shurongo for that run. An independently launched noninteractive Codex client may refuse the action if it cannot show its own prompt. The location comes from the local client's working directory at connection time. The signed client and folder identify the project, not an individual person or conversation.
 
 To stop linked calls, turn off the client in **MCP settings** or choose **Unlink**. Unlinking the last folder removes the app's registration for that client. Changes to project access, rules or provider invalidate a connected session. Reconnect MCP to pick up the new selection. Locking or sleeping the Mac ends active sessions. Use **Activity log → Agents** to inspect chat decisions and dispatches. The run indicator and **Revoke access** in Agents control requests launched inside Shurongo.
 
@@ -91,3 +125,5 @@ The standard build compiles the bridge in ThirdParty/Olonghon and the private re
 Run `scripts/workspace-test.sh "$(scripts/workspace-build.sh test)" tools` for signed Claude Code and Codex sessions with synthetic inputs. Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)"` from the repository root to exercise both clients outside the workspace. Registration uses temporary profiles and the signed-in clients receive the same command for those runs only. Pass `--resources` to run signed clients against three disposable loopback SSH appliances per client, using synthetic metric replies and a real replacement test worker. This mode requires no live SSH server or production credentials. Pass `--workspace-resources` to test the same environment policy through the in-app composer with two signed-in clients. Both resource suites are restricted to disposable loopback targets in the test app. Pass `--resume-only` after the test app path to save and resume two new synthetic conversations in client history. This variant verifies that a chat started before linking can retain its context and use a newly connected tool. These checks use synthetic data and may incur provider usage. Run the suites separately. Only the isolated test build automatically exercises approval controls.
 
 For SQL and terminal reads, run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --dynamic`. This requires both signed-in clients, Docker Desktop and a cached `public.ecr.aws/docker/library/postgres:17-alpine` image. The temporary SSH endpoints accept exact compiled fixture requests and run equivalent Linux commands and SQL against synthetic data in a container with no network. The test checks development Allow, staging approval and refusal, production Block, a blocked disk pipeline, SSH receipts, journal privacy and cleanup. The fixture does not test the authentication configuration or installed programs of a real saved host.
+
+For changes, use the same command with `--risk` in place of `--dynamic`. Both clients use separate synthetic job IDs. A limited editor updates real records in an offline database. The test-only SSH server matches the exact compiled SQL, then runs it as the editor. It maps the approved systemctl command to a temporary worker process with two liveness probes. It does not run real systemd. The test compares the journal, independent SSH receipts and query results. It checks automatic development changes, staging approvals, refused restarts and rejected production batches. Approval button clicks are automated only in this isolated test build.

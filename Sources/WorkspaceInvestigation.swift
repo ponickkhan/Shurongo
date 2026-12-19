@@ -124,6 +124,9 @@ private struct InvestigationAudit: Decodable {
             for env in SessionEnvironment.allCases where before.scope(env) != after.scope(env) {
                 guard journal.append(env.rawValue+" · SQL scope changed",change) else { return }
             }
+            for env in SessionEnvironment.allCases where before.changes(env) != after.changes(env) {
+                guard journal.append(env.rawValue+" · Change policy · "+after.changes(env).profile.rawValue,change) else { return }
+            }
             if before.routes != after.routes {
                 guard journal.append("Project SSH access · "+String(after.routes.count)+" hosts",change) else { return }
             }
@@ -426,13 +429,13 @@ private struct InvestigationAudit: Decodable {
                 state = "Awaiting approval"
                 guard log("Asked for " + name) else { return false }
                 let details = tool.resource?.details(args,policy:plan.policy.resources) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
-                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:tool.resource?.action.label) else {
+                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:event.actionLabel ?? tool.resource?.action.label) else {
                     declined = true
                     log("Approval declined or expired",.stopped)
                     return false
                 }
             }
-            guard valid, canStop, expires > Date(), log("\(name) · " + (asks ? "Approved once" : "Allowed by project"),.success) else { return false }
+            guard valid, canStop, expires > Date(), log("\(name) · " + (asks ? "Approved once" : "Allowed by project")+event.auditSuffix,.success) else { return false }
             pendingTool = name
             connection = .active
             state = "Using " + tool.label

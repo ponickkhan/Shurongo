@@ -3,15 +3,15 @@ import Foundation
 import CryptoKit
 import Darwin
 
-// The saved host determines the environment. The model can request a read
+// The saved host determines the environment. The model can request an action
 // using a constrained language but cannot choose a policy or connection.
 enum ResourceAction:String,CaseIterable {
     case sql, terminal
     case uptime, disk, service_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
-        case .sql: return "SQL reads"
-        case .terminal: return "Terminal diagnostics"
+        case .sql: return "SQL"
+        case .terminal: return "Terminal"
         case .uptime: return "Host uptime"
         case .disk: return "Root disk usage"
         case .service_status: return "Service status"
@@ -39,11 +39,27 @@ struct ResourcePolicy:Codable,Equatable {
     var routes:Set<String> = []
     var overrides:[String:InvestigationRule] = [:]
     var scopes:[String:QueryScope]?
+    var changePolicies:[String:ChangePolicy]?
+    func changes(_ env:SessionEnvironment)->ChangePolicy { changePolicies?[env.rawValue] ?? ChangePolicy() }
+    mutating func setChanges(_ value:ChangePolicy,environment:SessionEnvironment) {
+        guard value.valid(environment) else { return }
+        if value.profile == .off {
+            if changes(environment).profile != .off && self[environment,.restart_failed] == .allow {
+                self[environment,.restart_failed] = .ask
+            }
+            changePolicies?[environment.rawValue] = nil
+            if changePolicies?.isEmpty == true { changePolicies = nil }
+        } else {
+            if changePolicies == nil { changePolicies = [:] }
+            changePolicies?[environment.rawValue] = value
+        }
+    }
     func scope(_ env:SessionEnvironment)->QueryScope { scopes?[env.rawValue] ?? QueryScope() }
     mutating func setScope(_ scope:QueryScope,environment:SessionEnvironment) {
         guard scope.valid, scope != self.scope(environment) else { return }
         if scopes == nil { scopes = [:] }
         scopes?[environment.rawValue] = scope
+        setChanges(ChangePolicy(),environment:environment)
         // Changing the data source must not silently move an Allow grant.
         if self[environment,.sql] == .allow { self[environment,.sql] = .ask }
     }
@@ -120,18 +136,19 @@ struct ResourceBinding:Equatable {
     var name:String { "shurongo."+target.alias+"."+action.rawValue }
     var tool:ProjectTool {
         let hash = SHA256.hash(data:Data(("v1."+name+"."+target.route).utf8)).map { String(format:"%02x",$0) }.joined()
-        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:action != .restart_failed,resource:self)
+        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:!action.dynamic && action != .restart_failed,resource:self)
     }
-    func dynamicRead(_ arguments:String,scope:QueryScope)throws ->AgentRead {
+    func dynamicPlan(_ arguments:String,scope:QueryScope)throws ->AgentPlan {
         let args = try JSONDecoder().decode([String:String].self,from:Data(arguments.utf8))
         guard args.count == 3, args["action"] == action.rawValue, args["target"] == target.alias else { throw LabError.invalid }
         switch action {
         case .sql:
             guard let query = args["query"],query.utf8.count <= 480 else { throw LabError.invalid }
-            var parser = try AgentSelect(query,scope:scope)
-            return .sql(try parser.compile(),scope)
+            var parser = try AgentSQL(query,scope:scope)
+            return try parser.plan()
         case .terminal:
             guard let source = args["command"] else { throw LabError.invalid }
+            if let op = ServiceChange(source) { return .service(op) }
             return .terminal(try AgentCommand(source))
         default: throw LabError.invalid
         }
@@ -147,8 +164,11 @@ struct ResourceBinding:Equatable {
     }
     func details(_ arguments:String,policy:ResourcePolicy?)->String? {
         if action.dynamic {
-            guard let policy, let read = try? dynamicRead(arguments,scope:policy.scope(target.env)) else { return nil }
-            return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.address):\(target.host.port.isEmpty ? "22" : target.host.port)\n\n"+read.preview+"\n\nThe result goes to the AI provider. It may contain sensitive data."
+            guard let policy, let plan = try? dynamicPlan(arguments,scope:policy.scope(target.env)) else { return nil }
+            let decision = OlonghonPolicy.evaluate(plan,policy:policy,env:target.env)
+            guard decision.mode != .block else { return nil }
+            let warning = plan.changes ? "This changes the host. Revoking access cannot undo it." : "The result may contain sensitive data."
+            return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.address):\(target.host.port.isEmpty ? "22" : target.host.port)\n\n"+decision.reason+"\n"+plan.preview+"\n\n"+warning+" Results go to the AI provider."
         }
         guard let unit = try? service(arguments) else { return nil }
         let label = action.label + (unit.isEmpty ? "" : " · "+unit+".service")
@@ -203,7 +223,7 @@ struct ResourceBinding:Equatable {
 
     // Called off the main actor after authorization. Use an explicit identity,
     // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
-    func execute(_ arguments:String,read:AgentRead?,gate:SessionGate,current:()->Bool)throws ->String {
+    func execute(_ arguments:String,plan:AgentPlan?,gate:SessionGate,current:()->Bool)throws ->String {
         let host = target.host
         try checkHost(host.address)
         let path:String
@@ -223,10 +243,10 @@ struct ResourceBinding:Equatable {
         args += ["-oGlobalKnownHostsFile=/dev/null","-oUserKnownHostsFile=\""+known+"\""]
         #endif
         args += try SSHIdentity.fileOptions(path)
-        guard action.dynamic == (read != nil) else { throw LabError.invalid }
-        let remote = try read?.remote ?? command(arguments)
+        guard action.dynamic == (plan != nil) else { throw LabError.invalid }
+        let remote = try plan?.remote ?? command(arguments)
         process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,remote]
-        if let sql = read?.input {
+        if let sql = plan?.input {
             let input = Pipe()
             guard sql.utf8.count < 4096 else { throw LabError.invalid }
             try input.fileHandleForWriting.write(contentsOf:Data(sql.utf8))
@@ -260,6 +280,7 @@ struct ResourceBinding:Equatable {
             usleep(20_000)
         }
         guard process.terminationStatus == 0, current() else { throw LabError.service }
+        if let receipt = try plan?.verified(bytes) { return receipt }
         return try filtered(bytes)
     }
 }

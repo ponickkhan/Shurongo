@@ -5,7 +5,7 @@ import AppKit
 // only the bundled disposable service, using isolated CLI config folders.
 extension ChatHost {
     // Only synthetic loopback targets can be used by the dialog test build.
-    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false)throws {
+    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false,risk:Bool = false)throws {
         let id = WorkspaceInvestigation.sampleID
         guard var project = ProjectStore.shared.find(id),ports.count == 3,
               ports.allSatisfy({ (1024...65535).contains($0) }) else { throw LabError.invalid }
@@ -24,6 +24,14 @@ extension ChatHost {
             policy.resources?[.development,.sql] = .allow
             policy.resources?[.development,.terminal] = .allow
             policy.resources?[.development,.disk] = .block
+        }
+        if risk {
+            for env in SessionEnvironment.allCases {
+                policy.resources?[env,.sql] = .allow
+                policy.resources?[env,.terminal] = .allow
+                policy.resources?[env,.restart_failed] = env == .production ? .ask : .allow
+                policy.resources?.setChanges(ChangePolicy(profile:.balanced,fields:"jobs.state",services:"sync"),environment:env)
+            }
         }
         for kind in InvestigationClient.Kind.allCases { policy.save(id,kind) }
         UserDefaults.standard.synchronize()
@@ -47,8 +55,8 @@ extension ChatHost {
               root.lastPathComponent.hasPrefix("chat-test."),
               let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
               provider.Checksum.isEmpty else { throw LabError.invalid }
-        if action == "resources" || action == "dynamic" {
-            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic")
+        if action == "resources" || action == "dynamic" || action == "risk" {
+            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic",risk:action == "risk")
             return
         }
         if action == "remove" || action == "register" { try clearResources() }
@@ -213,6 +221,7 @@ extension ChatHost {
         precondition((try? terminal.filtered(Data(repeating:65,count:4097))) == nil)
         precondition((try? terminal.filtered(Data([27,91,65]))) == nil)
         try verifyDynamicReads()
+        try verifyChangePolicy()
         print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
     }
     static func verifyRules() {
@@ -528,10 +537,19 @@ extension ChatHost {
         model.setMCP(true,project:id,client:.codex)
         await settle()
         print("PASS setup, each single agent, pause, both, removal and saved rules")
-        try! ChatHost.testResources(output,ports:[44011,44012,44013])
+        try! ChatHost.testResources(output,ports:[44011,44012,44013],risk:true)
         await ProjectDiscovery.shared.refresh(id)
         await settle()
         capture("action-permissions")
+        NotificationCenter.default.post(name:Notification.Name("test.changePolicy"),object:nil)
+        await settle()
+        guard let panel = tabs.window?.attachedSheet,
+              let view = panel.contentView,let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(23) }
+        precondition(view.bounds.height > 370)
+        view.cacheDisplay(in:view.bounds,to:bitmap)
+        try! bitmap.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("change-policy.png"))
+        panel.cancelOperation(nil)
+        await settle()
         try! ChatHost.clearResources()
         await ProjectDiscovery.shared.refresh(id)
         await settle()

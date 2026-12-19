@@ -55,6 +55,7 @@ Sources/Keychain.swift
 Sources/MCPSettings.swift
 Sources/MySQLCheck.swift
 Sources/NewTab.swift
+Sources/OlonghonPolicy.swift
 Sources/PTY.c
 Sources/PTY.h
 Sources/Project.swift

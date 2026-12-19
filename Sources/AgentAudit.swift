@@ -144,6 +144,7 @@ struct AgentEvent: Codable {
         guard warning == nil else { return false }
         var redacted = details
         redacted.policy.resources?.scopes = nil
+        redacted.policy.resources?.changePolicies = nil
         let event = ActivityEvent(id:UUID(),date:date,area:.agents,action:action,target:details.label,
                                   outcome:outcome,audit:redacted)
         do {

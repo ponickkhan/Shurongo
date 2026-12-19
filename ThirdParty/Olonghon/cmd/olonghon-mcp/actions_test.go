@@ -68,7 +68,7 @@ func TestEnvironmentDispatch(t *testing.T) {
 	// An Allow rule on the envelope cannot override a native rejection.
 	for command, prefix := range map[string]string{
 		"df -h | head -n 1": "Blocked by an environment rule",
-		"unsupported":       "Unsupported read syntax",
+		"unsupported":       "Unsupported request syntax",
 		"uname":             "Outcome uncertain",
 	} {
 		expected := []string{"request"}

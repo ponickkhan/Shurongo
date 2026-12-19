@@ -106,12 +106,12 @@ import AppKit
                 asking = true
                 NSApp.setActivationPolicy(.accessory)
                 let ok = InvestigationApproval.present(client,project:project,folder:URL(fileURLWithPath:link.folder),
-                                                        details:details,tool:name,actionLabel:resource?.action.label)
+                                                        details:details,tool:name,actionLabel:event.actionLabel ?? resource?.action.label)
                 asking = false
                 NSApp.setActivationPolicy(.prohibited)
                 guard ok, valid() else { log("Approval declined or expired",.stopped);return false }
             }
-            guard log(name + (asks ? " · Approved once" : " · Allowed by project"),.success) else { stop("Audit failed");return false }
+            guard log(name + (asks ? " · Approved once" : " · Allowed by project")+event.auditSuffix,.success) else { stop("Audit failed");return false }
             pending = name
         case "dispatch":
             guard pending == name, sent == nil, log("Dispatch · " + name),valid() else { stop("Dispatch blocked");return false }

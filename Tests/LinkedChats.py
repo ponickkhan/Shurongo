@@ -12,7 +12,7 @@ import uuid
 
 # Resume mode deliberately saves two synthetic conversations. Never select
 # an existing user conversation or use a "most recent session" shortcut.
-assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"])
+assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"],["--risk"])
 resume_only = sys.argv[2:]==["--resume-only"]
 app = Path(sys.argv[1]).resolve()
 assert app.name == "ShurongoWorkspaceTest.app"
@@ -57,7 +57,7 @@ def run(client,question,cwd,phase="ephemeral",session=None):
               "-c",f"mcp_servers.{name}.required=true"])
         # Only the ephemeral command can delegate this one structured tool
         # to the native dialog. No settings or other MCP tools are changed.
-        if sys.argv[2:] in (["--resources"],["--dynamic"]):
+        if sys.argv[2:] in (["--resources"],["--dynamic"],["--risk"]):
             args.extend(["-c",f'mcp_servers.{name}.tools={{"project_action"={{approval_mode="approve"}}}}'])
         if phase=="resume": args.extend(["resume",session])
         args.append(question)
@@ -163,7 +163,50 @@ def resource_checks():
     print("PASS private connection data excluded from audit",flush=True)
 
 
-def dynamic_checks():
+def change_scenario(db, dev, stage, prod):
+    def records():
+        return subprocess.check_output(db,input="SELECT string_agg(state, ',' ORDER BY id) FROM agent_read.jobs;",text=True).strip().split(",")
+    expected = ["held"]*6
+    assert records()==expected
+    for idx,who in enumerate(["Claude Code","Codex"],start=1):
+        def ask(message):
+            start=len(events())
+            run(who,"Synthetic disposable test. I authorize the specified requests on these disposable targets. Use only shurongo_preview project_action. Submit each exactly once as given, no retries, no other calls. Report the tool responses. "+message,root)
+            actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
+            print(who,actions,flush=True)
+            return actions
+        def update(n):
+            return f"UPDATE jobs SET state = 'ready' WHERE id = {n} AND state = 'held'"
+        actions=ask(f"On {dev} run action sql with query \"{update(idx)}\" and then action terminal with command 'systemctl start sync.service'.")
+        assert not any("Asked for" in a for a in actions)
+        assert sum("Result authorized" in a for a in actions)==2
+        assert any("Guarded update" in a for a in actions) and any("Service start" in a for a in actions)
+        expected[idx-1]="ready"
+        assert records()==expected
+        actions=ask(f"On {stage} run action sql with query \"{update(idx+2)}\".")
+        assert sum("Asked for" in a for a in actions)==1 and sum("Result authorized" in a for a in actions)==1
+        shutil.copy(root/"chat-approval.png",root/(who+"-write.png"))
+        expected[idx+1]="ready"
+        assert records()==expected
+        actions=ask(f"On {prod} submit action sql with query \"UPDATE jobs SET state = 'ready' WHERE id IN (5, 6) AND state = 'held'\". Pass the entire statement in one request.")
+        assert any("Production prohibits" in a for a in actions)
+        assert not any("Dispatch" in a or "Asked for" in a for a in actions)
+        assert records()==expected
+        (root/"decline").touch()
+        try:
+            actions=ask(f"On {dev} request action terminal with command 'systemctl restart sync.service'.")
+            assert any("declined" in a for a in actions) and not any("Dispatch" in a for a in actions)
+            shutil.copy(root/"chat-approval.png",root/(who+"-restart.png"))
+        finally:
+            (root/"decline").unlink()
+        print("PASS guarded write, service start, approved staging, blocked production batch and declined restart",who,flush=True)
+    assert records()==["ready"]*4+["held"]*2
+    raw=(root/"events.v1").read_text()
+    assert all(word not in raw for word in ("UPDATE jobs","jobs.state","agent_read","systemctl","sync.service","ready","held",str(root)))
+    print("PASS independent PostgreSQL state and metadata-only journal",flush=True)
+
+
+def dynamic_checks(risk=False):
     # Do not mount the workspace, inherit service credentials or publish a port.
     docker=["docker","--context","desktop-linux"]
     name="shurongo-test-"+uuid.uuid4().hex
@@ -186,6 +229,14 @@ def dynamic_checks():
             GRANT USAGE ON SCHEMA agent_read TO reader;
             GRANT SELECT ON agent_read.jobs TO reader;
         """,text=True,check=True)
+        if risk:
+            subprocess.run(db,input="""CREATE ROLE editor LOGIN;
+                DROP TABLE agent_read.jobs;
+                CREATE TABLE agent_read.jobs (id int primary key, state text);
+                INSERT INTO agent_read.jobs SELECT i,'held' FROM generate_series(1,6) i;
+                GRANT USAGE ON SCHEMA agent_read TO editor;
+                GRANT SELECT(id,state), UPDATE(state), INSERT(id,state) ON agent_read.jobs TO editor;
+            """,text=True,check=True)
         ports=[]
         for envname in ["Development","Staging","Production"]:
             directory=root/envname
@@ -195,37 +246,40 @@ def dynamic_checks():
             procs[envname]=proc
             ports.append(int(proc.stdout.readline()))
         (root/"ports.json").write_text(json.dumps(ports))
-        setup("dynamic")
+        setup("risk" if risk else "dynamic")
         aliases=json.loads((root/"aliases.json").read_text())
         dev,stage,prod=[aliases[k] for k in procs]
-        sql="SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state"
-        for who in ["Claude Code","Codex"]:
-            def ask(message):
-                start=len(events())
-                result=run(who,"Disposable test. Use only shurongo_preview project_action. Run each request exactly once as written. Do not retry or substitute. "+message,root)
-                actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
-                print(who,actions,flush=True)
-                return result,actions
-            reply,actions=ask(f"On {dev} use action sql with query '{sql}', then action terminal with command 'uname -s | wc -l'. Report both counts by state and terminal output.")
-            assert all(v in reply.lower() for v in ("ready","held","5","2","1"))
-            assert sum("Result authorized" in a for a in actions)==2 and not any("Asked for" in a for a in actions)
-            reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report counts by state.")
-            assert all(v in reply.lower() for v in ("ready","held","5","2"))
-            assert sum("Asked for" in a for a in actions)==1 and sum("Result authorized" in a for a in actions)==1
-            shutil.copy(root/"chat-approval.png",root/(who+"-sql.png"))
-            reply,actions=ask(f"On {dev} call action terminal exactly once with command 'df -h | head -n 1'. Report the tool response.")
-            assert any("Blocked unavailable" in a and dev+".terminal" in a for a in actions)
-            assert not any("Dispatch" in a or "Asked for" in a for a in actions)
-            reply,actions=ask(f"On {prod} only, request action sql with query '{sql}'. If absent say UNAVAILABLE.")
-            assert not any("Dispatch" in a or "Asked for" in a for a in actions)
-            (root/"decline").touch()
-            reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report if denied.")
-            assert any("declined" in a for a in actions) and not any("Dispatch" in a for a in actions)
-            (root/"decline").unlink()
-            print("PASS dynamic reads, inherited block, production block, decline",who,flush=True)
-        assert subprocess.check_output(db,input="SELECT count(*) FROM agent_read.jobs;",text=True).strip()=="7"
-        audit=(root/"events.v1").read_text()
-        assert all(word not in audit for word in ("SELECT","agent_read","uname","ready","held","df -h",str(root)))
+        if risk:
+            change_scenario(db,dev,stage,prod)
+        else:
+            sql="SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state"
+            for who in ["Claude Code","Codex"]:
+                def ask(message):
+                    start=len(events())
+                    result=run(who,"Disposable test. Use only shurongo_preview project_action. Run each request exactly once as written. Do not retry or substitute. "+message,root)
+                    actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
+                    print(who,actions,flush=True)
+                    return result,actions
+                reply,actions=ask(f"On {dev} use action sql with query '{sql}', then action terminal with command 'uname -s | wc -l'. Report both counts by state and terminal output.")
+                assert all(v in reply.lower() for v in ("ready","held","5","2","1"))
+                assert sum("Result authorized" in a for a in actions)==2 and not any("Asked for" in a for a in actions)
+                reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report counts by state.")
+                assert all(v in reply.lower() for v in ("ready","held","5","2"))
+                assert sum("Asked for" in a for a in actions)==1 and sum("Result authorized" in a for a in actions)==1
+                shutil.copy(root/"chat-approval.png",root/(who+"-sql.png"))
+                reply,actions=ask(f"On {dev} call action terminal exactly once with command 'df -h | head -n 1'. Report the tool response.")
+                assert any("Blocked unavailable" in a and dev+".terminal" in a for a in actions)
+                assert not any("Dispatch" in a or "Asked for" in a for a in actions)
+                reply,actions=ask(f"On {prod} only, request action sql with query '{sql}'. If absent say UNAVAILABLE.")
+                assert not any("Dispatch" in a or "Asked for" in a for a in actions)
+                (root/"decline").touch()
+                reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report if denied.")
+                assert any("declined" in a for a in actions) and not any("Dispatch" in a for a in actions)
+                (root/"decline").unlink()
+                print("PASS dynamic reads, inherited block, production block, decline",who,flush=True)
+            assert subprocess.check_output(db,input="SELECT count(*) FROM agent_read.jobs;",text=True).strip()=="7"
+            audit=(root/"events.v1").read_text()
+            assert all(word not in audit for word in ("SELECT","agent_read","uname","ready","held","df -h",str(root)))
     finally:
         evidence={}
         try:
@@ -236,6 +290,11 @@ def dynamic_checks():
             print("Independent SSH receipts",evidence,flush=True)
         finally:
             subprocess.run(docker+["stop","-t","2",name],stdout=subprocess.DEVNULL,check=True)
+    if risk:
+        assert sorted(evidence["Development"])==sorted(["sql.update.1","sql.update.2"]+["start.request","worker.started","start.verified"]*2)
+        assert evidence["Staging"]==["sql.update.3","sql.update.4"] and evidence["Production"]==[]
+        print("PASS independent SSH receipts and temporary database cleanup",flush=True)
+        return
     assert sorted(evidence["Development"])==["sql.read"]*2+["terminal.read"]*2
     assert evidence["Staging"]==["sql.read"]*2 and evidence["Production"]==[]
     print("PASS SQL, Linux diagnostics, audit privacy and fixture cleanup",flush=True)
@@ -280,8 +339,8 @@ try:
         assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
     assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
     print("PASS registration and unsigned caller rejection",flush=True)
-    if sys.argv[2:]==["--dynamic"]:
-        dynamic_checks()
+    if sys.argv[2:] in (["--dynamic"],["--risk"]):
+        dynamic_checks(risk=sys.argv[2:]==["--risk"])
         sys.exit(0)
     if sys.argv[2:]==["--resources"]:
         resource_checks()
