@@ -11,15 +11,29 @@ let html = try String(contentsOf:url,encoding:.utf8)
 let app = NSApplication.shared
 let panel = NSWindow(contentRect:NSRect(x:0,y:0,width:1440,height:960),styleMask:.borderless,backing:.buffered,defer:false)
 let page = WebView(frame:panel.contentView!.bounds,frameName:nil,groupName:nil)!
+// The publisher never orders this window on screen. Keep WebKit rendering
+// when Terminal is in the background or the display is busy.
+page.shouldUpdateWhileOffscreen = true
 panel.contentView = page
 func js(_ code:String) -> String { page.stringByEvaluatingJavaScript(from:code) ?? "" }
-func expect(_ expression:String,_ label:String) {
-    let end = Date().addingTimeInterval(4)
+func expect(_ expression:String,_ label:String,timeout:TimeInterval = 10) {
+    let start = ProcessInfo.processInfo.systemUptime
+    var reported = false
     repeat {
         RunLoop.main.run(until:Date().addingTimeInterval(0.05))
         if js("String(Boolean("+expression+"))") == "true" { return }
-    } while Date() < end
-    check(false,label+" · "+js("JSON.stringify([innerWidth,document.documentElement.scrollWidth,document.readyState,document.documentElement.dataset.theme])"))
+        if !reported && ProcessInfo.processInfo.systemUptime - start >= 5 {
+            print("Waiting for WebKit · "+label+" · "+js("document.readyState"))
+            reported = true
+        }
+    } while ProcessInfo.processInfo.systemUptime - start < timeout
+    let state = js("""
+        JSON.stringify({state:document.readyState, width:innerWidth,
+          contentWidth:document.documentElement?.scrollWidth, theme:document.documentElement?.dataset.theme,
+          styles:document.styleSheets.length, script:typeof paint,
+          pendingImages:Array.from(document.images).filter(i=>!i.complete).map(i=>i.dataset.shot||i.id||'image')})
+        """)
+    check(false,label+" timed out after \(Int(timeout))s · "+state)
 }
 // An offscreen view can report naturalWidth while its backing store is still blank.
 func verifyPaint(_ width:Int,_ theme:String) {
@@ -48,7 +62,7 @@ func verifyPaint(_ width:Int,_ theme:String) {
     check(false,"blank hero at \(width) in "+theme)
 }
 page.mainFrame.loadHTMLString(html,baseURL:url)
-expect("document.readyState==='complete' && document.styleSheets.length>0 && typeof paint==='function'","page initialization")
+expect("document.readyState==='complete' && document.styleSheets.length>0 && typeof paint==='function'","page initialization",timeout:30)
 _ = js("document.querySelectorAll('img[loading]').forEach(i=>i.loading='eager')")
 for mode in ["dark","light"] {
     _ = js("document.querySelector('[data-mode=\(mode)]').click()")
@@ -91,5 +105,5 @@ print("PASS missing light image retains the embedded overview")
 // Even without the interactive script the main image and direct install links must render.
 let fallback = html.replacingOccurrences(of:"(?s)<script>.*?</script>",with:"",options:.regularExpression)
 page.mainFrame.loadHTMLString(fallback,baseURL:url)
-expect("typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#watch').href.endsWith('tour.mp4')","static fallback")
+expect("document.readyState==='complete' && typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#watch').href.endsWith('tour.mp4')","static fallback",timeout:30)
 print("PASS static install link and embedded screenshot")
