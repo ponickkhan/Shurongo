@@ -11,6 +11,7 @@ struct InvestigationRecord: Codable, Identifiable {
     let reads: [String]
     let delivered: Int
     let bytes: Int
+    let auditClosed: Bool?
 }
 
 private struct InvestigationAudit: Decodable {
@@ -76,7 +77,7 @@ private struct InvestigationAudit: Decodable {
         })
     }
     var busy: Bool { owner != nil }
-    var canStop: Bool { busy && !stopped && reads.count < 3 }
+    var canStop: Bool { busy && !stopped && gate?.live == true }
     func revoke(_ workspace: UUID? = nil) {
         guard busy, !stopped, workspace == nil || owner == workspace else { return }
         stopped = true
@@ -153,7 +154,14 @@ private struct InvestigationAudit: Decodable {
                 print("Session ended",error)
                 #endif
             }
-            if complete { answer = runner.finish() }
+            if complete {
+                DispatchQueue.main.sync {
+                    guard self.runID == id, !self.stopped else { return }
+                    self.expires = nil
+                    self.state = "Access ended · Waiting for answer"
+                }
+                answer = runner.finish()
+            }
             let audit = try? JSONDecoder().decode(InvestigationAudit.self,from:Data(contentsOf:runner.root.appendingPathComponent("audit/events.json")))
             let actual = try? JSONDecoder().decode([String].self,from:Data(contentsOf:runner.root.appendingPathComponent("ssh-reads.json")))
             if complete, let audit, audit.closed, let actual, actual.sorted() == Self.titles.keys.sorted(),
@@ -177,7 +185,7 @@ private struct InvestigationAudit: Decodable {
         } else { outcome = result }
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
-            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0)
+            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)

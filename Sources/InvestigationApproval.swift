@@ -76,15 +76,17 @@ struct InvestigationClient: Equatable {
 enum InvestigationApproval {
     static func present(_ client: InvestigationClient, project: Project, folder: URL) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Allow \(client.kind.title) to investigate \(project.name)?"
+        #if OLONGHON_WORKSPACE
+        if let url = Bundle.main.url(forResource:"Olonghon",withExtension:"svg"),
+           let icon = NSImage(contentsOf:url) { alert.icon = icon }
+        #endif
+        alert.messageText = "Allow \(client.kind.title) to read the local lab?"
         alert.informativeText = """
-        Verified local app · Process \(client.pid)
+        \(project.name) · Verified \(client.kind.title) (PID \(client.pid))
 
-        Share worker health, the sync error log and failed job history with \(client.kind.title). Filtered results may be sent to its AI provider.
+        Worker health, sync error log and job history only. Filtered results may go to the AI provider.
 
-        Disposable local SSH server only. No shell, file access, database writes or saved connections.
-
-        Access ends after 3 reads, 3 KiB, 5 minutes or disconnect, whichever comes first.
+        Up to 3 reads, 3 KiB or 5 minutes. Access ends on disconnect. No shell, files, writes or saved connections.
         """
         let deny = alert.addButton(withTitle: "Deny")
         let allow = alert.addButton(withTitle: "Allow once")
@@ -103,6 +105,7 @@ enum InvestigationApproval {
         alert.window.appearance = NSAppearance(named: .aqua)
             #if OLONGHON_WORKSPACE
             let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
+            let capture = WorkspaceTest.index == 0 ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
             #else
             let test = CommandLine.arguments.last
             #endif
@@ -111,7 +114,19 @@ enum InvestigationApproval {
             let view = alert.window.contentView!
             if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("dialog.png"))
+                let png = bitmap.representation(using: .png, properties: [:])
+                try? png?.write(to: folder.appendingPathComponent("dialog.png"))
+                #if OLONGHON_WORKSPACE
+                // The window material is composited separately by AppKit.
+                if let capture, let context = NSGraphicsContext(bitmapImageRep:bitmap) {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = context
+                    NSColor.white.setFill()
+                    view.bounds.fill(using:.destinationOver)
+                    NSGraphicsContext.restoreGraphicsState()
+                    try? bitmap.representation(using:.png,properties:[:])?.write(to:capture)
+                }
+                #endif
             }
             (test == "test-allow" ? allow : deny).performClick(nil)
         }

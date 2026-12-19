@@ -50,6 +50,7 @@ import AppKit
             }
             return
         }
+        UserDefaults.standard.set(cases[index].0.rawValue,forKey:"olonghon.preferredClient")
         if index == 0 { capture("overview") }
         clicked = false
         print("Starting",cases[index].0.title,expected)
@@ -70,8 +71,8 @@ import AppKit
         let mode = expected
         var ok = row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == cases[index].0.title
         switch mode {
-        case "Completed": ok = ok && closed && cleaned && row.delivered == 3 && row.reads.count == 3
-        case "Revoked": ok = ok && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
+        case "Completed": ok = ok && row.auditClosed == true && closed && cleaned && row.delivered == 3 && row.reads.count == 3
+        case "Revoked": ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
         default: ok = ok && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0
         }
         if !ok { failures += 1 }
@@ -83,6 +84,7 @@ import AppKit
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
             if index == 1 { capture("completed") }
             if index == 4 { capture("revoked") }
+            if index == 6 { capture("denied") }
             next()
         }
     }

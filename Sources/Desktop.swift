@@ -59,7 +59,7 @@ private struct WorkspaceContent:View {
             Divider()
             }
             #if OLONGHON_WORKSPACE
-            if tabs.selected != "Project details" { AccessStrip(tabs:tabs) }
+            AccessStrip(tabs:tabs)
             #endif
             ZStack {
                 if tabs.selected == "Connections" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }

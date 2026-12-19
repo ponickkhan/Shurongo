@@ -4,12 +4,12 @@ This Beta 11 preview runs Shurongo’s usual windows, sidebar and Project Overvi
 
 ## Try it
 
-1. Open the preview. In Overview choose **Claude Code** or **Codex** under Olonghon investigation.
+1. Open the preview. In Overview, choose **Claude Code** or **Codex** under **AI investigation**, then click **Investigate**. The preview remembers your agent selection. Changing it alone starts nothing.
 2. Review the verified local client, the three permitted reads and the limits. Choose **Deny** or **Allow once**. No saved SSH host or saved project contents go to the model. Even when started from a different project, the investigation uses only the disposable North service. The project UUID scopes the grant and history locally.
-3. During an investigation, the status shows the client, read-only access, elapsed budget and time remaining. Choose **Revoke access** to close the grant. The bar also appears when you navigate away from Overview. Switching projects, closing the project or quitting ends access. Lock and sleep notifications also trigger cancellation.
-4. Open **Investigation history**. An SSH read counts work at the service. Authorized results count what Olonghon released. They can differ when access ends during a read. Previously delivered data cannot be recalled.
+3. During an investigation, the status shows the client, read-only access, reads used and time remaining. Choose **Revoke access** to close the grant. The bar stays at the top of the window while you scroll or switch tabs. Before approval, **Cancel** stops client verification. Switching projects, closing the project or quitting ends access. Lock and sleep notifications also trigger cancellation.
+4. Open **History** and expand a session to review its sources. An SSH read counts work at the service. Authorized results count what Olonghon released. They can differ when access ends during a read. Previously delivered data cannot be recalled.
 
-The client can make three reads with a combined 3 KiB filtered row budget within five minutes. The prompt is fixed to the nightly sync incident. No tool accepts commands, paths, arbitrary SQL or target selection. The app allows one investigation at a time across windows. The latest answer is transient. The last 100 outcomes across projects are kept in the preview's local preferences with timestamps, project IDs, client names, fixed operation names, counts and bytes. Reopening history never restores a grant.
+The client can make three reads with a combined 3 KiB filtered row budget within five minutes. The prompt is fixed to the nightly sync incident. No tool accepts commands, paths, arbitrary SQL or target selection. The app allows one investigation at a time across windows. The latest answer is transient. The last 100 outcomes across projects are kept in the preview's local preferences with timestamps, project IDs, client names, fixed operation names, counts, bytes and audit closure status. Reopening history never restores a grant. **Run again** requests fresh approval.
 
 ## Build and verify
 
