@@ -160,8 +160,14 @@ struct AgentsPage: View {
                                 } else { permissions }
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
-                                    Text(workflow ? "These rules also apply to linked chats. Direct connections to the service have separate access." : "Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
-                                        .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+                                    Group {
+                                        if workflow {
+                                            Text("[Olonghon](https://github.com/ponickkhan/olonghon) enforces these rules for Shurongo tools, including in linked chats. Direct connections have separate access.")
+                                                .tint(Ink.mint)
+                                        } else {
+                                            Text("Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
+                                        }
+                                    }.fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                                 }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
                             }.frame(width:min(350,max(278,area.size.width*0.355)))
                         }

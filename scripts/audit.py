@@ -101,6 +101,8 @@ def main():
                 require((item.external_attr >> 16) & 0o170000 != 0o120000, 'symlink')
                 data = archive.read(item)
                 check(item.filename,data)
+                if item.filename == BUNDLE+'Resources/Olonghon-LICENSE':
+                    require(data == (ROOT/'ThirdParty/Olonghon/LICENSE').read_bytes(), 'Olonghon license mismatch')
                 if path == args.source_zip:
                     require(data == (ROOT/item.filename[len('Shurongo/'):]).read_bytes(), 'archive mismatch')
         print('Archive contents and patterns passed for',path.name)

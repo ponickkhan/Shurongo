@@ -1,5 +1,7 @@
 # Use project tools from chat
 
+**Agent permissions powered by [Olonghon](https://github.com/ponickkhan/olonghon).** The [bundled MCP bridge](../ThirdParty/Olonghon) checks which tools a client can call. Shurongo’s [native policy code](../Sources/OlonghonPolicy.swift) checks supported actions against the saved environment and limits. Shurongo handles approval prompts, executes authorized host actions and records decisions in Activity log. These checks cover requests routed through Shurongo.
+
 Open a saved project and select **Agents**. Select **Use Claude Code** or **Use Codex**. You only need the one you use. Install and sign in to that command-line app on your Mac. Shurongo checks the installation and signature, and the client handles account access. You can keep using your regular chat or send a request from Agents.
 
 ## Use your saved SSH connections

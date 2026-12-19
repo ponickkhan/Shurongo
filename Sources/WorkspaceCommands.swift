@@ -126,7 +126,7 @@ struct QuickGuide:View {
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Projects","rectangle.3.group","Save related terminals, file locations and tunnels together. From Overview, choose Start workspace to review what to connect. Disconnecting keeps a saved terminal in place. Use ••• beside the project name to edit or close it. Switch projects at the top left to keep work running.")
                 #if OLONGHON_WORKSPACE
-                topic("Agents","person.2","Choose Claude Code or Codex in a project. Review saved SSH hosts under Action permissions. Start with a read such as uptime. Use Allow, Ask or Block for each environment. Linked chats follow these rules for Shurongo tools. Results go to your AI provider. Revoke access stops further requests. Review decisions in Activity log.")
+                topic("Agents","person.2","Choose Claude Code or Codex in a project. Review saved SSH hosts under Action permissions. Start with a read such as uptime. Use Allow, Ask or Block for each environment. Olonghon applies these rules to Shurongo tools in linked chats. Results go to your AI provider. Revoke access stops further requests. Review decisions in Activity log.")
                 #endif
                 topic("Account & backup   ⌘7","person.crop.circle","At the bottom of the sidebar, choose Account to export or restore an encrypted backup. You can use local backups without signing in.")
                 topic("Production terminals","terminal","Edit a saved SSH host and set Environment to Production. New sessions ask before pasting text with line breaks. Change this in Terminal Settings.")
@@ -268,6 +268,10 @@ struct AboutPanel:View {
             }
             Text("SSH, SFTP, Amazon S3 and port forwarding for Mac.").font(.system(size:14))
             Text("Named after সুড়ঙ্গ, the Bangla word for tunnel.").foregroundStyle(Ink.quiet)
+            #if OLONGHON_WORKSPACE
+            Link("Agent permissions powered by Olonghon ↗",destination:URL(string:"https://github.com/ponickkhan/olonghon")!)
+                .foregroundStyle(Ink.mint)
+            #endif
             Button("Check for Updates…") {
                 openWindow(id:"updates")
                 if UpdateInstaller.shared.target == nil { Task { await UpdateCenter.shared.check(manual:true) } }

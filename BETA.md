@@ -2,11 +2,11 @@
 
 **0.1.1-beta.12** · macOS 14 Sonoma or later · Apple silicon and Intel
 
-[Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 50-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
+[Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-Open **Agents** in a saved project and choose Claude Code or Codex. One signed-in client is enough. Shurongo includes Olonghon, so there is no extra gateway to install. The rest of Shurongo still works without an AI account.
+Open **Agents** in a saved project and choose Claude Code or Codex. One signed-in client is enough. [Olonghon](https://github.com/ponickkhan/olonghon) powers agent permissions inside Shurongo. There’s no separate gateway to install. The rest of Shurongo still works without an AI account.
 
 - **Start with a read.** Enable a test SSH host, then ask “Which services have failed on development?” Check the result and the decision in **Activity log → Agents**.
 - **Keep your existing chat.** Link a project folder in MCP settings. After reconnecting, your client can call Shurongo from that folder even when the workspace window is closed.

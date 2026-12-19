@@ -8,6 +8,8 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 
 ## Use a project from Claude Code or Codex
 
+Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check agent requests against your project rules. You configure permissions in Shurongo and don’t need a separate Olonghon account or service.
+
 1. Open a saved project and choose **Agents**. Select the signed-in client you use. Review the environment assigned to each saved SSH host before enabling access.
 2. In **Action permissions**, enable one disposable host. Ask “Use Shurongo to check uptime on development.” Review **Activity log → Agents**.
 3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.

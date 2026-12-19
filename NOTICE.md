@@ -10,4 +10,10 @@ Shurongo embeds [croc 11.5.4](https://github.com/schollz/croc/tree/v11.5.4) as a
 
 The light and dark [Sign in with Google buttons](https://developers.google.com/identity/branding-guidelines) are provided by Google and used unmodified. The Google name and logo are trademarks of Google LLC.
 
-Shurongo includes a project-specific MCP bridge built from [Olonghon](ThirdParty/Olonghon). The [MIT license](ThirdParty/Olonghon/LICENSE) is bundled under `Contents/Resources/Olonghon-LICENSE`. Shurongo also includes the local investigation relay. Claude Code and Codex are provided separately by their respective vendors.
+## Olonghon
+
+Shurongo’s agent permissions use [Olonghon](https://github.com/ponickkhan/olonghon). Copyright (c) 2026 Olonghon contributors. Shurongo includes the [MIT license](ThirdParty/Olonghon/LICENSE) in the app at `Contents/Resources/Olonghon-LICENSE`.
+
+The [bundled source](ThirdParty/Olonghon) includes Olonghon’s MCP workflow package and a command adapted for Shurongo’s project actions. Shurongo supplies the [native policy checks](Sources/OlonghonPolicy.swift), approval dialogs and local relay. The [River Teal mark](Assets/Olonghon.svg) is adapted from Olonghon’s artwork for AppKit rendering.
+
+Claude Code and Codex are provided separately by their respective vendors.

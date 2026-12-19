@@ -4,7 +4,7 @@ This is a beta. Use disposable test data, restricted credentials and a trusted M
 
 ## Project agents
 
-Access is opt-in for a project and client. Use a restricted SSH identity, classify the host correctly and check permissions before linking a folder. Linking applies to chats started by that client in that exact folder. External MCP programs execute with your local account permissions. Only connect programs you trust.
+Shurongo uses the [bundled Olonghon bridge](ThirdParty/Olonghon) and local policy checks to enforce permissions for its own agent tools. Access is opt-in for a project and client. Use a restricted SSH identity, classify the host correctly and check permissions before linking a folder. Linking applies to chats started by that client in that exact folder. External MCP programs execute with your local account permissions. Only connect programs you trust.
 
 Tool descriptions, authorized results and prompts can reach the AI provider. Treat logs and other remote output as untrusted and potentially sensitive. Activity records decisions and result sizes. Avoid putting secrets in tool names. Review [agent permissions and limits](docs/ProjectTools.md) before granting access. Independent client tools and direct connections can bypass Shurongo. Revocation cannot reverse an action that was already sent.
 

@@ -11,7 +11,9 @@ Open a project to see its SSH sessions, folders and tunnels together. Select a j
   <img src="site/overview.png" alt="Invoice service workspace with SSH sessions, file locations and a database tunnel">
 </picture>
 
-**New in [Beta 12](BETA.md)** · [Connect Claude Code or Codex](docs/ProjectTools.md) to a project. Let routine checks run silently, approve sensitive requests on your Mac and review decisions in Activity log. Shurongo includes Olonghon. Agent access is optional.
+**New in [Beta 12](BETA.md)** · [Connect Claude Code or Codex](docs/ProjectTools.md) to a project. Let routine checks run silently, approve sensitive requests on your Mac and review decisions in Activity log. Agent access is optional.
+
+**Agent permissions powered by [Olonghon](https://github.com/ponickkhan/olonghon).** Shurongo bundles Olonghon’s MCP bridge to check tool requests against your project rules. No separate service is required. [How the integration works](docs/ProjectTools.md) · [Source and license](NOTICE.md#olonghon)
 
 ## Install on your Mac
 

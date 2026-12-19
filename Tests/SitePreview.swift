@@ -71,6 +71,7 @@ for mode in ["dark","light"] {
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
     expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>0","Follow and brand "+mode)
     expect("document.querySelector('.menu-panel img').src.endsWith('menu\(suffix).png') && document.querySelector('.menu-panel img').naturalWidth>0","tunnel panel "+mode)
+    expect("document.querySelector('#new a[href=\"https://github.com/ponickkhan/olonghon\"]')?.offsetWidth>0","Olonghon credit "+mode)
     expect("['story','privacy','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","launch sections "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
     expect("document.title==='decoded'","image decoding "+mode)
