@@ -8,6 +8,8 @@ Use the same command for every beta from a clean macOS release checkout.
 bash publish.sh
 ~~~
 
+Terminal shows six stages and an elapsed timer during long tasks. The log path at the top points to a private file in `build/` with the full compiler, test and deployment output. Review the log for local paths or account details before sharing it.
+
 Use `bash publish.sh --check` after staging changes for local source and site checks without network access or signing. Open `build/site-preview/index.html` in the release checkout to inspect the exact page. The publisher checks both themes, the workflow links, the text alternative, and an embedded project overview before upload. It also checks that a missing light image leaves the overview visible. Keep the inline script and stylesheet in site/index.html in sync with site/install.js and site/style.css. It compares the published homepage and every public asset to the staged bytes after deployment.
 
 The publisher updates GitHub About after pushing the site. It sets the description and website, adds the project topics and verifies all three against GitHub. For a local preview, run `bash scripts/github-about.sh`. To retry just the metadata update, run `bash scripts/github-about.sh --apply`.
@@ -20,7 +22,9 @@ For an existing item, open **Keychain Access → local.shurongo.release-signing 
 
 If the only remaining issue is **Ask for Keychain password**, run `bash scripts/check-signing-access.sh --require-password`. This explicitly enables the password prompt on the existing login keychain item and rechecks the saved settings in a fresh process. It requires a single match with no preapproved apps. Approve the change only in the macOS dialog. Running the script without the flag remains read-only.
 
-The first signed publication creates an Ed25519 key in the publishing Mac’s login Keychain. Keep using that Mac. Access follows the login Keychain’s permissions and lock state. Losing it requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
+The publisher packages the public Ed25519 key shipped in Beta 9 and 9.1. It never creates a replacement key. Only signing the finished ZIP requires reading the private key. When macOS asks for `ShurongoReleaseSigner`, choose **Allow** for this operation only. **Always Allow** can add the signer to the trusted list. The publisher checks permissions again after signing and stops before uploading if the list changed. Remove any trusted entries as described above and rerun `bash publish.sh`.
+
+Keep using the publishing Mac and its original login Keychain. Losing the key requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
 
 The publisher tests, builds both CPU architectures concurrently, checks the package and runs the sharing smoke test against a disposable loopback relay. It signs the final ZIP, creates a compressed DMG with an Applications link and verifies all five public assets before updating the cask and Pages. It never force-pushes. Repeating the command reuses a matching archive after validating the source fingerprint, signing key and package checksum. Keep the build cache and original release ZIP and DMG until publishing finishes. Never replace a public asset with a different build of the same version.
 
