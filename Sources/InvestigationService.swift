@@ -1,4 +1,4 @@
-#if OLONGHON_LAB
+#if OLONGHON_LAB || OLONGHON_WORKSPACE
 import Foundation
 import CryptoKit
 

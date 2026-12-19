@@ -1,4 +1,4 @@
-#if OLONGHON_LAB
+#if OLONGHON_LAB || OLONGHON_WORKSPACE
 import AppKit
 import Darwin
 
@@ -25,9 +25,11 @@ private struct LabReply: Encodable {
     let Rows: [[String:String]]?
 }
 
-// Run the actual Shurongo project model in an isolated process. The normal
-// workspace, auto-reconnect, updates and saved vault never initialize here.
-@main enum InvestigationLab {
+#if OLONGHON_LAB
+@main
+#endif
+enum InvestigationLab {
+    #if OLONGHON_LAB
     @MainActor static func main() {
         signal(SIGPIPE, SIG_IGN)
         let args = CommandLine.arguments
@@ -83,10 +85,13 @@ private struct LabReply: Encodable {
         gate.end()
     }
 
-    private static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate) throws {
+    #endif
+    static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate,
+                    transport:Int32? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
+        guard gate.live, try client.revalidate() else { throw LabError.client }
         let service = try InvestigationService()
         defer { try? service.finish(folder) }
-        var project = chosen
+        var project = Project(id:chosen.id,name:"North · disposable lab")
         let revision = try service.start(project:&project)
         let binding = LabBinding(Actor:"uid-\(client.uid)", Client:client.label,
                                  Project:project.id.uuidString, Revision:revision)
@@ -97,11 +102,11 @@ private struct LabReply: Encodable {
         do {
             defer { close(pair[1]) }
             try gate.attach(pair[0])
-            child = try launch(pair[1],folder.appendingPathComponent("audit").path)
+            child = try launch(pair[1],folder.appendingPathComponent("audit").path,transport)
         }
         var status: Int32 = 0
         do {
-            try serve(pair[0],service,client,project,binding,gate,folder)
+            try serve(pair[0],service,client,project,binding,gate,folder,progress)
         } catch {
             gate.end()
             kill(child,SIGTERM)
@@ -112,7 +117,7 @@ private struct LabReply: Encodable {
     }
 
     private static func serve(_ fd:Int32, _ service:InvestigationService, _ client:InvestigationClient,
-                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL) throws {
+                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ progress:(String)->Void) throws {
         let channel = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
         var frame = Data()
         var buffer = [UInt8](repeating:0,count:4096)
@@ -127,7 +132,7 @@ private struct LabReply: Encodable {
             guard frame.last == 10 else { continue }
             let request = try JSONDecoder().decode(LabRequest.self,from:frame)
             frame.removeAll(keepingCapacity:true)
-            guard gate.live, request.ID == id, try InvestigationClient.current() == client else { throw LabError.client }
+            guard gate.live, request.ID == id, try client.revalidate() else { throw LabError.client }
             let reply: LabReply
             if id == 1 {
                 guard request.Scope == LabTarget.scope, request.Target == nil else { throw LabError.invalid }
@@ -138,21 +143,22 @@ private struct LabReply: Encodable {
                       LabTarget.scope.contains(where:{ $0.Kind == t.Kind && $0.ID == t.ID && $0.Capability == t.Capability })
                 else { throw LabError.invalid }
                 let rows = try service.read(t.Capability,project:project)
+                progress(t.Capability)
                 // Finish before delivery. Some clients terminate the entire process
                 // group immediately after receiving the last permitted result.
                 if id == 4 { try service.finish(folder) }
                 reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
             }
-            guard gate.live, try InvestigationClient.current() == client else { throw LabError.client }
+            guard gate.live, try client.revalidate() else { throw LabError.client }
             var data = try JSONEncoder().encode(reply)
             data.append(10)
-            try channel.write(contentsOf:data)
+            try gate.deliver(data, to:channel)
             id += 1
         }
         guard id > 1, frame.isEmpty else { throw LabError.invalid }
     }
 
-    private static func launch(_ socket: Int32, _ audit: String) throws -> pid_t {
+    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?) throws -> pid_t {
         guard let helper = Bundle.main.url(forAuxiliaryExecutable: "policy-mcp") else { throw LabError.launch }
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
@@ -161,8 +167,8 @@ private struct LabReply: Encodable {
         guard posix_spawnattr_init(&attr) == 0 else { throw LabError.launch }
         defer { posix_spawnattr_destroy(&attr) }
         guard posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0,
-              posix_spawn_file_actions_addinherit_np(&actions, 0) == 0,
-              posix_spawn_file_actions_addinherit_np(&actions, 1) == 0,
+              posix_spawn_file_actions_adddup2(&actions, transport ?? 0, 0) == 0,
+              posix_spawn_file_actions_adddup2(&actions, transport ?? 1, 1) == 0,
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
@@ -175,7 +181,7 @@ private struct LabReply: Encodable {
 
 }
 
-private final class SessionGate: @unchecked Sendable {
+final class SessionGate: @unchecked Sendable {
     private let lock = NSLock()
     private var socket: Int32?
     private var ended = false
@@ -184,6 +190,12 @@ private final class SessionGate: @unchecked Sendable {
         try lock.withLock {
             guard !ended else { throw LabError.invalid }
             socket = fd
+        }
+    }
+    func deliver(_ data:Data, to channel:FileHandle) throws {
+        try lock.withLock {
+            guard !ended, socket == channel.fileDescriptor else { throw LabError.invalid }
+            try channel.write(contentsOf:data)
         }
     }
     func end() {

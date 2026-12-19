@@ -12,6 +12,9 @@ struct AutomaticUpdates:ViewModifier {
     }
 
     @MainActor private func check() {
+        #if OLONGHON_WORKSPACE
+        return
+        #else
         let updates = UpdateCenter.shared
         let install = UpdateInstaller.shared
         guard NSApp.isActive,updates.automatic,!install.running,install.ready == nil else { return }
@@ -26,6 +29,7 @@ struct AutomaticUpdates:ViewModifier {
                   updates.claimPrompt() else { return }
             openWindow(id:"updates")
         }
+        #endif
     }
 }
 

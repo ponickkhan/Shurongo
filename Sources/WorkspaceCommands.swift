@@ -167,6 +167,9 @@ struct QuickGuide:View {
         followSystemAppearance()
     }
     func applicationWillTerminate(_ notification:Notification) {
+        #if OLONGHON_WORKSPACE
+        WorkspaceInvestigation.shared.revoke()
+        #endif
         ProjectStore.shared.quit()
         TunnelManager.shared.quit()
         ActivityLog.shared.flush()

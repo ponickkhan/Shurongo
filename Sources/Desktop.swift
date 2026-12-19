@@ -17,7 +17,14 @@ struct Desktop: View {
             .background(WorkspaceWindow(tabs:projects.active))
             .onAppear {
                 TransferBoard.shared.load()
+                #if OLONGHON_WORKSPACE
+                projects.mount(initial:openProject ?? WorkspaceInvestigation.sample())
+                #if OLONGHON_DIALOG_TEST
+                WorkspaceTest.begin(projects)
+                #endif
+                #else
                 projects.mount(initial:openProject)
+                #endif
                 TunnelMenu.shared.register(projects.active,openWindow)
             }
             .onChange(of:Appearance.shared.theme) { _,_ in
@@ -51,6 +58,9 @@ private struct WorkspaceContent:View {
             TerminalStrip(closing:$closing)
             Divider()
             }
+            #if OLONGHON_WORKSPACE
+            if tabs.selected != "Project details" { AccessStrip(tabs:tabs) }
+            #endif
             ZStack {
                 if tabs.selected == "Connections" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }
                 if filesVisited || tabs.selected == "Files" {

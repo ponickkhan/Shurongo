@@ -62,6 +62,9 @@ import SwiftUI
         guard work.contains(where:{ $0 === next }) else { return }
         if next !== active {
             let old = active
+            #if OLONGHON_WORKSPACE
+            WorkspaceInvestigation.shared.revoke(old.workspaceID)
+            #endif
             history.removeAll { $0 == next.workspaceID || $0 == old.workspaceID }
             history.append(old.workspaceID)
             old.search.leaveWorkspace()
@@ -102,6 +105,9 @@ import SwiftUI
     }
 
     private func finish(_ tabs:Tabs) {
+        #if OLONGHON_WORKSPACE
+        WorkspaceInvestigation.shared.revoke(tabs.workspaceID)
+        #endif
         tabs.isForeground = false
         tabs.switcher = nil
         AppDelegate.workspaces.removeObject(forKey:tabs)

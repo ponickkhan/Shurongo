@@ -1,4 +1,4 @@
-#if OLONGHON_LAB
+#if OLONGHON_LAB || OLONGHON_WORKSPACE
 import AppKit
 import Security
 import Darwin
@@ -11,7 +11,7 @@ struct InvestigationClient: Equatable {
         var title: String { self == .claude ? "Claude Code" : "Codex" }
         var identifier: String { self == .claude ? "com.anthropic.claude-code" : "codex" }
         var team: String { self == .claude ? "Q6L2SF6YDW" : "2DC432GLL2" }
-        func matches(_ code: SecCode) -> Bool {
+        func requirement() -> SecRequirement? {
             let condition = """
             identifier "\(identifier)" and anchor apple generic and
             certificate 1[field.1.2.840.113635.100.6.2.6] exists and
@@ -19,8 +19,11 @@ struct InvestigationClient: Equatable {
             certificate leaf[subject.OU] = "\(team)"
             """
             var requirement: SecRequirement?
-            guard SecRequirementCreateWithString(condition as CFString, [], &requirement) == errSecSuccess,
-                  let requirement else { return false }
+            guard SecRequirementCreateWithString(condition as CFString, [], &requirement) == errSecSuccess else { return nil }
+            return requirement
+        }
+        func matches(_ code: SecCode) -> Bool {
+            guard let requirement = requirement() else { return false }
             return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
         }
     }
@@ -30,25 +33,42 @@ struct InvestigationClient: Equatable {
     let codeHash: Data
     var label: String { "\(kind.rawValue)-\(pid)" }
 
+    let relay: pid_t?
+    func revalidate() throws -> Bool {
+        if let relay {
+            guard try Self.process(relay).kp_eproc.e_ppid == pid else { return false }
+            return try Self.verify(pid, relay:relay) == self
+        }
+        return try Self.current() == self
+    }
     static func current() throws -> Self {
-        let pid = getppid()
+        let parent = getppid()
+        let client = try verify(parent, relay:nil)
+        guard getppid() == parent else { throw LabError.client }
+        return client
+    }
+    static func process(_ pid:pid_t) throws -> kinfo_proc {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.size
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard pid > 1, getuid() == geteuid(), getuid() != 0,
+              sysctl(&mib, 4, &info, &size, nil, 0) == 0, size == MemoryLayout<kinfo_proc>.size,
+              info.kp_eproc.e_ucred.cr_uid == getuid() else { throw LabError.client }
+        return info
+    }
+    static func verify(_ pid:pid_t, relay:pid_t?) throws -> Self {
+        let _ = try process(pid)
         var guest: SecCode?
         var signing: CFDictionary?
         var code: SecStaticCode?
         let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
-        guard pid > 1, getuid() == geteuid(), getuid() != 0,
-              sysctl(&mib, 4, &info, &size, nil, 0) == 0, size == MemoryLayout<kinfo_proc>.size,
-              info.kp_eproc.e_ucred.cr_uid == getuid(),
-              SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest,
+        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest,
               let kind = Kind.allCases.first(where: { $0.matches(guest) }),
               SecCodeCopyStaticCode(guest, [], &code) == errSecSuccess, let code,
               SecCodeCopySigningInformation(code, [], &signing) == errSecSuccess,
               let hash = (signing as? [String:Any])?[kSecCodeInfoUnique as String] as? Data,
-              !hash.isEmpty, pid == getppid() else { throw LabError.client }
-        return Self(kind: kind, pid: pid, uid: getuid(), codeHash: hash)
+              !hash.isEmpty else { throw LabError.client }
+        return Self(kind: kind, pid: pid, uid: getuid(), codeHash: hash, relay:relay)
     }
 }
 
@@ -74,13 +94,18 @@ enum InvestigationApproval {
         NSApp.activate(ignoringOtherApps: true)
         let deadline = Date().addingTimeInterval(45)
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in
-            if Date() >= deadline || getppid() != client.pid { NSApp.abortModal() }
+            if Date() >= deadline || (try? client.revalidate()) != true { NSApp.abortModal() }
         }
         RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
         #if OLONGHON_DIALOG_TEST
         // Compiled only in the separate test bundle. Exercise real AppKit controls.
         alert.window.appearance = NSAppearance(named: .aqua)
+            #if OLONGHON_WORKSPACE
+            let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
+            #else
+            let test = CommandLine.arguments.last
+            #endif
         let click = Timer(timeInterval: 0.45, repeats: false) { _ in
             guard alert.window.isVisible else { NSApp.abortModal(); return }
             let view = alert.window.contentView!
@@ -88,14 +113,13 @@ enum InvestigationApproval {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("dialog.png"))
             }
-            let test = CommandLine.arguments.last
             (test == "test-allow" ? allow : deny).performClick(nil)
         }
         RunLoop.main.add(click, forMode: .modalPanel)
         defer { click.invalidate() }
         #endif
         return alert.runModal() == .alertSecondButtonReturn && Date() < deadline
-            && (try? InvestigationClient.current()) == client
+            && (try? client.revalidate()) == true
     }
 }
 #endif
