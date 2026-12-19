@@ -15,15 +15,40 @@ struct InvestigationTransport {
     let socketPath: String
     let process = Process()
 
+    enum Installation: String {
+        case verified = "Installed · Signature verified"
+        case missing = "Client not found on this Mac"
+        case invalid = "Couldn’t verify signature"
+    }
+
+    private static func executable(_ kind: InvestigationClient.Kind) -> URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let names = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        return names.map { $0 + "/" + kind.rawValue }
+            .first { FileManager.default.isExecutableFile(atPath:$0) }
+            .map { URL(fileURLWithPath:$0).resolvingSymlinksInPath() }
+    }
+
+    static func installation(_ kind: InvestigationClient.Kind) -> Installation {
+        guard let tool = executable(kind) else { return .missing }
+        return verified(tool,kind) ? .verified : .invalid
+    }
+
+    private static func verified(_ tool: URL, _ kind: InvestigationClient.Kind) -> Bool {
+        var signature: SecStaticCode?
+        guard let requirement = kind.requirement(),
+              SecStaticCodeCreateWithPath(tool as CFURL,[],&signature) == errSecSuccess,
+              let signature else { return false }
+        return SecStaticCodeCheckValidity(signature,[],requirement) == errSecSuccess
+    }
+
     init(kind: InvestigationClient.Kind, plan: InvestigationPlan) throws {
         guard !plan.sources.isEmpty else { throw LabError.invalid }
         self.plan = plan
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let names = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
-        guard let path = names.map({ $0 + "/" + kind.rawValue }).first(where: { FileManager.default.isExecutableFile(atPath:$0) }),
+        guard let tool = Self.executable(kind),
               let relay = Bundle.main.url(forAuxiliaryExecutable:"investigation-relay") else { throw LabError.launch }
         self.kind = kind
-        self.tool = URL(fileURLWithPath:path).resolvingSymlinksInPath()
+        self.tool = tool
         self.relay = relay
         root = URL(fileURLWithPath:"/private/tmp/shurongo-" + UUID().uuidString, isDirectory:true)
         socketPath = root.appendingPathComponent("mcp").path
@@ -102,10 +127,7 @@ struct InvestigationTransport {
         defer { close(listener); unlink(socketPath) }
         let work = root.appendingPathComponent("empty")
         guard mkdir(work.path,0o700) == 0 else { throw LabError.launch }
-        var signature: SecStaticCode?
-        guard let requirement = kind.requirement(),
-              SecStaticCodeCreateWithPath(tool as CFURL,[],&signature) == errSecSuccess, let signature,
-              SecStaticCodeCheckValidity(signature,[],requirement) == errSecSuccess else { throw LabError.client }
+        guard Self.verified(tool,kind) else { throw LabError.client }
         process.executableURL = tool
         process.currentDirectoryURL = work
         process.environment = ["PATH":"/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin",

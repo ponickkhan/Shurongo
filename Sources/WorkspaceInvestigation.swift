@@ -105,6 +105,38 @@ private struct InvestigationAudit: Decodable {
         policy.save(project,client)
         objectWillChange.send()
     }
+    // The signed client may be waiting for approval. Report active access
+    // only once the helper opened a grant or issued a scoped callback.
+    @Published private var connection: MCPStatus = .idle
+
+    var runStatus: MCPStatus {
+        guard let active, let currentClient else { return .idle }
+        return mcpStatus(active.id,currentClient)
+    }
+
+    func mcpStatus(_ project: UUID, _ client: InvestigationClient.Kind) -> MCPStatus {
+        if active?.id == project && currentClient == client {
+            if stopped { return .stopping }
+            if connection == .active && !canStop { return .ended }
+            return connection
+        }
+        guard ProjectMCP.enabled(project,client) else { return .off }
+        return journal.warning == nil ? .idle : .unavailable
+    }
+
+    func setMCP(_ enabled: Bool, project: UUID, client: InvestigationClient.Kind) {
+        guard ProjectMCP.enabled(project,client) != enabled else { return }
+        if !enabled, active?.id == project, currentClient == client, canStop {
+            revoke(reason:"MCP turned off")
+        }
+        let details = AgentEvent(project:project,agent:client.title,policy:.load(project,client))
+        let logged = journal.append(enabled ? "MCP enabled" : "MCP disabled",details)
+        // A journal problem must never prevent disabling a client.
+        guard logged || !enabled else { return }
+        UserDefaults.standard.set(enabled ? "enabled" : "disabled",forKey:ProjectMCP.key(project,client))
+        objectWillChange.send()
+    }
+
     var busy: Bool { owner != nil }
     var canStop: Bool { busy && !stopped && gate?.live == true }
     func revoke(_ workspace: UUID? = nil, reason: String = "Workspace closed or changed") {
@@ -116,7 +148,7 @@ private struct InvestigationAudit: Decodable {
         log("Stop requested · " + reason,.stopped)
     }
     private var valid: Bool {
-        guard let tabs, let active, let currentClient, let plan,
+        guard let tabs, let active, let currentClient, let plan, ProjectMCP.enabled(active.id,currentClient),
               InvestigationPolicy.load(active.id,currentClient) == plan.policy else { return false }
         return tabs.workspaceID == owner && tabs.isForeground && tabs.projectID == active.id &&
             tabs.projectStore.find(active.id) == active
@@ -125,6 +157,7 @@ private struct InvestigationAudit: Decodable {
         guard valid, let root, !stopped else { revoke(); return }
         if let expires, expires <= Date() { revoke(reason:"Time limit reached"); return }
         if state == "Preparing access", fm.fileExists(atPath:root.appendingPathComponent("audit/events.json").path) {
+            connection = .active
             state = plan?.operation == .recovery ? "Recovery access active" : "Read-only access active"
         }
     }
@@ -148,6 +181,11 @@ private struct InvestigationAudit: Decodable {
         lastProject = project.id
         clientName = kind.title
         guard log("Operation requested") else { finish(id,"Audit unavailable",nil,nil,nil); return }
+        guard ProjectMCP.enabled(project.id,kind) else {
+            log("MCP disabled · Client launch prevented",.stopped)
+            finish(id,"MCP off",nil,nil,nil)
+            return
+        }
         for source in operation.sources {
             let decision: String
             switch plan.policy[source] {
@@ -159,6 +197,7 @@ private struct InvestigationAudit: Decodable {
                 else { finish(id,"Audit unavailable",nil,nil,nil); return }
         }
         guard !plan.sources.isEmpty else { finish(id,"Blocked",nil,nil,nil); return }
+        connection = .starting
         state = "Verifying " + kind.title + "…"
         let runner: InvestigationTransport
         do { runner = try InvestigationTransport(kind:kind,plan:plan) }
@@ -181,6 +220,7 @@ private struct InvestigationAudit: Decodable {
                     self.verifiedPID = client.pid
                     guard self.log("Signed client verified",.success) else { return false }
                     if !plan.extra.isEmpty {
+                        self.connection = .approval
                         self.state = "Awaiting approval"
                         self.prompted = plan.extra.map(\.rawValue)
                         guard self.log("Asked for " + plan.extra.map(\.title).joined(separator:", ")) else { return false }
@@ -194,6 +234,7 @@ private struct InvestigationAudit: Decodable {
                     let basis = plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
                     guard self.log(basis + " · " + plan.budget,.success) else { return false }
                     self.expires = Date().addingTimeInterval(300)
+                    self.connection = .starting
                     self.state = "Preparing access"
                     return true
                 }
@@ -205,6 +246,7 @@ private struct InvestigationAudit: Decodable {
                     try InvestigationLab.run(project, client, runner.root, gate, transport:fd, capabilities:plan.capabilities,recovery:grant) { capability in
                         DispatchQueue.main.sync {
                             guard self.runID == id, self.valid, !self.stopped else { gate.end(); return }
+                            self.connection = .active
                             if operation == .recovery {
                                 guard let expiry = self.expires, expiry > Date(), gate.live,
                                       self.recoveryProgress(capability) else { gate.end(); return }
@@ -231,6 +273,7 @@ private struct InvestigationAudit: Decodable {
                 DispatchQueue.main.sync {
                     guard self.runID == id, !self.stopped else { return }
                     self.expires = nil
+                    self.connection = .ended
                     self.state = "Access ended · Waiting for answer"
                 }
                 answer = runner.finish()
@@ -336,11 +379,11 @@ private struct InvestigationAudit: Decodable {
         }
         let count = audit?.delivered.count ?? 0
         let summary = recovery && outcome == "Completed" ? "Recovery verified · one start and two successful probes" : outcome == "Completed" ? "Completed · \(count) \(count == 1 ? "result" : "results") authorized" : outcome
-        log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled"].contains(outcome) ? .stopped : .failed)
+        log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled","MCP off"].contains(outcome) ? .stopped : .failed)
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
             bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed,
-            requested:plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
+            requested:outcome == "MCP off" ? [] : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)
@@ -352,6 +395,7 @@ private struct InvestigationAudit: Decodable {
         owner = nil
         root = nil
         self.active = nil
+        connection = .idle
         self.currentClient = nil
         self.plan = nil
         #if OLONGHON_DIALOG_TEST

@@ -4,15 +4,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 bundle=${1:-$(./scripts/workspace-build.sh test)}
+mode=${2:-all}
+[[ "$mode" == all || "$mode" == mcp ]]
 [[ "$(basename "$bundle")" == ShurongoWorkspaceTest.app ]]
 codesign --verify --strict --deep "$bundle"
 /usr/bin/python3 -I Tests/InvestigationSSH.py "$bundle"
 output=$(mktemp -d "$PWD/build/workspace-check.XXXXXXXX")
 echo "$output"
-/usr/bin/python3 -I - "$bundle" "$output" <<'PY'
+/usr/bin/python3 -I - "$bundle" "$output" "$mode" <<'PY'
 from pathlib import Path
 import subprocess,sys
 binary=Path(sys.argv[1])/"Contents/MacOS/Shurongo"
-subprocess.run([binary,"--workspace-test",sys.argv[2]],timeout=720,check=True)
-subprocess.run([binary,"--verify-agent-audit",sys.argv[2]],timeout=45,check=True)
+test, verify = ("--workspace-mcp","--verify-mcp-audit") if sys.argv[3] == "mcp" else ("--workspace-test","--verify-agent-audit")
+subprocess.run([binary,test,sys.argv[2]],timeout=720,check=True)
+subprocess.run([binary,verify,sys.argv[2]],timeout=45,check=True)
 PY

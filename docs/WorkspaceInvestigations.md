@@ -2,6 +2,15 @@
 
 Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
 
+## MCP settings
+
+Open **Agents** and click the **MCP** indicator beside the client picker. You can also use **Shurongo → Project MCP Settings…** or search for **MCP settings** with ⌘K in a saved project.
+
+- Each switch applies to one client in this project on this Mac. Both start enabled for on-demand use. Turning a switch on never starts the client or changes the project’s Allow, Ask and Block rules.
+- **Check installation** checks for the local executable and verifies its signature without launching it. It cannot check the provider login. Sign in separately through the client.
+- **Idle** means there is no active grant. **Connecting** covers startup and verification. **Awaiting approval** means access is still pending. **Active** means Olonghon has opened access for this run. The access strip stays visible when you change tabs.
+- **Revoke access** stops the current run. Turning the client **Off** also prevents future launches. A restart already dispatched cannot be recalled. Turning a client back on requires a new run. Activity log records changes and interrupted runs.
+
 ## Try three operations
 
 1. Select **Claude Code** or **Codex**. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
@@ -52,6 +61,8 @@ For a check without model calls, build with `./scripts/workspace-build.sh test` 
 
 ## Local verification
 
-The test bundle exercises 26 cases across Claude Code and Codex. Each client runs health, partial and complete investigations, approval, denial, blocking and revocation. Recovery adds approval, denial, blocking, revocation before and after dispatch, and a silent start with a deliberately dropped dispatch reply. The second process reopens the same audit journal and checks per-run reads, dispatches, verification, authorization counts, bytes, prompts, search and JSON export. A separate journal test detects edits and truncation. The tests also check 27 diagnostic and nine recovery rule combinations, project and client isolation, invalid settings and SSH restrictions.
+The test bundle exercises 30 cases across Claude Code and Codex. Each client runs health, partial and complete investigations, approval, denial, blocking and revocation. Recovery adds approval, denial, blocking, revocation before and after dispatch, and a silent start with a deliberately dropped dispatch reply. Each client also loses access during a read when its MCP switch turns off, then attempts a new run while disabled. The second process reopens the same audit journal and checks per-run reads, dispatches, verification, authorization counts, bytes, prompts, search and JSON export. A separate journal test detects edits and truncation. The tests also check 27 diagnostic and nine recovery rule combinations, project and client isolation, invalid settings and SSH restrictions.
 
 For the worker tests alone, run `(cd Tools/InvestigationLab && go test -race ./...)`. These tests race eight restart requests and kill the replacement before verification. Run `python3 -I Tests/InvestigationSSH.py /path/to/ShurongoWorkspace.app` to test the signed appliance over loopback SSH without a model call.
+
+For the eight focused connection checks with signed clients, run `./scripts/workspace-test.sh "$(./scripts/workspace-build.sh test)" mcp`. The tests use disposable reads, verify revocation before delivery, block a second launch, re-enable the client, check approval and health runs and reopen the audit. The UI-only check also opens the settings sheet and captures installation and disabled states.

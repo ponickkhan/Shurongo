@@ -430,6 +430,7 @@ struct TerminalView: NSViewRepresentable {
         tab.right.endWorkspace()
     }
     #if OLONGHON_WORKSPACE
+    @Published var showMCPSettings = false
     var agentLogProject: UUID?
     var agentLogRun: UUID?
     func openAgentLog(run: UUID? = nil) {

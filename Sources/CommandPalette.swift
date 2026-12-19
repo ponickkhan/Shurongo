@@ -47,6 +47,9 @@ struct CommandPalette:View {
             commands.append(Command("person.2","Agents","Operations, Olonghon permissions and audit trail") {
                 tabs.selected = "Agents"
             })
+            commands.append(Command("cable.connector.horizontal","MCP settings","Project access for Claude Code and Codex") {
+                tabs.showMCPSettings = true
+            })
             #endif
             commands.append(Command("rectangle.grid.2x2","Project overview",tabs.workspaceTitle) { tabs.selected = "Project details" })
             commands.append(Command("house","General","Return to ungrouped sessions") { tabs.switcher?.home() })

@@ -1,0 +1,146 @@
+#if OLONGHON_WORKSPACE
+import SwiftUI
+
+// Connection eligibility is separate from the capabilities granted for a run.
+// Existing projects retain their on-demand behavior and their source rules.
+enum ProjectMCP {
+    static func key(_ project: UUID, _ client: InvestigationClient.Kind) -> String {
+        "olonghon.mcp.v1.\(project.uuidString).\(client.rawValue)"
+    }
+
+    static func enabled(_ project: UUID, _ client: InvestigationClient.Kind) -> Bool {
+        guard let value = UserDefaults.standard.object(forKey:key(project,client)) else { return true }
+        return value as? String == "enabled"
+    }
+}
+
+enum MCPStatus: String {
+    case off = "Off", idle = "Idle", starting = "Connecting", approval = "Awaiting approval"
+    case active = "Active", stopping = "Disconnecting", ended = "Disconnected", unavailable = "Unavailable"
+
+    var color: Color {
+        switch self {
+        case .active: return Ink.live
+        case .starting, .approval, .stopping: return Ink.mint
+        case .unavailable: return Ink.warning
+        default: return Ink.quiet
+        }
+    }
+}
+
+struct MCPIndicator: View {
+    let status: MCPStatus
+    var body: some View {
+        HStack(spacing:6) {
+            Circle().fill(status.color).frame(width:7,height:7)
+            Text("MCP · " + status.rawValue).font(.callout.weight(.medium))
+        }.fixedSize().accessibilityElement(children:.combine)
+    }
+}
+
+struct MCPSettings: View {
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var model = WorkspaceInvestigation.shared
+    @ObservedObject private var journal = AgentAudit.shared
+    @State private var checks: [InvestigationClient.Kind:InvestigationTransport.Installation] = [:]
+    @State private var refresh = 0
+
+    private var hasRun: Bool { model.busy && model.lastProject == project.id }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack(spacing:12) {
+                Image(systemName:"cable.connector.horizontal").font(.title2)
+                    .frame(width:40,height:40).foregroundStyle(Ink.mint)
+                    .background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
+                VStack(alignment:.leading,spacing:4) {
+                    Text("MCP settings").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(project.name).foregroundStyle(Ink.quiet).lineLimit(1)
+                }
+                Spacer()
+                Label("On demand",systemImage:"lock").font(.callout).foregroundStyle(Ink.quiet)
+            }
+            Text("Choose which clients can connect to this project. Shurongo opens MCP only for a run in Agents. External chats can’t connect.")
+                .fixedSize(horizontal:false,vertical:true)
+            VStack(spacing:0) {
+                clientRow(.claude)
+                DirectoryDivider()
+                clientRow(.codex)
+            }.directoryPanel()
+            if let warning = journal.warning {
+                Text(warning).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true)
+            }
+            if hasRun, let plan = model.plan {
+                VStack(alignment:.leading,spacing:7) {
+                    HStack {
+                        Text(model.clientName + " · " + plan.operation.rawValue).font(.headline)
+                        Spacer()
+                        if model.canStop {
+                            Button(model.expires == nil ? "Cancel" : "Revoke access",role:.destructive) {
+                                model.revoke(reason:"Stopped by operator")
+                            }
+                        }
+                    }
+                    Text(model.state).foregroundStyle(Ink.quiet)
+                    if model.canStop, let end = model.expires {
+                        Text(plan.sources.map(\.title).joined(separator:" · ")).font(.callout)
+                        HStack {
+                            Text("Access expires").foregroundStyle(Ink.quiet)
+                            Text(end,style:.time)
+                        }.font(.callout)
+                    }
+                }.padding(14).directoryPanel()
+            }
+            VStack(alignment:.leading,spacing:6) {
+                Label("Project permissions still apply",systemImage:"lock.shield").font(.headline)
+                Text("Switching off a client ends its access and keeps your rules. It can’t undo a restart already sent.")
+                Text("Sign in through each client on this Mac. Only the disposable lab is available. Filtered results may go to the AI provider.")
+            }.foregroundStyle(Ink.quiet).font(.callout).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button { refresh += 1 } label: {
+                    Label("Check installation",systemImage:"arrow.clockwise")
+                }.buttonStyle(.plain).foregroundStyle(Ink.mint).disabled(checks.isEmpty)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(23).frame(width:520).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
+            .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
+            .task(id:refresh) {
+                checks = [:]
+                let results = await Task.detached(priority:.userInitiated) {
+                    Dictionary(uniqueKeysWithValues:InvestigationClient.Kind.allCases.map {
+                        ($0,InvestigationTransport.installation($0))
+                    })
+                }.value
+                if !Task.isCancelled {
+                    checks = results
+                    #if OLONGHON_DIALOG_TEST
+                    WorkspaceTest.installationChecked = results.count == InvestigationClient.Kind.allCases.count
+                    #endif
+                }
+            }
+    }
+
+    private func clientRow(_ kind: InvestigationClient.Kind) -> some View {
+        let enabled = Binding(get:{ ProjectMCP.enabled(project.id,kind) },set:{
+            model.setMCP($0,project:project.id,client:kind)
+        })
+        let state = model.mcpStatus(project.id,kind)
+        let unavailable = checks[kind] != nil && checks[kind] != .verified
+        let status = state == .idle && unavailable ? MCPStatus.unavailable : state
+        return HStack(spacing:16) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(kind.title).font(.headline)
+                Text(checks[kind]?.rawValue ?? "Checking installation…")
+                    .font(.callout).foregroundStyle(unavailable ? Ink.warning : Ink.quiet)
+            }
+            Spacer()
+            MCPIndicator(status:status)
+            Toggle("Enable MCP for " + kind.title,isOn:enabled)
+                .labelsHidden().toggleStyle(.switch).accessibilityIdentifier("mcp." + kind.rawValue)
+                .disabled(journal.warning != nil && !enabled.wrappedValue)
+        }.padding(.horizontal,16).padding(.vertical,14)
+    }
+}
+#endif

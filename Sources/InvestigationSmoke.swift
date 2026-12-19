@@ -18,7 +18,9 @@ import AppKit
         let expectedPrompt: [String]
         var operation: AgentOperation { name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
     }
+    static var installationChecked = false
     static var prompts = 0
+    static let mcpOnly = ["--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1])
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
         let mixed = InvestigationPolicy(health:.allow,log:.ask,jobs:.block)
         let silent = InvestigationPolicy(health:.allow,log:.allow,jobs:.allow)
@@ -28,7 +30,11 @@ import AppKit
         let permit = InvestigationPolicy(health:.allow,log:.block,jobs:.block,restart:.allow)
         let block = InvestigationPolicy(health:.allow,log:.block,jobs:.block,restart:.block)
         let scope = ["server.health","worker.restart"]
-        return [
+        let connectionChecks = [
+            Trial(client:kind,policy:silent,includeAsk:false,name:"mcp-stop",outcome:"Revoked",expectedScope:all,expectedPrompt:[]),
+            Trial(client:kind,policy:silent,includeAsk:false,name:"mcp-off",outcome:"MCP off",expectedScope:[],expectedPrompt:[])
+        ]
+        let operations = [
             Trial(client:kind,policy:recover,includeAsk:true,name:"restart",outcome:"Completed",expectedScope:scope,expectedPrompt:["worker.restart"]),
             Trial(client:kind,policy:recover,includeAsk:true,name:"restart-denied",outcome:"Denied",expectedScope:scope,expectedPrompt:["worker.restart"]),
             Trial(client:kind,policy:block,includeAsk:true,name:"restart-blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[]),
@@ -43,11 +49,18 @@ import AppKit
             Trial(client:kind,policy:silent,includeAsk:false,name:"health",outcome:"Completed",expectedScope:["server.health"],expectedPrompt:[]),
             Trial(client:kind,policy:silent,includeAsk:false,name:"completed",outcome:"Completed",expectedScope:all,expectedPrompt:[])
         ]
+        if mcpOnly { return connectionChecks + operations.filter { ["health","extra"].contains($0.name) } }
+        return operations + connectionChecks
     }
     static var trial: Trial { cases[index] }
     static var deny: Bool { trial.outcome == "Denied" }
     static func verifyRules() {
         let id = UUID(), other = UUID()
+        let mcpKey = ProjectMCP.key(id,.claude)
+        precondition(ProjectMCP.enabled(id,.claude))
+        UserDefaults.standard.set(Data("invalid".utf8),forKey:mcpKey)
+        precondition(!ProjectMCP.enabled(id,.claude) && ProjectMCP.enabled(id,.codex) && ProjectMCP.enabled(other,.claude))
+        UserDefaults.standard.removeObject(forKey:mcpKey)
         let key = InvestigationPolicy.key(id,.claude)
         defer { UserDefaults.standard.removeObject(forKey:key) }
         precondition(InvestigationPolicy.load(id,.claude) == .init())
@@ -106,7 +119,16 @@ import AppKit
             precondition(local.count == row.reads.count && authorized.count == row.delivered)
             precondition(authorized.reduce(0) { $0 + ($1.audit?.bytes ?? 0) } == row.bytes)
             precondition(timeline.filter { $0.action.hasPrefix("Asked for ") }.count == (row.prompted?.isEmpty == true ? 0 : 1))
-            if row.outcome == "Revoked" { precondition(timeline.contains { $0.action.contains("Stopped by operator") }) }
+            if row.outcome == "Revoked" {
+                precondition(timeline.contains { $0.action.contains("Stopped by operator") || $0.action.contains("MCP turned off") })
+            }
+            if row.outcome == "MCP off" {
+                precondition(timeline.allSatisfy { $0.audit?.process == nil } && row.delivered == 0)
+                precondition(timeline.contains { $0.action.contains("Client launch prevented") })
+                for change in ["MCP disabled","MCP enabled"] {
+                    precondition(events.contains { $0.action == change && $0.audit?.agent == row.client && $0.audit?.project == row.project })
+                }
+            }
             if row.outcome == "Denied" { precondition(timeline.contains { $0.action.contains("declined or expired") }) }
             if row.outcome == "Blocked" { precondition(timeline.allSatisfy { $0.audit?.process == nil }) }
             if row.operation == .recovery {
@@ -153,13 +175,15 @@ import AppKit
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui","--verify-agent-audit"].contains(CommandLine.arguments[1]),
+        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
-        if CommandLine.arguments[1] == "--verify-agent-audit" {
+        if CommandLine.arguments[1].hasPrefix("--verify-") {
             do { try verifyAudit() } catch { print(error); exit(8) }
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-                let run = AgentAudit.shared.events.first(where:{ $0.audit?.operation == .recovery && $0.action.hasPrefix("Recovery verified") })?.audit?.run
+                let run = AgentAudit.shared.events.first(where:{
+                    mcpOnly ? $0.action.contains("MCP turned off") : $0.action.hasPrefix("Recovery verified")
+                })?.audit?.run
                 switcher.active.openAgentLog(run:run)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
                     capture("audit")
@@ -170,6 +194,9 @@ import AppKit
             return
         }
         verifyRules()
+        for kind in InvestigationClient.Kind.allCases {
+            UserDefaults.standard.removeObject(forKey:ProjectMCP.key(WorkspaceInvestigation.sampleID,kind))
+        }
         tabs = switcher.active
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
     }
@@ -211,16 +238,49 @@ import AppKit
                 WorkspaceInvestigation.shared.setPolicy(.init(),project:WorkspaceInvestigation.sampleID,client:trial.client)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
                     capture("default")
-                    exit(0)
+                    tabs.showMCPSettings = true
+                    Task { @MainActor in
+                        for _ in 0..<120 where !installationChecked { try? await Task.sleep(for:.milliseconds(100)) }
+                        guard installationChecked else { exit(10) }
+                        try? await Task.sleep(for:.milliseconds(400))
+                        captureSettings("mcp-settings")
+                        WorkspaceInvestigation.shared.setMCP(false,project:WorkspaceInvestigation.sampleID,client:.claude)
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                            captureSettings("mcp-disabled")
+                            tabs.showMCPSettings = false
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.65) {
+                                capture("mcp-off")
+                                WorkspaceInvestigation.shared.setMCP(true,project:WorkspaceInvestigation.sampleID,client:.claude)
+                                exit(0)
+                            }
+                        }
+                    }
                 }
                 return
             }
             WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation)
         }
     }
+    static func captureSettings(_ name: String) {
+        guard let view = tabs?.window?.attachedSheet?.contentView,
+              let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(9) }
+        view.cacheDisplay(in:view.bounds,to:bitmap)
+        try? bitmap.representation(using:.png,properties:[:])?.write(to:output.appendingPathComponent(name+".png"))
+    }
     static func didRead() {
         let model = WorkspaceInvestigation.shared
         guard model.reads.count == 1 else { return }
+        precondition(model.runStatus == .active)
+        if trial.name == "mcp-stop" {
+            let id = WorkspaceInvestigation.sampleID
+            let other: InvestigationClient.Kind = trial.client == .claude ? .codex : .claude
+            capture("mcp-active")
+            model.setMCP(false,project:id,client:trial.client)
+            precondition(model.runStatus == .stopping && !model.canStop)
+            precondition(!ProjectMCP.enabled(id,trial.client) && ProjectMCP.enabled(id,other))
+            clicked = true
+            return
+        }
         if trial.name == "completed" { capture("active") }
         if trial.outcome == "Revoked", let button = revokeButton, button.window != nil,
            button.isEnabled && ["Read-only access active","Worker offline"].contains(model.state) {
@@ -257,6 +317,14 @@ import AppKit
         default:
             ok = ok && row.workerStarts == nil && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
         }
+        let model = WorkspaceInvestigation.shared
+        if trial.name.hasPrefix("mcp-") {
+            ok = ok && model.mcpStatus(row.project,trial.client) == .off
+            if trial.name == "mcp-off" {
+                model.setMCP(true,project:row.project,client:trial.client)
+                ok = ok && model.mcpStatus(row.project,trial.client) == .idle
+            }
+        } else { ok = ok && model.mcpStatus(row.project,trial.client) == .idle }
         if !ok { failures += 1 }
         print(ok ? "PASS" : "FAIL",row.client,trial.name,row.outcome,"prompts",prompts,"SSH",row.reads,"starts",row.workerStarts ?? 0,"authorized",row.delivered,"bytes",row.bytes,"closed",closed,"cleaned",cleaned,"clicked",clicked)
         fflush(stdout)

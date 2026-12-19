@@ -47,6 +47,7 @@ struct AgentsPage: View {
     @ObservedObject private var journal = AgentAudit.shared
     @State private var history = false
     @AppStorage("olonghon.preferredClient") private var client = InvestigationClient.Kind.claude
+    private var enabled: Bool { ProjectMCP.enabled(item.id,client) }
     private var policy: InvestigationPolicy { .load(item.id,client) }
     private var running: Bool { model.owner == tabs.workspaceID }
     private var result: InvestigationRecord? {
@@ -79,9 +80,24 @@ struct AgentsPage: View {
                             }
                         }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
                             .disabled(model.busy).help("Choose an agent to run or configure")
+                        Button { tabs.showMCPSettings = true } label: {
+                            HStack(spacing:8) {
+                                MCPIndicator(status:model.mcpStatus(item.id,client))
+                                Image(systemName:"slider.horizontal.3").foregroundStyle(Ink.mint)
+                            }.padding(.horizontal,10).frame(height:30).surface(8,color:Ink.field)
+                        }.buttonStyle(.plain).help("MCP settings for this project")
+                            .accessibilityLabel("MCP settings · " + client.title + " · " + model.mcpStatus(item.id,client).rawValue)
+                            .accessibilityIdentifier("agents.mcpSettings")
                         Spacer()
                         Label("Disposable SSH lab",systemImage:"lock.shield")
                             .font(.callout).foregroundStyle(Ink.quiet)
+                    }
+                    if !enabled {
+                        HStack {
+                            Text("MCP is off for \(client.title) in this project. Your rules are saved.")
+                            Spacer()
+                            Button("MCP settings…") { tabs.showMCPSettings = true }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                        }.font(.callout).foregroundStyle(Ink.quiet)
                     }
                     if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
                     VStack(alignment:.leading,spacing:11) {
@@ -175,7 +191,7 @@ struct AgentsPage: View {
                     .accessibilityIdentifier("agent.start." + plan.operation.rawValue)
                     .help(plan.sources.isEmpty ? "Change a permission below" : restart ? "Checks worker health, starts one replacement if offline and verifies it. No job replay." :
                             "Use " + (needsApproval ? plan.extra : plan.allowed).map(\.title).joined(separator:", "))
-            }.disabled(model.busy || journal.warning != nil)
+            }.disabled(!enabled || model.busy || journal.warning != nil)
         }
     }
 
@@ -252,7 +268,7 @@ private extension InvestigationRecord {
     // Earlier previews required a closed audit for these two outcomes,
     // but did not persist the closure flag separately.
     var confirmedClosed: Bool { auditClosed ?? (outcome == "Completed" || outcome == "Revoked") }
-    var noGrant: Bool { ["Blocked","Denied","Audit unavailable","Client unavailable","Could not verify client"].contains(outcome) }
+    var noGrant: Bool { ["MCP off","Blocked","Denied","Audit unavailable","Client unavailable","Could not verify client"].contains(outcome) }
     var tint: Color { outcome == "Completed" ? Ink.live : noGrant || outcome == "Cancelled" ? Ink.quiet : Ink.warning }
     var icon: String {
         switch outcome {
@@ -276,6 +292,7 @@ private extension InvestigationRecord {
     }
     var explanation: String {
         switch outcome {
+        case "MCP off": return "MCP was disabled for this client. No agent was launched."
         case "Blocked": return "Project rules prevented this operation. No agent was launched."
         case "Recovery interrupted": return "The session ended before a restart was dispatched. Check the Activity log for details."
         case "Needs review": return "The restart may have reached the worker. Recovery is unconfirmed. Check the audit trail before taking further action."
@@ -337,6 +354,7 @@ private struct PermissionRow: View {
             VStack(alignment:.leading,spacing:4) {
                 HStack(spacing:7) {
                     Text(model.clientName).fontWeight(.semibold)
+                    MCPIndicator(status:model.runStatus)
                     Text(model.state).foregroundStyle(model.expires == nil ? Ink.quiet : Ink.live)
                 }
                 if let end = model.expires, model.canStop {

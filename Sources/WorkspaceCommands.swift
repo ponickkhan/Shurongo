@@ -61,6 +61,9 @@ struct WorkspaceCommands:Commands {
             }
         }
         CommandGroup(replacing:.appSettings) {
+            #if OLONGHON_WORKSPACE
+            Button("Project MCP Settings…") { workspace?.showMCPSettings = true }.disabled(workspace?.projectID == nil)
+            #endif
             Button("Terminal Settings…") { openWindow(id:"terminal-settings") }.keyboardShortcut(",")
         }
         CommandMenu("Workspace") {

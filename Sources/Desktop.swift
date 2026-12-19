@@ -90,6 +90,11 @@ private struct WorkspaceContent:View {
         }.ignoresSafeArea(.container,edges:.top).preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark).foregroundStyle(Ink.white).background(Ink.canvas)
         .tint(Ink.accent)
         .onChange(of:tabs.selected) { _,key in if key == "Files" { filesVisited = true } }
+        #if OLONGHON_WORKSPACE
+        .sheet(isPresented:$tabs.showMCPSettings) {
+            if let item = tabs.projectStore.find(tabs.projectID) { MCPSettings(project:item) }
+        }
+        #endif
         .sheet(item:$tabs.editingProject) { ProjectEditor(tabs:tabs,project:$0) }
         .sheet(isPresented:$tabs.saveProject) { ProjectEditor(tabs:tabs) }
         .sheet(isPresented:$tabs.palette) { CommandPalette().environmentObject(tabs) }
