@@ -1,6 +1,6 @@
 # Standalone investigation lab
 
-For the integrated project overview, permission indicator, history and live revocation, see [Workspace investigations](WorkspaceInvestigations.md). These instructions cover the earlier standalone entry point.
+For project operations, permissions, the audit trail and live revocation, see [Agents in the workspace](WorkspaceInvestigations.md). These instructions cover the earlier standalone entry point.
 
 This is a separate macOS build from the Shurongo Beta 10 source. It compiles the Shurongo sources with a dedicated entry point, uses Project, ProjectLink, ProjectCatalog, Host and SSHIdentity, and leaves the normal workspace and publishing path unchanged. It cannot select a saved connection. Nothing needs to be installed into Applications.
 

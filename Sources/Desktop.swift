@@ -63,9 +63,9 @@ private struct WorkspaceContent:View {
             #endif
             ZStack {
                 #if OLONGHON_WORKSPACE
-                if tabs.selected == "Investigations" {
+                if tabs.selected == "Agents" {
                     if let item = tabs.projectStore.find(tabs.projectID) {
-                        InvestigationPanel(item:item).id(item.id)
+                        AgentsPage(item:item).id(item.id)
                     } else {
                         ContentUnavailableView("Open a saved project",systemImage:"rectangle.stack")
                     }

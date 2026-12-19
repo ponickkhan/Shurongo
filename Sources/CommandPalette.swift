@@ -44,8 +44,8 @@ struct CommandPalette:View {
                 tabs.editingProject = tabs.projectStore.find(tabs.projectID)
             })
             #if OLONGHON_WORKSPACE
-            commands.append(Command("waveform.path.ecg","AI investigations","Olonghon permissions and history") {
-                tabs.selected = "Investigations"
+            commands.append(Command("person.2","Agents","Operations, Olonghon permissions and audit trail") {
+                tabs.selected = "Agents"
             })
             #endif
             commands.append(Command("rectangle.grid.2x2","Project overview",tabs.workspaceTitle) { tabs.selected = "Project details" })

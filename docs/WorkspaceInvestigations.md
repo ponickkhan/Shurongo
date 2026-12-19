@@ -1,24 +1,29 @@
-# Project investigations
+# Agents in the Shurongo workspace
 
-The Beta 11 preview has an **Investigations** page in each saved project. Overview shows a shortcut and the last outcome. You can also open **AI investigations** from Command-K. The preview uses its own app identifier and opens **North · disposable lab** on first launch. It leaves the installed app alone. The signed-in Claude Code or Codex CLI uses your account and may incur usage.
+Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
 
-## Try a quiet investigation
+## Try two operations
 
-1. Open **Investigations** and choose **Claude Code** or **Codex**. New projects start with every source set to **Ask** for each agent.
-2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**. Changes save immediately on this Mac for this project and agent. Filtered results may go to the agent's AI provider.
-3. Choose **Run allowed only**. The agent can read worker health once without a prompt. The other two tools are unavailable in this run.
-4. Choose **Ask for 1 more…**. The request names the sync error log and shows that worker health already has permission. **Allow once** includes those two sources for a new investigation. **Deny** cancels that run before any read. Neither choice changes the saved rules.
-5. Switch agents to set independent rules. **Reset to Ask** affects the selected agent in this project. If every source is blocked, the investigation cannot start. When all available sources are allowed, **Investigate** runs without a dialog.
-6. Use **Revoke access** in the window's live status bar to stop further access. The bar stays visible while scrolling or switching tabs. Stop the current run before changing its rules.
-7. Open **History** and expand a session. A local read counts work done by the SSH service. An authorized result counts what Olonghon allowed through. Revocation between those steps can leave one read and zero authorized results. Data already delivered cannot be recalled.
+1. Select **Claude Code** or **Codex**. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
+2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**.
+3. Run **Check worker health**. It reads app and worker status without a prompt. This operation cannot read logs or job history even when the project allows them.
+4. For **Investigate nightly sync**, choose **Run allowed only** to use only health. Choose **Ask for 1 more…** to include the log. **Allow once** applies only to this new run. **Deny** cancels the request before any read. Neither decision changes the rules. Blocked sources stay out of the available tools.
+5. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** for the current project and agent.
+6. Open **Run history** for a summary of recent operations. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
+
+## Activity log and audit
+
+**Agents → Audit trail** opens Activity log for the project. **View run in Activity log** narrows it to one run. Remove a filter to broaden the timeline or select **Agents** inside Activity log for all projects. Search by agent, operation, action, source, project ID or run ID. Expand an event for details. Export saves the visible selection as JSON, so check filters before sharing. Unfiltered general activity can contain server and bucket names.
+
+A permission change records the previous and new rules. Operation events include a run ID, project UUID, local macOS UID, selected agent, rules and verified process ID when available. Events distinguish policy exclusions, requests for approval, decisions, local reads, Olonghon authorization and closure. A local read followed by revocation can produce zero authorized bytes. Authorization cannot prove the provider received the response. Previously delivered data cannot be recalled. Only a session with a recorded end has confirmed closure. An interrupted app may leave the last run incomplete.
+
+Agent events exclude raw rows, model answers, credentials, paths and project names. The latest answer is transient. Run history keeps up to 100 summaries in local preferences. The separate local agent journal under ~/Library/Application Support/ShurongoWorkspace/AgentAudit/ has no automatic expiry. Unlike general activity in the preview, it persists across restarts. Pausing or clearing general activity does not affect the journal. The test build uses a separate temporary output directory.
+
+Records are linked by SHA-256 digests with a separate local checkpoint. The preview checks the journal at startup and pauses runs on an integrity or storage error. Preserve the files and investigate the discrepancy before restoring a known-good copy. Anyone who controls the Mac account can replace both the journal and its checkpoint. This is local evidence, without independent remote attestation. The UID identifies a local account and the signed CLI identifies a process. Neither establishes the person behind a cloud account.
 
 ## Limits
 
-Access is read only, with one read per included source, 1 KiB of filtered rows per source and a five-minute ceiling. This is a fixed nightly sync investigation on disposable local SSH infrastructure. The project UUID scopes preferences, history and grants. Even from another project the preview never uses its saved connections. No tool accepts commands, paths, arbitrary SQL or target selection. Requests for extra sources are grouped at launch. An agent cannot widen its own session.
-
-Only one investigation can run across windows. Switching projects, closing the project or quitting ends access. Lock and sleep notifications also trigger cancellation. Each run verifies the native CLI and starts a fresh helper. The latest answer is transient. Local preferences hold the last 100 outcomes across projects, including timestamps, project IDs, client names, requested and prompted sources, reads, authorized counts, bytes and audit closure. History cannot restore access.
-
-The local Mac user can edit preferences. These are personal lab settings, unsuitable as centrally enforced production policy. The preview verifies a local executable and user, without verifying cloud account ownership. Abrupt termination can interrupt cleanup. Real connections, mobile approvals, distribution signing, Intel hardware and live lock/sleep verification remain outside this preview.
+Each operation is read only. The budget is one read and 1 KiB of filtered rows per included source, with a five-minute ceiling. Only one operation can run across windows. Switching projects, closing a project, locking or sleeping the Mac ends access. Access can expand only through a new run. The agent cannot change the rules through its tools. Both operations stay on the same disposable local SSH fixture, including when opened from another project. No saved connections, production resources, writes or mobile approvals are enabled.
 
 ## Build and verify
 
@@ -36,4 +41,4 @@ The host verifies the CLI signature, process, relay and local user before granti
 
 ## Local verification
 
-The test matrix exercised six paths each for Claude Code and Codex. A silent health check authorized one result (54 bytes). Accepting one additional source authorized health and the log (139 bytes). A fully allowed run authorized three results (201 bytes) without prompts. Denied and all-blocked requests made no reads. Live revocation after the first local read authorized zero bytes. All 12 outcomes were recovered from history. The test also checked all 27 rule combinations with and without Ask, project and client isolation, invalid settings and disposable SSH restrictions.
+The test build ran 14 cases across Claude Code and Codex on disposable SSH infrastructure. Each agent exercised a health-only operation even when all sources were allowed, a silent restricted investigation, an approved expansion, a denied expansion, a fully blocked request, live revocation and a complete three-source investigation. A second process reopened the same journal and checked per-run reads, authorization counts, bytes, prompts, search and JSON export. An isolated journal test detected an edited event and a truncated tail. The test also checks all 27 rule combinations, project and client isolation, invalid settings and SSH restrictions.

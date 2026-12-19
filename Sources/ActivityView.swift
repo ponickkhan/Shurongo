@@ -12,10 +12,48 @@ struct ActivityView:View {
     @State private var exportError = false
     @State private var settings = false
 
+    #if OLONGHON_WORKSPACE
+    @EnvironmentObject private var tabs: Tabs
+    @ObservedObject private var journal = AgentAudit.shared
+    @State private var project: UUID?
+    @State private var run: UUID?
+    private var combined: [ActivityEvent] { log.events + journal.events }
+    private var areaLabel: String { area == .agents ? "More areas" : area?.displayName ?? "All areas" }
+    private var recordingTitle: String { "Record general activity" }
+    private var clearTitle: String { "Clear general activity…" }
+    private var clearQuestion: String { "Clear general activity?" }
+    private var privacy: String { "General activity stays in memory for this preview. Agent audit events are saved separately on this Mac, even when general recording is paused. Clearing general activity keeps the audit trail." }
+    #else
+    private var combined: [ActivityEvent] { log.events }
+    private var areaLabel: String { area?.displayName ?? "All areas" }
+    private var recordingTitle: String { "Record activity on this Mac" }
+    private var clearTitle: String { "Clear activity log…" }
+    private var clearQuestion: String { "Clear all activity?" }
+    private var privacy: String { "Keeps the latest 500 events, including server and bucket names. Excludes commands, terminal output, credentials, filenames and paths." }
+    #endif
+
+    private var totalCount: Int {
+        #if OLONGHON_WORKSPACE
+        return log.events.count + journal.events.count
+        #else
+        return log.events.count
+        #endif
+    }
     private var filtered:[ActivityEvent] {
         let since = today ? Calendar.current.startOfDay(for:Date()) : nil
         let text = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        return log.events.filter { $0.matches(text,area:area,outcome:nil,since:since) }
+        let selected = combined.filter { event in
+            #if OLONGHON_WORKSPACE
+            if let project, event.audit?.project != project { return false }
+            if let run, event.audit?.run != run { return false }
+            #endif
+            return event.matches(text,area:area,outcome:nil,since:since)
+        }
+        #if OLONGHON_WORKSPACE
+        return selected.sorted { $0.date > $1.date }
+        #else
+        return selected
+        #endif
     }
     private func export(_ events:[ActivityEvent]) {
         let panel = NSSavePanel()
@@ -28,18 +66,23 @@ struct ActivityView:View {
     }
     private var options:some View {
         VStack(alignment:.leading,spacing:14) {
-            Toggle("Record activity on this Mac",isOn:$log.enabled).toggleStyle(.switch)
-            Text("Keeps the latest 500 events, including server and bucket names. Excludes commands, terminal output, credentials, filenames and paths.")
+            Toggle(recordingTitle,isOn:$log.enabled).toggleStyle(.switch)
+            Text(privacy)
                 .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             Divider()
-            Button("Clear activity log…",role:.destructive) {
+            Button(clearTitle,role:.destructive) {
                 settings = false
                 clearing = true
             }.disabled(log.events.isEmpty && log.warning == nil)
         }.padding(18).frame(width:302).formSurface()
     }
     @State private var expanded:UUID?
-    private func reset() { query = ""; area = nil; outcome = nil; today = false }
+    private func reset() {
+        query = ""; area = nil; outcome = nil; today = false
+        #if OLONGHON_WORKSPACE
+        project = nil; run = nil
+        #endif
+    }
     private func filters(_ scope:[ActivityEvent]) -> some View {
         HStack(spacing:5) {
             ScopeButton("All",scope.count,selected:outcome == nil) { outcome = nil }
@@ -53,12 +96,22 @@ struct ActivityView:View {
                 Text(outcome == .failed ? "More" : outcome?.rawValue ?? "More")
             }.menuStyle(.borderlessButton).fixedSize().padding(.leading,6).accessibilityLabel("Outcome")
             Spacer()
+            #if OLONGHON_WORKSPACE
+            Button {
+                if area == .agents { area = nil; run = nil; project = nil }
+                else { area = .agents }
+            } label: {
+                Label("Agents",systemImage:"person.2").padding(.horizontal,9).frame(height:30)
+                    .foregroundStyle(area == .agents ? Ink.mint : Ink.quiet)
+                    .background(area == .agents ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+            }.buttonStyle(SidebarStyle()).accessibilityAddTraits(area == .agents ? .isSelected : [])
+            #endif
             Menu {
                 Picker("Area",selection:$area) {
                     Text("All areas").tag(ActivityEvent.Area?.none)
                     ForEach(ActivityEvent.Area.allCases,id:\.self) { Text($0.displayName).tag(Optional($0)) }
                 }
-            } label: { Text(area?.displayName ?? "All areas") }.menuStyle(.borderlessButton).fixedSize().padding(.trailing,10)
+            } label: { Text(areaLabel) }.menuStyle(.borderlessButton).fixedSize().padding(.trailing,10)
             Button { today.toggle() } label: {
                 Label("Today",systemImage:"calendar").padding(.horizontal,9).frame(height:30)
                     .foregroundStyle(today ? Ink.mint : Ink.quiet)
@@ -109,7 +162,27 @@ struct ActivityView:View {
                     .popover(isPresented:$settings) { options }
             }
             if let warning = log.warning { Text(warning).foregroundStyle(Ink.warning) }
-            if log.events.isEmpty {
+            #if OLONGHON_WORKSPACE
+            if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
+            if area == .agents {
+                HStack(spacing:12) {
+                    Label("Agent audit",systemImage:"lock.shield").fontWeight(.semibold)
+                    if let id = project {
+                        Button { project = nil; run = nil } label: {
+                            Label(tabs.projectStore.find(id)?.name ?? String(id.uuidString.prefix(8)),systemImage:"xmark.circle")
+                        }.buttonStyle(.plain).lineLimit(1).help("Show all projects")
+                    }
+                    if let id = run {
+                        Button { run = nil } label: {
+                            Label("Run " + id.uuidString.prefix(8),systemImage:"xmark.circle")
+                        }.buttonStyle(.plain).help("Show all runs")
+                    }
+                    Spacer()
+                    Text("Newest first").foregroundStyle(Ink.quiet)
+                }.font(.callout).foregroundStyle(Ink.mint)
+            }
+            #endif
+            if totalCount == 0 {
                 ContentUnavailableView {
                     Label(log.enabled ? "No activity yet" : "Recording paused",systemImage:"clock.arrow.circlepath")
                 } description: {
@@ -121,20 +194,44 @@ struct ActivityView:View {
                 else { timeline(entries) }
             }
             HStack(spacing:8) {
+                #if OLONGHON_WORKSPACE
+                Circle().fill(journal.warning == nil ? Ink.live : Ink.warning).frame(width:6,height:6)
+                Text(journal.warning == nil ? "Agent audit saved locally" : "Audit unavailable")
+                if !log.enabled { Text("· General activity paused") }
+                #else
                 Circle().fill(log.enabled ? Ink.live : Ink.warning).frame(width:6,height:6)
                 Text(log.enabled ? "Recording locally" : "Recording paused")
+                #endif
                 if !log.enabled { Button("Resume") { log.enabled = true } }
                 Spacer()
-                if !entries.isEmpty && entries.count != log.events.count {
+                if !entries.isEmpty && entries.count != totalCount {
                     Button("Clear filters",action:reset).buttonStyle(.link)
                 }
-                Text("\(entries.count) of \(log.events.count) events").monospacedDigit()
+                Text("\(entries.count) of \(totalCount) events").monospacedDigit()
             }.font(.callout).foregroundStyle(Ink.quiet)
         }.pageInsets().background(Ink.canvas)
-        .alert("Clear all activity?",isPresented:$clearing) {
+        #if OLONGHON_WORKSPACE
+        .onAppear {
+            if let id = tabs.agentLogProject {
+                area = .agents
+                project = id
+                run = tabs.agentLogRun
+            }
+        }
+        .onChange(of:area) { _,value in
+            if value != .agents { project = nil; run = nil }
+        }
+        #endif
+        .alert(clearQuestion,isPresented:$clearing) {
             Button("Cancel",role:.cancel) {}
             Button("Clear all",role:.destructive) { log.clear(); reset() }
-        } message: { Text("This removes all recorded events on this Mac, including those hidden by filters. Exported files are unchanged.") }
+        } message: {
+            #if OLONGHON_WORKSPACE
+            Text("This clears general activity, including hidden events. The agent audit and exported files stay intact.")
+            #else
+            Text("This removes all recorded events on this Mac, including those hidden by filters. Exported files are unchanged.")
+            #endif
+        }
         .alert("Couldn’t save the export",isPresented:$exportError) { Button("OK") {} }
     }
 }
@@ -151,6 +248,9 @@ private struct ActivityRow:View {
         case .files: return "folder"
         case .hosts: return "rectangle.connected.to.line.below"
         case .keys: return "key"
+        #if OLONGHON_WORKSPACE
+        case .agents: return "person.2"
+        #endif
         }
     }
     private var summary:String {
@@ -188,6 +288,15 @@ private struct ActivityRow:View {
                 VStack(spacing:8) {
                     DetailLine(label:"Action",value:event.action)
                     DetailLine(label:"Target",value:event.target,monospaced:true)
+                    #if OLONGHON_WORKSPACE
+                    if let a = event.audit {
+                        DetailLine(label:"Project ID",value:a.project.uuidString,monospaced:true)
+                        if let id = a.run { DetailLine(label:"Run ID",value:id.uuidString,monospaced:true) }
+                        DetailLine(label:"Local account",value:"UID " + String(a.localUID) + (a.process.map { " · Verified PID " + String($0) } ?? ""))
+                        DetailLine(label:"Project rules",value:a.rules)
+                        if let v = a.engineVersion { DetailLine(label:"Engine policy",value:"Version " + String(v)) }
+                    }
+                    #endif
                     (card ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())) {
                         DetailLine(label:"Time",value:event.date.formatted(.dateTime.year().month().day().hour().minute().second().timeZone()))
                         CopyValueButton(value:summary,label:"Copy event").fixedSize()

@@ -12,7 +12,7 @@ private struct OlonghonMark: View {
     }
 }
 
-struct InvestigationShortcut: View {
+struct AgentsShortcut: View {
     let item: Project
     @EnvironmentObject private var tabs: Tabs
     @ObservedObject private var model = WorkspaceInvestigation.shared
@@ -22,64 +22,81 @@ struct InvestigationShortcut: View {
         if let last = model.records.first(where:{ $0.project == item.id }) {
             return "Last run · \(last.client) · \(last.outcome)"
         }
-        return "Investigate the nightly sync or set agent permissions"
+        return "Run operations or manage agent permissions"
     }
 
     var body: some View {
-        Button { tabs.selected = "Investigations" } label: {
+        Button { tabs.selected = "Agents" } label: {
             HStack(spacing:12) {
                 OlonghonMark()
                 VStack(alignment:.leading,spacing:4) {
-                    Text("AI investigations").font(.headline)
+                    Text("Agents").font(.headline)
                     Text(detail).font(.callout).foregroundStyle(Ink.quiet)
                 }
                 Spacer()
                 Label("Open",systemImage:"arrow.right").foregroundStyle(Ink.mint)
             }.padding(16).directoryPanel().contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("Open AI investigations. " + detail)
+        }.buttonStyle(.plain).accessibilityLabel("Open Agents. " + detail)
     }
 }
 
-struct InvestigationPanel: View {
+struct AgentsPage: View {
     let item: Project
     @EnvironmentObject private var tabs: Tabs
     @ObservedObject private var model = WorkspaceInvestigation.shared
+    @ObservedObject private var journal = AgentAudit.shared
     @State private var history = false
     @AppStorage("olonghon.preferredClient") private var client = InvestigationClient.Kind.claude
     private var policy: InvestigationPolicy { .load(item.id,client) }
-    private var plan: InvestigationPlan { InvestigationPlan(policy,includeAsk:true) }
     private var running: Bool { model.owner == tabs.workspaceID }
     private var result: InvestigationRecord? {
         guard !model.busy, model.lastProject == item.id,
               let row = model.records.first, row.client == client.title else { return nil }
         return row
     }
+
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
-            HStack(spacing:14) {
-                VStack(alignment:.leading,spacing:5) {
-                    Text("Investigations").pageTitle().accessibilityAddTraits(.isHeader)
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Agents").pageTitle().accessibilityAddTraits(.isHeader)
                     Text(item.name).foregroundStyle(Ink.quiet).lineLimit(1)
                 }
                 Spacer()
                 Button { history = true } label: {
-                    Label("History",systemImage:"clock.arrow.circlepath")
-                }.buttonStyle(ActionStyle(primary:false))
+                    Label("Run history",systemImage:"clock.arrow.circlepath")
+                }.buttonStyle(.plain).foregroundStyle(Ink.mint).padding(.trailing,8)
+                Button { tabs.openAgentLog() } label: {
+                    Label("Audit trail",systemImage:"list.bullet.rectangle")
+                }.buttonStyle(ActionStyle(primary:false)).help("Open this project in Activity log")
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:22) {
-                    VStack(alignment:.leading,spacing:13) {
+                    HStack {
+                        Picker("Agent",selection:$client) {
+                            ForEach(InvestigationClient.Kind.allCases,id:\.rawValue) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
+                            .disabled(model.busy).help("Choose an agent to run or configure")
+                        Spacer()
+                        Label("Local SSH lab · Read only",systemImage:"lock.shield")
+                            .font(.callout).foregroundStyle(Ink.quiet)
+                    }
+                    if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
+                    VStack(alignment:.leading,spacing:11) {
                         HStack {
-                            Picker("Agent",selection:$client) {
-                                ForEach(InvestigationClient.Kind.allCases,id:\.rawValue) { kind in
-                                    Text(kind.title).tag(kind)
-                                }
-                            }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
-                                .disabled(model.busy).help("Choose an agent to run or configure")
+                            Text("Operations").font(.headline)
                             Spacer()
-                            Label("Local SSH lab only",systemImage:"desktopcomputer").font(.callout).foregroundStyle(Ink.quiet)
+                            Text("5 min per run · 1 read and 1 KiB per source")
+                                .font(.callout).foregroundStyle(Ink.quiet)
                         }
-                        investigation
+                        VStack(spacing:0) {
+                            ForEach(AgentOperation.allCases,id:\.self) { operation in
+                                if operation != .health { DirectoryDivider() }
+                                operationRow(operation)
+                            }
+                        }.directoryPanel()
                     }
                     permissions
                 }.padding(.vertical,4)
@@ -91,80 +108,71 @@ struct InvestigationPanel: View {
         .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
     }
 
-    private var investigation: some View {
-        VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:15) {
-                ViewThatFits(in:.horizontal) {
-                    HStack(spacing:14) {
-                        question.fixedSize()
-                        Spacer(minLength:0)
-                        controls.fixedSize()
-                    }
-                    VStack(alignment:.leading,spacing:12) { question; controls }
+    private func operationRow(_ operation:AgentOperation) -> some View {
+        let plan = InvestigationPlan(policy,includeAsk:true,operation:operation)
+        let active = running && model.plan?.operation == operation
+        return VStack(alignment:.leading,spacing:13) {
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:12) {
+                    operationTitle(plan).fixedSize()
+                    Spacer(minLength:0)
+                    controls(plan,active:active).fixedSize()
                 }
-                if let result {
+                VStack(alignment:.leading,spacing:12) {
+                    operationTitle(plan)
+                    controls(plan,active:active)
+                }
+            }
+            if let result, result.operation == operation {
+                VStack(alignment:.leading,spacing:10) {
                     InvestigationResult(row:result,answer:model.answer)
-                }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(18)
-            Rectangle().fill(Ink.line).frame(height:1)
-            HStack(spacing:8) {
-                Image(systemName:"lock.shield").foregroundStyle(Ink.mint)
-                Text("Read only")
-                Text("·")
-                Text(budget)
-                Spacer()
-                if let result {
-                    Text(result.confirmedClosed ? "Access closed" :
-                            result.noGrant ? "No access granted" : "Closure unconfirmed")
-                        .foregroundStyle(result.confirmedClosed || result.noGrant ? Ink.quiet : Ink.warning)
-                }
-            }.font(.callout).foregroundStyle(Ink.quiet)
-                .padding(.horizontal,18).padding(.vertical,11).background(Ink.field)
-        }.directoryPanel()
+                    Button { tabs.openAgentLog(run:result.id) } label: {
+                        Label("View run in Activity log",systemImage:"arrow.up.right")
+                    }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.mint)
+                }.padding(13).background(Ink.field,in:RoundedRectangle(cornerRadius:9))
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
     }
 
-    private var budget: String {
-        if running, let live = model.plan { return live.budget }
-        return plan.sources.isEmpty ? "No sources available" : "Maximum · " + plan.budget
-    }
-
-    private var question: some View {
-        VStack(alignment:.leading,spacing:6) {
-            Text("Why did the nightly sync fail?").font(.system(size:18,weight:.semibold))
-            Text(summary).font(.callout).foregroundStyle(Ink.quiet)
+    private func operationTitle(_ plan:InvestigationPlan) -> some View {
+        let health = plan.operation == .health
+        return HStack(spacing:13) {
+            Image(systemName:health ? "waveform.path.ecg" : "text.magnifyingglass")
+                .font(.system(size:17,weight:.medium)).foregroundStyle(Ink.mint)
+                .frame(width:37,height:37).background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
+            VStack(alignment:.leading,spacing:5) {
+                Text(plan.operation.rawValue).font(.system(size:15,weight:.semibold))
+                Text(plan.sources.isEmpty ? "Blocked by project permissions" :
+                        health ? "App and worker status only" :
+                        "Find the cause of the failed nightly job")
+                    .font(.callout).foregroundStyle(plan.sources.isEmpty ? Ink.warning : Ink.quiet)
+            }
         }
     }
 
-    private var summary: String {
-        if running { return model.state }
-        if model.busy { return "Investigation in another window" }
-        if plan.sources.isEmpty { return "All sources are blocked for \(client.title)." }
-        if plan.allowed.isEmpty { return "Review access before the agent reads any sources." }
-        let n = plan.allowed.count
-        return "\(n) \(n == 1 ? "source" : "sources") available without a prompt."
-    }
-
-    @ViewBuilder private var controls: some View {
-        if running {
-            ProgressView().controlSize(.small)
-        } else if !model.busy {
-            HStack(spacing:10) {
-                if !plan.extra.isEmpty && !plan.allowed.isEmpty {
-                    Button("Ask for \(plan.extra.count) more…") { model.start(client,in:tabs,includeAsk:true) }
-                        .buttonStyle(ActionStyle(primary:false)).help("Include " + plan.extra.map(\.title).joined(separator:", "))
+    @ViewBuilder private func controls(_ plan:InvestigationPlan,active:Bool) -> some View {
+        if active {
+            HStack { ProgressView().controlSize(.small); Text(model.state).font(.callout) }
+        } else {
+            let needsApproval = plan.allowed.isEmpty
+            let mixed = !plan.extra.isEmpty && !needsApproval
+            HStack(spacing:9) {
+                if mixed {
+                    Button("Ask for \(plan.extra.count) more…") {
+                        model.start(client,in:tabs,includeAsk:true,operation:plan.operation)
+                    }.buttonStyle(ActionStyle(primary:false)).help("Include " + plan.extra.map(\.title).joined(separator:", "))
                 }
-                let needsApproval = plan.allowed.isEmpty
                 Button {
-                    model.start(client,in:tabs,includeAsk:needsApproval)
+                    model.start(client,in:tabs,includeAsk:needsApproval,operation:plan.operation)
                 } label: {
                     Label(plan.sources.isEmpty ? "Blocked" :
-                          needsApproval ? "Review access…" : plan.extra.isEmpty ? "Investigate" : "Run allowed only",
-                          systemImage:needsApproval ? "lock" : "arrow.right")
+                            needsApproval ? "Review access…" : mixed ? "Run allowed only" : "Run",
+                          systemImage:needsApproval ? "lock" : "play.fill")
                 }.buttonStyle(ActionStyle()).disabled(plan.sources.isEmpty)
-                    .accessibilityIdentifier("investigation.start")
+                    .accessibilityIdentifier("agent.start." + plan.operation.rawValue)
                     .help(plan.sources.isEmpty ? "Change a permission below" :
                             "Use " + (needsApproval ? plan.extra : plan.allowed).map(\.title).joined(separator:", "))
-            }
+            }.disabled(model.busy || journal.warning != nil)
         }
     }
 
@@ -177,7 +185,7 @@ struct InvestigationPanel: View {
                 Spacer()
                 Button("Reset to Ask") {
                     model.setPolicy(.init(),project:item.id,client:client)
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint).disabled(model.busy || policy == .init())
+                }.buttonStyle(.plain).foregroundStyle(Ink.mint).disabled(model.busy || policy == .init() || journal.warning != nil)
             }
             VStack(spacing:0) {
                 ForEach(DiagnosticSource.allCases,id:\.self) { source in
@@ -212,7 +220,7 @@ struct InvestigationPanel: View {
             Picker(source.title,selection:rule) {
                 ForEach(InvestigationRule.allCases,id:\.self) { option in Text(option.rawValue).tag(option) }
             }.labelsHidden().pickerStyle(.segmented).frame(width:224).controlSize(.large)
-                .disabled(model.busy).accessibilityLabel("\(client.title) · \(source.title)")
+                .disabled(model.busy || journal.warning != nil).accessibilityLabel("\(client.title) · \(source.title)")
                 .accessibilityIdentifier("permission." + source.rawValue)
         }.padding(.horizontal,16).padding(.vertical,13)
     }
@@ -239,7 +247,7 @@ private extension InvestigationRecord {
     // Earlier previews required a closed audit for these two outcomes,
     // but did not persist the closure flag separately.
     var confirmedClosed: Bool { auditClosed ?? (outcome == "Completed" || outcome == "Revoked") }
-    var noGrant: Bool { ["Blocked","Denied","Client unavailable","Could not verify client"].contains(outcome) }
+    var noGrant: Bool { ["Blocked","Denied","Audit unavailable","Client unavailable","Could not verify client"].contains(outcome) }
     var tint: Color { outcome == "Completed" ? Ink.live : noGrant || outcome == "Cancelled" ? Ink.quiet : Ink.warning }
     var icon: String {
         switch outcome {
@@ -266,7 +274,7 @@ private extension InvestigationRecord {
         case "Denied": return "The request was declined or expired. No lab data was read."
         case "Client unavailable", "Could not verify client":
             return "Check that \(client) is installed and signed in, or choose another agent."
-        case "Cancelled": return "The investigation stopped before access was confirmed."
+        case "Cancelled": return "The operation stopped before access was confirmed."
         case "Revoked" where confirmedClosed:
             if delivered == 0 { return "Olonghon stopped access before authorizing any results." }
             return "Olonghon stopped further access. \(delivered) of \(requested?.count ?? 3) results were already authorized."
@@ -286,6 +294,7 @@ private struct InvestigationResult: View {
                 Text(row.outcome).foregroundStyle(row.tint)
                 if let mode = row.mode { Text("· " + mode).foregroundStyle(Ink.quiet) }
                 Spacer()
+                if row.confirmedClosed { Text("Access closed").foregroundStyle(Ink.quiet) }
                 Text(row.date,style:.time).foregroundStyle(Ink.quiet)
             }.font(.callout)
             if let requested = row.requested, row.outcome == "Completed" {
@@ -344,7 +353,7 @@ private struct StopInvestigation: NSViewRepresentable {
     let approved: Bool
     func makeCoordinator() -> Handler { Handler() }
     @MainActor final class Handler: NSObject {
-        @objc func stop() { WorkspaceInvestigation.shared.revoke() }
+        @objc func stop() { WorkspaceInvestigation.shared.revoke(reason:"Stopped by operator") }
     }
     func makeNSView(context:Context) -> NSButton {
         let button = NSButton(title:"Cancel",target:context.coordinator,action:#selector(Handler.stop))
@@ -366,6 +375,7 @@ private struct InvestigationHistory: View {
     let project: Project
     let workspace: UUID
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var tabs: Tabs
     @ObservedObject private var model = WorkspaceInvestigation.shared
     @State private var expanded: UUID?
     private var records: [InvestigationRecord] { model.records.filter { $0.project == project.id } }
@@ -375,7 +385,7 @@ private struct InvestigationHistory: View {
             HStack(spacing:12) {
                 OlonghonMark()
                 VStack(alignment:.leading,spacing:3) {
-                    Text("Investigation history").font(.title2.bold())
+                    Text("Run history").font(.title2.bold())
                     Text(project.name).foregroundStyle(Ink.quiet).lineLimit(1)
                 }
                 Spacer()
@@ -383,7 +393,7 @@ private struct InvestigationHistory: View {
             }
             if model.owner == workspace { PermissionRow() }
             if records.isEmpty {
-                ContentUnavailableView("No investigations yet",systemImage:"clock.arrow.circlepath",
+                ContentUnavailableView("No runs yet",systemImage:"clock.arrow.circlepath",
                     description:Text("Completed and stopped sessions will appear here."))
             } else {
                 ScrollView {
@@ -401,7 +411,7 @@ private struct InvestigationHistory: View {
             }
             Text("Shurongo keeps the last 100 sessions across projects. History excludes answers and log contents.")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-        }.padding(22).frame(width:630,height:490).background(Ink.canvas).foregroundStyle(Ink.white)
+        }.padding(22).frame(width:680,height:490).background(Ink.canvas).foregroundStyle(Ink.white)
     }
 
     private func entry(_ row:InvestigationRecord) -> some View {
@@ -415,7 +425,10 @@ private struct InvestigationHistory: View {
                         .font(.caption.bold()).frame(width:12).foregroundStyle(Ink.quiet)
                     Text(row.date,format:.dateTime.hour().minute().second())
                         .monospacedDigit().foregroundStyle(Ink.quiet).frame(width:92,alignment:.leading)
-                    Text(row.client).fontWeight(.medium).frame(width:90,alignment:.leading)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(row.client).fontWeight(.medium)
+                        Text(row.operation?.rawValue ?? "Investigate nightly sync").font(.caption).foregroundStyle(Ink.quiet)
+                    }.frame(width:138,alignment:.leading)
                     Label(row.outcome,systemImage:row.icon).foregroundStyle(row.tint)
                     Spacer(minLength:2)
                     Text(row.summary).font(.callout).foregroundStyle(Ink.quiet)
@@ -423,7 +436,7 @@ private struct InvestigationHistory: View {
             }.buttonStyle(.plain).accessibilityHint(open ? "Hide session details" : "Show session details")
             if open {
                 VStack(alignment:.leading,spacing:6) {
-                    Text("Local SSH lab · Read only").fontWeight(.medium)
+                    Text(row.operation?.rawValue ?? "Investigate nightly sync").fontWeight(.medium)
                     if let mode = row.mode {
                         Text(mode + (row.prompted?.isEmpty == false ? " · " +
                             (row.prompted ?? []).compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:", ") : ""))
@@ -433,6 +446,12 @@ private struct InvestigationHistory: View {
                     }
                     if row.confirmedClosed { Text("Access closed · \(row.bytes) bytes authorized for \(row.client)") }
                     if row.outcome != "Completed" { Text(row.explanation) }
+                    if row.operation != nil {
+                        Button("View audit trail") {
+                            dismiss()
+                            tabs.openAgentLog(run:row.id)
+                        }.buttonStyle(.link)
+                    }
                 }.font(.callout).foregroundStyle(Ink.quiet)
                     .frame(maxWidth:.infinity,alignment:.leading).padding(12).directoryPanel().padding(.bottom,12)
             }

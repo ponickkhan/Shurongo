@@ -429,9 +429,21 @@ struct TerminalView: NSViewRepresentable {
         tab.left.endWorkspace()
         tab.right.endWorkspace()
     }
+    #if OLONGHON_WORKSPACE
+    var agentLogProject: UUID?
+    var agentLogRun: UUID?
+    func openAgentLog(run: UUID? = nil) {
+        agentLogProject = projectID
+        agentLogRun = run
+        selected = "Activity log"
+    }
+    #endif
     @Published var palette = false
     @Published var selected = "Connections" {
         didSet {
+            #if OLONGHON_WORKSPACE
+            if selected != "Activity log" { agentLogProject = nil; agentLogRun = nil }
+            #endif
             if selected != oldValue {
                 if expandedPane { expandedPane = false }
                 if searching { searching = false }

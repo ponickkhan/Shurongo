@@ -528,7 +528,7 @@ private struct ProjectOverview:View {
     var body:some View {
         VStack(alignment:.leading,spacing:26) {
             #if OLONGHON_WORKSPACE
-            InvestigationShortcut(item:item)
+            AgentsShortcut(item:item)
             #endif
             if !tabs.sessions.isEmpty || !item.folders.isEmpty {
                 HStack(alignment:.top,spacing:26) {

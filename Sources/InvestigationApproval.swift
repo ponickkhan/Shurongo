@@ -95,7 +95,7 @@ enum InvestigationApproval {
         let allow = alert.addButton(withTitle: "Allow once")
         deny.keyEquivalent = "\r"
         allow.keyEquivalent = ""
-        alert.window.title = "Shurongo · Investigation"
+        alert.window.title = "Shurongo · Agent access"
         NSApp.activate(ignoringOtherApps: true)
         let deadline = Date().addingTimeInterval(45)
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in

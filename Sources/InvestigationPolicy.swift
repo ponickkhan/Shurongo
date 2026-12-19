@@ -64,17 +64,32 @@ struct InvestigationPolicy: Codable, Equatable {
     }
 }
 
+enum AgentOperation: String, Codable, CaseIterable {
+    case health = "Check worker health"
+    case investigation = "Investigate nightly sync"
+
+    var sources: [DiagnosticSource] { self == .health ? [.health] : DiagnosticSource.allCases }
+    var prompt: String {
+        switch self {
+        case .health: return "Check only the current app and worker health in the disposable North lab. Report both statuses."
+        case .investigation: return "Investigate the failed nightly sync in the disposable North lab."
+        }
+    }
+}
+
 struct InvestigationPlan {
+    let operation: AgentOperation
     let policy: InvestigationPolicy
     let allowed: [DiagnosticSource]
     let extra: [DiagnosticSource]
     let sources: [DiagnosticSource]
 
-    init(_ policy: InvestigationPolicy, includeAsk: Bool) {
+    init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation) {
+        self.operation = operation
         self.policy = policy
-        allowed = DiagnosticSource.allCases.filter { policy[$0] == .allow }
-        extra = DiagnosticSource.allCases.filter { includeAsk && policy[$0] == .ask }
-        sources = DiagnosticSource.allCases.filter { policy[$0] == .allow || (includeAsk && policy[$0] == .ask) }
+        allowed = operation.sources.filter { policy[$0] == .allow }
+        extra = operation.sources.filter { includeAsk && policy[$0] == .ask }
+        sources = operation.sources.filter { policy[$0] == .allow || (includeAsk && policy[$0] == .ask) }
     }
     var capabilities: [String] { sources.map(\.rawValue) }
     var budget: String {
@@ -82,7 +97,7 @@ struct InvestigationPlan {
         return "\(n) \(n == 1 ? "read" : "reads") · \(n) KiB · 5 min"
     }
     var approvalText: String {
-        var lines = ["Allow once · " + extra.map(\.title).joined(separator:", ")]
+        var lines = [operation.rawValue, "Allow once · " + extra.map(\.title).joined(separator:", ")]
         if !allowed.isEmpty { lines.append("Already allowed · " + allowed.map(\.title).joined(separator:", ")) }
         lines.append("Filtered results may go to the AI provider. Denying cancels this run.")
         lines.append(budget + ". Read only. No shell, files or saved connections.")

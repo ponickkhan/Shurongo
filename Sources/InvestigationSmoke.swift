@@ -16,6 +16,7 @@ import AppKit
         let outcome: String
         let expectedScope: [String]
         let expectedPrompt: [String]
+        var operation: AgentOperation { name == "health" ? .health : .investigation }
     }
     static var prompts = 0
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
@@ -29,6 +30,7 @@ import AppKit
             Trial(client:kind,policy:mixed,includeAsk:true,name:"denied",outcome:"Denied",expectedScope:pair,expectedPrompt:["logs.search"]),
             Trial(client:kind,policy:.blocked,includeAsk:true,name:"blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[]),
             Trial(client:kind,policy:silent,includeAsk:false,name:"revoked",outcome:"Revoked",expectedScope:all,expectedPrompt:[]),
+            Trial(client:kind,policy:silent,includeAsk:false,name:"health",outcome:"Completed",expectedScope:["server.health"],expectedPrompt:[]),
             Trial(client:kind,policy:silent,includeAsk:false,name:"completed",outcome:"Completed",expectedScope:all,expectedPrompt:[])
         ]
     }
@@ -48,6 +50,8 @@ import AppKit
                     precondition(InvestigationPolicy.load(other,.claude) == .init())
                     precondition(InvestigationPolicy.load(id,.codex) == .init())
                     for include in [true,false] {
+                        let check = InvestigationPlan(value,includeAsk:include,operation:.health)
+                        precondition(check.sources == ((a == .allow || (a == .ask && include)) ? [.health] : []))
                         let plan = InvestigationPlan(value,includeAsk:include)
                         for source in DiagnosticSource.allCases {
                             let rule = value[source]
@@ -62,15 +66,78 @@ import AppKit
         precondition(InvestigationPolicy.load(id,.claude) == .blocked)
         print("PASS all 27 policies, source selection, project & agent isolation, corrupt settings")
     }
+    static func verifyAudit() throws {
+        let journal = AgentAudit.shared
+        precondition(journal.warning == nil && !journal.events.isEmpty)
+        let data = try Data(contentsOf:output.appendingPathComponent("sessions.json"))
+        let runs = try JSONDecoder().decode([InvestigationRecord].self,from:data)
+        precondition(runs.count == cases.count)
+        let log = ActivityLog.shared
+        log.enabled = false
+        log.clear()
+        let events = journal.events
+        precondition(events.contains { $0.audit?.previous != nil })
+        for row in runs {
+            let timeline = events.filter { $0.matches(row.id.uuidString,area:.agents,outcome:nil,since:nil) }
+            precondition(!timeline.isEmpty && timeline.allSatisfy {
+                $0.audit?.run == row.id && $0.audit?.project == row.project && $0.audit?.agent == row.client &&
+                $0.audit?.operation == row.operation
+            })
+            let local = timeline.filter { $0.action.hasPrefix("Read locally") }
+            let authorized = timeline.filter { ($0.audit?.bytes ?? 0) > 0 }
+            precondition(local.count == row.reads.count && authorized.count == row.delivered)
+            precondition(authorized.reduce(0) { $0 + ($1.audit?.bytes ?? 0) } == row.bytes)
+            precondition(timeline.filter { $0.action.hasPrefix("Asked for ") }.count == (row.prompted?.isEmpty == true ? 0 : 1))
+            if row.outcome == "Revoked" { precondition(timeline.contains { $0.action.contains("Stopped by operator") }) }
+            if row.outcome == "Denied" { precondition(timeline.contains { $0.action.contains("declined or expired") }) }
+            if row.outcome == "Blocked" { precondition(timeline.allSatisfy { $0.audit?.process == nil }) }
+            if row.operation == .health { precondition(row.reads == ["server.health"]) }
+        }
+        let json = try ActivityLog.export(events.sorted { $0.date > $1.date })
+        let text = String(decoding:json,as:UTF8.self)
+        for privateValue in ["fixture-secret","private-customer","worker heartbeat lost","worker unavailable","/Users/","/private/","North · disposable lab"] {
+            precondition(!text.contains(privateValue))
+        }
+        try json.write(to:output.appendingPathComponent("audit-export.json"))
+        let file = output.appendingPathComponent("integrity-" + UUID().uuidString)
+        let isolated = AgentAudit(file:file)
+        let metadata = AgentEvent(project:UUID(),agent:"Codex",policy:.init())
+        precondition(isolated.append("First",metadata))
+        let first = try Data(contentsOf:file)
+        precondition(isolated.append("Second",metadata))
+        var current = try Data(contentsOf:file)
+        precondition(AgentAudit(file:file).events.count == 2)
+        current[0] ^= 1
+        try current.write(to:file)
+        let damaged = AgentAudit(file:file)
+        precondition(damaged.warning != nil && !damaged.append("Rejected",metadata))
+        try first.write(to:file)
+        precondition(AgentAudit(file:file).warning != nil)
+        print("PASS restart, audit search, export, privacy, policy changes, per-run counts, integrity & truncation",events.count,"events")
+        fflush(stdout)
+    }
     static var output:URL!
     static var clicked = false
     static var rows = [InvestigationRecord]()
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui"].contains(CommandLine.arguments[1]),
+        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui","--verify-agent-audit"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
+        if CommandLine.arguments[1] == "--verify-agent-audit" {
+            do { try verifyAudit() } catch { print(error); exit(8) }
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                let run = AgentAudit.shared.events.first(where:{ $0.audit?.operation == .investigation })?.audit?.run
+                switcher.active.openAgentLog(run:run)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
+                    capture("audit")
+                    exit(0)
+                }
+            }
+            tabs = switcher.active
+            return
+        }
         verifyRules()
         tabs = switcher.active
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
@@ -101,14 +168,14 @@ import AppKit
         }
         if index == 0 { capture("overview") }
         UserDefaults.standard.set(trial.client.rawValue,forKey:"olonghon.preferredClient")
-        tabs.selected = "Investigations"
+        tabs.selected = "Agents"
         WorkspaceInvestigation.shared.setPolicy(trial.policy,project:WorkspaceInvestigation.sampleID,client:trial.client)
         clicked = false
         prompts = 0
         print("Starting",trial.client.title,trial.name)
         fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-            if index == 0 { capture("investigations") }
+            if index == 0 { capture("agents") }
             if CommandLine.arguments[1] == "--workspace-ui" {
                 WorkspaceInvestigation.shared.setPolicy(.init(),project:WorkspaceInvestigation.sampleID,client:trial.client)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
@@ -117,7 +184,7 @@ import AppKit
                 }
                 return
             }
-            WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk)
+            WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation)
         }
     }
     static func didRead() {
@@ -132,7 +199,7 @@ import AppKit
     }
     static func finished(_ row:InvestigationRecord, closed:Bool, cleaned:Bool) {
         let mode = trial.outcome
-        var ok = row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == trial.client.title
+        var ok = row.operation == trial.operation && row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == trial.client.title
         ok = ok && row.requested == trial.expectedScope && row.prompted == trial.expectedPrompt
         ok = ok && prompts == (trial.expectedPrompt.isEmpty ? 0 : 1)
         ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy

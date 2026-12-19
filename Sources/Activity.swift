@@ -4,6 +4,9 @@ import Combine
 struct ActivityEvent:Codable,Identifiable {
     enum Area:String,Codable,CaseIterable {
         case ssh = "SSH", files = "Files", transfers = "Transfers", tunnels = "Tunnels", hosts = "Hosts", keys = "Keychain"
+        #if OLONGHON_WORKSPACE
+        case agents = "Agents"
+        #endif
         // Keep the original raw value for older logs and JSON exports.
         var displayName:String { self == .hosts ? "Connections" : rawValue }
     }
@@ -16,11 +19,17 @@ struct ActivityEvent:Codable,Identifiable {
     let action:String
     let target:String
     let outcome:Outcome
+    #if OLONGHON_WORKSPACE
+    var audit: AgentEvent?
+    #endif
 
     func matches(_ query:String,area:Area?,outcome:Outcome?,since:Date?) -> Bool {
         if let area,area != self.area { return false }
         if let outcome,outcome != self.outcome { return false }
         if let since,date < since { return false }
+        #if OLONGHON_WORKSPACE
+        if let audit, !query.isEmpty, audit.search.localizedCaseInsensitiveContains(query) { return true }
+        #endif
         return query.isEmpty || [action,target,self.area.displayName,self.area.rawValue,self.outcome.rawValue].contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
