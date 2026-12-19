@@ -47,11 +47,11 @@ enum RemoteFile {
 
 enum Provider: String, CaseIterable, Codable { case local = "Local", sftp = "SFTP", s3 = "S3" }
 
-struct Entry: Identifiable, Equatable {
+struct Entry: Identifiable, Equatable, Codable {
     static func ==(lhs:Entry,rhs:Entry) -> Bool {
         lhs.id == rhs.id && lhs.size == rhs.size && lhs.tag == rhs.tag && lhs.metadata == rhs.metadata
     }
-    struct Metadata:Equatable {
+    struct Metadata:Equatable,Codable {
         var modified:Date?
         var created:Date?
         var permissions:UInt32?
@@ -108,6 +108,9 @@ let fm = FileManager.default
 // A pane listing has its own cancellation scope, separate from queued transfers.
 final class ListingControl {
     let network = DownloadControl(limit:1)
+    // Only the listing worker records excluded entries.
+    var excluded = 0
+    var reviewingTree = false
     private let lock = NSLock()
     private weak var process:Process?
     private var cancelled = false
@@ -118,6 +121,11 @@ final class ListingControl {
             throw CancellationError()
         }
         process = child
+    }
+    func detach(_ child:Process) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if process === child { process = nil }
+        return !cancelled
     }
     func cancel() {
         network.set(paused:false,cancel:true)
@@ -171,19 +179,27 @@ struct Location: Codable, Equatable {
         return next
     }
 
-    func list(control:ListingControl? = nil,hidden:Bool = false) throws -> [Entry] {
+    func list(control:ListingControl? = nil,hidden:Bool = false,session:SFTP? = nil) throws -> [Entry] {
         try control?.network.checkpoint()
         var items = [Entry]()
         switch provider {
         case .local:
             guard path.hasPrefix("/") else { throw Failure("Use an absolute folder path.") }
-            let urls = try fm.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:[],options:hidden ? [] : .skipsHiddenFiles)
+            let urls = try fm.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:[],options:hidden || control?.reviewingTree == true ? [] : .skipsHiddenFiles)
             for url in urls {
                 // Use one no-follow snapshot for both presentation and conflict checks.
                 var info = stat()
-                guard lstat(url.path,&info) == 0 else { continue }
+                try control?.network.checkpoint()
+                guard lstat(url.path,&info) == 0 else {
+                    if control?.reviewingTree == true { throw NSError(domain:NSPOSIXErrorDomain,code:Int(errno)) }
+                    continue
+                }
+                if control?.reviewingTree == true && !hidden && info.st_flags & UInt32(UF_HIDDEN) != 0 {
+                    control?.excluded += 1
+                    continue
+                }
                 let kind = info.st_mode & S_IFMT
-                guard kind == S_IFDIR || kind == S_IFREG else { continue }
+                guard kind == S_IFDIR || kind == S_IFREG else { control?.excluded += 1; continue }
                 var entry = Entry(url.lastPathComponent,kind == S_IFDIR,info.st_size)
                 func date(_ ts:timespec) -> Date {
                     Date(timeIntervalSince1970:Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000)
@@ -191,15 +207,15 @@ struct Location: Codable, Equatable {
                 entry.metadata = .init(modified:date(info.st_mtimespec),
                     created:info.st_birthtimespec.tv_sec > 0 ? date(info.st_birthtimespec) : nil,
                     permissions:UInt32(info.st_mode & 0o7777),userID:info.st_uid,groupID:info.st_gid)
-                if !entry.folder { entry.version = LocalVersion(info) }
+                entry.version = LocalVersion(info)
                 items.append(entry)
             }
-        case .sftp: items = try SFTP(self,listing:control).list(path)
+        case .sftp: items = try (session ?? SFTP(self,listing:control)).list(path,listing:control)
         case .s3: items = try S3Client(self,control:control?.network).list(path)
         }
         return items.sorted { $0.folder == $1.folder ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : $0.folder }
     }
-    func copy(_ entry: Entry, to dest: Location, as name:String? = nil, lanes:Int = 4, replacing:LocalVersion? = nil, control:DownloadControl? = nil, progress:@escaping (Int64)->Void = { _ in }) throws {
+    func copy(_ entry: Entry, to dest: Location, as name:String? = nil, lanes:Int = 4, replacing:LocalVersion? = nil, control:DownloadControl? = nil, session:SFTP? = nil, progress:@escaping (Int64)->Void = { _ in }) throws {
         try validateName(name ?? entry.name)
         try validateName(entry.name)
         guard !entry.folder else { throw Failure("Choose one regular file.") }
@@ -226,7 +242,7 @@ struct Location: Codable, Equatable {
             file = URL(fileURLWithPath:source)
         case .sftp:
             guard fm.createFile(atPath:file.path,contents:nil) else { throw Failure("Cannot stage file.") }
-            try SFTP(self).transfer(source,file,upload:false,limit:entry.size ?? RemoteFile.unknownLimit,progress:receive)
+            try (session ?? SFTP(self)).transfer(source,file,upload:false,limit:entry.size ?? RemoteFile.unknownLimit,progress:receive)
         case .s3:
             try S3Client(self,progress:receive,control:control,downloadLimit:entry.size ?? RemoteFile.unknownLimit).download(source,entry:entry,to:file,lanes:downloading ? lanes : 1,progress:receive)
         }
@@ -251,7 +267,7 @@ struct Location: Codable, Equatable {
                     throw NSError(domain:NSPOSIXErrorDomain,code:Int(errno))
                 }
             } else { try fm.copyItem(atPath:file.path,toPath:target) }
-        case .sftp: try SFTP(dest).transfer(target,file,upload:true,progress:transmit)
+        case .sftp: try (session ?? SFTP(dest)).transfer(target,file,upload:true,progress:transmit)
         case .s3:
             try S3Client(dest).upload(file,key:target,size:bytes,progress:transmit)
         }
@@ -261,22 +277,22 @@ struct Location: Codable, Equatable {
 extension Location {
     var acceptsFiles:Bool { provider != .s3 || !bucket.isEmpty }
 
-    func validateFolder(_ name:String) throws {
+    func validateFolder(_ name:String,allowHidden:Bool = false) throws {
         guard acceptsFiles else { throw Failure("Open a bucket before creating a folder.") }
         guard !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, name != ".", name != "..",
               !name.contains("/"), name.rangeOfCharacter(from:.controlCharacters) == nil else {
             throw Failure("Choose a folder name without slashes or control characters.")
         }
-        if provider == .local && name.hasPrefix(".") { throw Failure("Choose a visible name without a leading dot.") }
+        if provider == .local && !allowHidden && name.hasPrefix(".") { throw Failure("Choose a visible name without a leading dot.") }
         if provider == .s3 && (child(name)+"/").utf8.count > 1024 { throw Failure("The full folder path exceeds 1,024 bytes.") }
     }
 
-    func makeFolder(_ name:String) throws {
-        try validateFolder(name)
+    func makeFolder(_ name:String,allowHidden:Bool = false,session:SFTP? = nil) throws {
+        try validateFolder(name,allowHidden:allowHidden)
         let target = child(name)
         switch provider {
         case .local: try fm.createDirectory(atPath:target,withIntermediateDirectories:false)
-        case .sftp: try SFTP(self).mkdir(target)
+        case .sftp: try (session ?? SFTP(self)).mkdir(target)
         case .s3: try S3Client(self).createFolder(target)
         }
     }
@@ -287,7 +303,7 @@ struct FinderBatch {
     let source:Location
     let files:[Entry]
 
-    init(_ urls:[URL]) throws {
+    init(_ urls:[URL],allowFolders:Bool = false) throws {
         guard let first = urls.first, first.isFileURL else { throw Failure("Drop files from Finder.") }
         let parent = first.deletingLastPathComponent().path
         var names = Set<Data>()
@@ -298,12 +314,13 @@ struct FinderBatch {
             else { throw Failure("Drag files from one Finder folder at a time.") }
             let name = url.lastPathComponent
             try validateName(name)
-            guard let version = LocalVersion(url.path), fm.isReadableFile(atPath:url.path) else {
-                throw Failure("Choose readable files only. Folders and symbolic links can’t be dropped.")
-            }
+            var info = stat()
+            guard lstat(url.path,&info) == 0, fm.isReadableFile(atPath:url.path),
+                  info.st_mode & S_IFMT == S_IFREG || (allowFolders && info.st_mode & S_IFMT == S_IFDIR)
+            else { throw Failure(allowFolders ? "Choose readable files or folders without symbolic links." : "Choose readable regular files only.") }
             guard names.insert(Data(name.utf8)).inserted else { continue }
-            var entry = Entry(name,false,version.size)
-            entry.version = version
+            var entry = Entry(name,info.st_mode & S_IFMT == S_IFDIR,info.st_size)
+            if !entry.folder { entry.version = LocalVersion(info) }
             entries.append(entry)
         }
         source = Location(path:parent)
@@ -311,14 +328,14 @@ struct FinderBatch {
     }
 }
 
-struct LocalVersion:Equatable {
+struct LocalVersion:Equatable,Codable {
     let device:dev_t, inode:ino_t, seconds:time_t, nanos:Int, size:off_t
     init?(_ path:String) {
         var info = stat()
         guard lstat(path,&info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
         self.init(info)
     }
-    fileprivate init(_ info:stat) {
+    init(_ info:stat) {
         device = info.st_dev
         inode = info.st_ino
         seconds = info.st_ctimespec.tv_sec
@@ -327,11 +344,17 @@ struct LocalVersion:Equatable {
     }
 }
 
-struct CopyItem: Identifiable {
+struct CopyItem: Identifiable, Codable {
+    var token = UUID()
     var replacing:LocalVersion? = nil
     let entry:Entry
     let target:String
-    var id:Data { entry.id }
+    var sourceParents:[String] = []
+    var targetParents:[String] = []
+    var path:[String] { targetParents + [target] }
+    var displayPath:String { path.joined(separator:"/").safeDisplay }
+    var root:Entry { Entry(targetParents.first ?? target,!targetParents.isEmpty || entry.folder) }
+    var id:Data { Data(sourceParents.joined(separator:"/").utf8) + Data([0]) + entry.id }
     static func plan(_ files:[Entry], existing:[Entry], keepBoth:Bool) -> [CopyItem] {
         var taken = Set(existing.map(\.name))
         var reserved = taken.union(files.map(\.name))

@@ -53,16 +53,215 @@ struct Packet {
 }
 private extension UInt64 { var exactSize: Int64? { Int64(exactly: self) } }
 
-// SFTP v3 over the system SSH client. No remote shell commands or password prompts.
-final class SFTP {
-    private let process = Process(), input = Pipe(), output = Pipe()
-    private var id: UInt32 = 0
-    private var atomicReplace = false
-    convenience init(_ location:Location,listing:ListingControl? = nil) throws {
-        try self.init(location.account,identityID:location.identityID,port:location.sftpPort,listing:listing,socket:location.fileLink?.socket)
+// Requests within a window can complete in any order. Match replies by ID,
+// and retry only the unreturned portion of a short read.
+struct SFTPWindow {
+    static let packetSize = 32 * 1024
+    static let depth = 32
+    var pending = [UInt32:Range<Int>]()
+    mutating func accept(_ packet:inout Packet,upload:Bool,into data:inout Data) throws -> (count:Int,gap:Range<Int>?) {
+        let kind = try packet.take(1).first
+        let id = try packet.uint()
+        guard let range = pending.removeValue(forKey:id) else { throw Failure("Unexpected SFTP response ID.") }
+        if kind == 101 {
+            let code = try packet.uint()
+            guard code == 0 && upload else { throw Failure("SFTP transfer failed (status \(code)).") }
+            return (range.count,nil)
+        }
+        guard !upload,kind == 103 else { throw Failure("Unexpected SFTP block response.") }
+        let bytes = try packet.bytes()
+        guard !bytes.isEmpty,bytes.count <= range.count,packet.data.isEmpty else { throw Failure("Invalid SFTP block.") }
+        let filled = range.lowerBound..<(range.lowerBound+bytes.count)
+        data.replaceSubrange(filled,with:bytes)
+        return (filled.count,filled.upperBound < range.upperBound ? filled.upperBound..<range.upperBound : nil)
     }
-    init(_ host: String,identityID:UUID? = nil,port:UInt16? = nil,listing:ListingControl? = nil,socket:String? = nil) throws {
+}
+
+// Keep one idle subsystem on the pane's authenticated SSH connection. A
+// checked-out stream belongs to exactly one operation, including its replies.
+final class SFTPIdleChannel {
+    private let condition = NSCondition()
+    private var available:SFTPStream?
+    private var probing:SFTPStream?
+    private var generation:UInt64 = 0
+    private var closed = false
+    private let started = ProcessInfo.processInfo.systemUptime
+    private var replies = 0
+    private var lastReply:TimeInterval?
+    private var lastFailure:String?
+    // Session-local counters only. Never capture filenames or server responses.
+    var diagnostics:String {
+        condition.lock(); defer { condition.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        var lines = ["Session duration: \(Int(now-started))s", "Idle checks answered: \(replies)"]
+        if let lastReply { lines.append("Last reply: \(Int(now-lastReply))s before disconnect") }
+        if let lastFailure { lines.append(lastFailure) }
+        return lines.joined(separator:"\n")
+    }
+    private let interval:TimeInterval
+    init(interval:TimeInterval = 30) { self.interval = interval }
+
+    fileprivate func take() throws -> SFTPStream? {
+        condition.lock(); defer { condition.unlock() }
+        // Never interleave a file request with the probe on a single-channel server.
+        let deadline = Date().addingTimeInterval(6)
+        while probing != nil && !closed {
+            if !condition.wait(until:deadline) { throw URLError(.timedOut) }
+        }
+        generation &+= 1
+        defer { available = nil }
+        guard let stream = available,stream.process.isRunning else { return nil }
+        return stream
+    }
+
+    fileprivate func put(_ stream:SFTPStream) {
+        condition.lock(); defer { condition.unlock() }
+        guard !closed,available == nil,probing == nil,stream.reusable else { return }
+        available = stream
+        schedule()
+    }
+
+    private func schedule() {
+        generation &+= 1
+        let ticket = generation
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+interval) { [weak self] in
+            self?.probe(ticket)
+        }
+    }
+
+    private func probe(_ ticket:UInt64) {
+        condition.lock()
+        guard !closed,ticket == generation,let stream = available else { condition.unlock(); return }
+        available = nil
+        probing = stream
+        condition.unlock()
+
+        // Bound a stalled subsystem even if the SSH transport is still alive.
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+5) { [weak self] in
+            guard let self else { return }
+            self.condition.lock(); defer { self.condition.unlock() }
+            if self.generation == ticket,let stream = self.probing {
+                self.generation &+= 1
+                self.lastFailure = "The last idle check timed out."
+                stream.interrupt()
+            }
+        }
+        // SFTP v3 REALPATH "." only. Never list files, reconnect or replay work.
+        let accepted = (try? stream.request(16,string("."),104)) != nil
+        condition.lock(); defer { condition.unlock() }
+        probing = nil
+        condition.broadcast()
+        if !closed,ticket == generation {
+            if accepted {
+                replies += 1
+                lastReply = ProcessInfo.processInfo.systemUptime
+                lastFailure = nil
+            } else { lastFailure = "The last idle check did not succeed." }
+        }
+        if !closed,ticket == generation,accepted,stream.reusable {
+            available = stream
+            schedule()
+        }
+    }
+
+    func close() {
+        condition.lock(); defer { condition.unlock() }
+        closed = true
+        generation &+= 1
+        available = nil
+        probing?.interrupt()
+        condition.broadcast()
+    }
+
+    #if TESTING
+    var idleProcess:Process? {
+        condition.lock(); defer { condition.unlock() }
+        return available?.process
+    }
+    var lastRequest:UInt32? {
+        condition.lock(); defer { condition.unlock() }
+        return available?.id
+    }
+    #endif
+}
+
+// Transport state stays with the child process, including negotiated extensions
+// and request IDs. A failed exchange or an outstanding handle retires it.
+private final class SFTPStream {
+    let process = Process(), input = Pipe(), output = Pipe()
+    var id:UInt32 = 0
+    var atomicReplace = false
+    private var handles = 0
+    private var healthy = true
+    var reusable:Bool { healthy && handles == 0 && process.isRunning }
+    func interrupt() {
+        if process.isRunning { process.terminate() }
+    }
+    func stop() {
+        healthy = false
+        try? input.fileHandleForWriting.close()
+        interrupt()
+    }
+    deinit { stop() }
+    func send(_ data: Data) throws { try input.fileHandleForWriting.write(contentsOf: field(data)) }
+    func receive() throws -> Packet {
+        let reader = output.fileHandleForReading
+        let prefix = reader.readData(ofLength:4)
+        guard prefix.count == 4 else { throw URLError(.networkConnectionLost) }
+        var header = Packet(data:prefix)
+        let size = try header.uint()
+        guard size > 0, size <= 4_194_304 else { throw Failure("Invalid packet size") }
+        let data = reader.readData(ofLength:Int(size))
+        guard data.count == Int(size) else { throw URLError(.networkConnectionLost) }
+        return Packet(data:data)
+    }
+    func request(_ type: UInt8, _ body: Data, _ expected: UInt8) throws -> Packet? {
+        var received = false
+        defer { if !received { healthy = false } }
+        id &+= 1
+        try send(Data([type]) + number(id) + body)
+        var response = try receive()
+        let kind = try response.take(1).first!
+        guard try response.uint() == id else { throw Failure("Invalid SFTP response ID") }
+        if kind == 101 {
+            let code = try response.uint()
+            received = true
+            if code == 1 && (type == 5 || type == 12) { return nil }
+            guard code == 0 && expected == 101 else { throw Failure("SFTP error \(code) • \((try? response.text()) ?? "Request failed")") }
+        }
+        guard kind == expected else { throw Failure("Unexpected SFTP response") }
+        received = true
+        if kind == 102 { handles += 1 }
+        if type == 4 { handles -= 1 }
+        return response
+    }
+}
+
+// A short-lived exclusive lease. The pane owns the cache, never the worker.
+final class SFTP {
+    private let stream:SFTPStream
+    private weak var idle:SFTPIdleChannel?
+    private weak var listing:ListingControl?
+    private weak var transferControl:DownloadControl?
+    convenience init(_ location:Location,listing:ListingControl? = nil) throws {
+        try self.init(location.account,identityID:location.identityID,port:location.sftpPort,listing:listing,
+                      socket:location.fileLink?.socket,idle:location.fileLink?.idle)
+    }
+    convenience init(_ host:String,identityID:UUID? = nil,port:UInt16? = nil,listing:ListingControl? = nil,socket:String? = nil) throws {
+        try self.init(host,identityID:identityID,port:port,listing:listing,socket:socket,idle:nil)
+    }
+    private init(_ host:String,identityID:UUID?,port:UInt16?,listing:ListingControl?,
+                 socket:String?,idle:SFTPIdleChannel?) throws {
         try checkHost(host)
+        self.idle = idle
+        self.listing = listing
+        if let existing = try idle?.take() {
+            stream = existing
+            try listing?.attach(existing.process)
+            return
+        }
+        stream = SFTPStream()
+        let process = stream.process
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         var options:[String]
         if let socket {
@@ -78,17 +277,17 @@ final class SFTP {
             process.arguments = []
         }
         #endif
-        process.standardInput = input
-        process.standardOutput = output
+        process.standardInput = stream.input
+        process.standardOutput = stream.output
         try process.run()
         do {
             try listing?.attach(process)
-            try send(Data([1]) + number(UInt32(3)))
-            var reply = try receive()
+            try stream.send(Data([1]) + number(UInt32(3)))
+            var reply = try stream.receive()
             guard try reply.take(1) == Data([2]), try reply.uint() == 3 else { throw Failure("Expected SFTP v3") }
             while !reply.data.isEmpty {
                 let ext = try reply.text(), value = try reply.bytes()
-                if ext == "posix-rename@openssh.com", value == Data("1".utf8) { atomicReplace = true }
+                if ext == "posix-rename@openssh.com", value == Data("1".utf8) { stream.atomicReplace = true }
             }
         } catch {
             stop()
@@ -96,32 +295,19 @@ final class SFTP {
             throw Failure("SFTP unavailable. Check the host key, SSH agent and server in Terminal.")
         }
     }
-    func stop() {
-        try? input.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+    func bind(_ control:DownloadControl) throws {
+        transferControl = control
+        try control.attachSubsystem(stream.process)
     }
-    deinit { stop() }
-    private func send(_ data: Data) throws { try input.fileHandleForWriting.write(contentsOf: field(data)) }
-    private func receive() throws -> Packet {
-        let reader = output.fileHandleForReading
-        var header = Packet(data: reader.readData(ofLength: 4))
-        let size = try header.uint()
-        guard size > 0, size <= 4_194_304 else { throw Failure("Invalid packet size") }
-        return Packet(data: reader.readData(ofLength: Int(size)))
+    func stop() { stream.stop() }
+    deinit {
+        // A cancelled listing or transfer must never kill a subsequent user's process.
+        let listed = listing?.detach(stream.process) ?? true
+        let transferred = transferControl?.detachSubsystem(stream.process) ?? true
+        if listed && transferred { idle?.put(stream) }
     }
-    private func request(_ type: UInt8, _ body: Data, _ expected: UInt8) throws -> Packet? {
-        id &+= 1
-        try send(Data([type]) + number(id) + body)
-        var response = try receive()
-        let kind = try response.take(1).first!
-        guard try response.uint() == id else { throw Failure("Invalid SFTP response ID") }
-        if kind == 101 {
-            let code = try response.uint()
-            if code == 1 && (type == 5 || type == 12) { return nil }
-            guard code == 0 && expected == 101 else { throw Failure("SFTP error \(code) • \((try? response.text()) ?? "Request failed")") }
-        }
-        guard kind == expected else { throw Failure("Unexpected SFTP response") }
-        return response
+    private func request(_ type:UInt8,_ body:Data,_ expected:UInt8) throws -> Packet? {
+        try stream.request(type,body,expected)
     }
     private func openHandle(_ type: UInt8, _ body: Data) throws -> Data {
         var reply = try request(type,body,102)!
@@ -131,7 +317,14 @@ final class SFTP {
         let handle = try openHandle(11,string(path))
         _ = try request(4,handle,101)
     }
-    func list(_ path: String) throws -> [Entry] {
+    func requireKind(_ path:String,folder:Bool) throws {
+        guard var reply = try request(7,string(path),105) else { throw Failure("Missing SFTP item.") }
+        let (_,mode,_) = try reply.attributes()
+        guard mode & 0xf000 == (folder ? 0x4000 : 0x8000) else {
+            throw Failure("The SFTP item changed type or is a symbolic link. Review the folder again.")
+        }
+    }
+    func list(_ path: String,listing:ListingControl? = nil) throws -> [Entry] {
         let handle = try openHandle(11,string(path))
         var rows = [Entry]()
         while var packet = try request(12,handle,104) {
@@ -148,7 +341,7 @@ final class SFTP {
                     var item = Entry(name,kind == 0x4000,size)
                     item.metadata = metadata
                     rows.append(item)
-                }
+                } else { listing?.excluded += 1 }
             }
         }
         _ = try request(4,handle,101)
@@ -157,6 +350,105 @@ final class SFTP {
     func mkdir(_ path:String) throws {
         _ = try request(14,string(path) + number(UInt32(0)),101)
     }
+    // V3 LSTAT, never follow a staged symlink. Require explicit type and size.
+    func snapshot(_ path:String) throws -> (Int64,Date?) {
+        guard var packet = try request(7,string(path),105) else { throw Failure("Missing SFTP attributes.") }
+        let (size,mode,meta) = try packet.attributes()
+        guard let size,mode & 0xf000 == 0x8000 else { throw Failure("Expected a regular SFTP file with a known size.") }
+        return (size,meta.modified)
+    }
+    // Drain replies while writing. A pipe in either direction may hold less
+    // than a full window. On failure discard this stream and all pending IDs.
+    private func exchange(_ frames:Data,count:Int,consume:(inout Packet)throws -> Void) throws {
+        let writer = DispatchWorkItem { [self] in
+            do { try stream.input.fileHandleForWriting.write(contentsOf:frames) }
+            catch { stream.interrupt() }
+        }
+        DispatchQueue.global(qos:.userInitiated).async(execute:writer)
+        defer { writer.wait() }
+        do {
+            for _ in 0..<count {
+                var packet = try stream.receive()
+                try consume(&packet)
+            }
+        } catch {
+            stream.interrupt()
+            throw error
+        }
+    }
+
+    // The caller owns one SFTP stream. Only a fully acknowledged block can
+    // advance its journal. Short reads may leave several noncontiguous holes.
+    private func blocks(_ handle:Data,at start:Int64,count:Int,upload:Data?,
+                        progress:(Int)->Void,check:() throws -> Void) throws -> Data {
+        guard handle.count <= 260 else { throw Failure("Invalid SFTP handle.") }
+        var output = Data(count:upload == nil ? count : 0)
+        var next = 0
+        var holes = [Range<Int>]()
+        while next < count || !holes.isEmpty {
+            try check()
+            try autoreleasepool {
+                var window = SFTPWindow()
+                var frames = Data()
+                while window.pending.count < SFTPWindow.depth {
+                    let range:Range<Int>
+                    if let gap = holes.popLast() { range = gap }
+                    else if next < count {
+                        range = next..<min(count,next+SFTPWindow.packetSize)
+                        next = range.upperBound
+                    } else { break }
+                    stream.id &+= 1
+                    let id = stream.id
+                    window.pending[id] = range
+                    var request = Data([upload == nil ? 5 : 6])
+                    request.append(number(id))
+                    request.append(handle)
+                    request.append(number(UInt64(start)+UInt64(range.lowerBound)))
+                    request.append(number(UInt32(range.count)))
+                    if let upload { request.append(upload[range]) }
+                    frames.append(number(UInt32(request.count)))
+                    frames.append(request)
+                }
+                try exchange(frames,count:window.pending.count) { packet in
+                    let filled = try window.accept(&packet,upload:upload != nil,into:&output)
+                    progress(filled.count)
+                    if let gap = filled.gap { holes.append(gap) }
+                }
+            }
+        }
+        return output
+    }
+
+    func readBlock(_ path:String,at start:Int64,count:Int,received:(Int)->Void = { _ in },check:() throws -> Void) throws -> Data {
+        let handle = try openHandle(3,string(path)+number(UInt32(1))+number(UInt32(0)))
+        let data = try blocks(handle,at:start,count:count,upload:nil,progress:received,check:check)
+        _ = try request(4,handle,101)
+        return data
+    }
+    func writeBlock(_ path:String,at start:Int64,bytes:Data,create:Bool,sent:(Int)->Void = { _ in },check:() throws -> Void) throws {
+        let handle = try openHandle(3,string(path)+number(UInt32(create ? 42 : 2))+number(UInt32(4))+number(UInt32(0o600)))
+        _ = try blocks(handle,at:start,count:bytes.count,upload:bytes,progress:sent,check:check)
+        _ = try request(4,handle,101)
+    }
+    func publishStage(_ stage:String,to destination:String) throws {
+        // Standard RENAME fails if the name already exists.
+        _ = try request(18,string(stage)+string(destination),101)
+    }
+    func removeStage(_ stage:String) throws { _ = try request(13,string(stage),101) }
+
+    func checkEntry(_ entry:Entry,at path:String,allowDirectoryChanges:Bool = false) throws {
+        guard var response = try request(7,string(path),105) else { throw Failure("SFTP item disappeared.") }
+        let (size,mode,metadata) = try response.attributes()
+        guard mode & 0xf000 == (entry.folder ? 0x4000 : 0x8000),
+              entry.folder || size == entry.size,
+              (entry.folder && allowDirectoryChanges) || metadata == entry.metadata else {
+            throw Failure("The SFTP item changed. Refresh and select it again.")
+        }
+    }
+    func removeItem(_ path:String,folder:Bool) throws {
+        _ = try request(folder ? 15 : 13,string(path),101)
+    }
+
     func transfer(_ remote: String, _ local: URL, upload: Bool, limit:Int64 = RemoteFile.unknownLimit, progress:(Int64)->Void = { _ in }) throws {
         let file = try upload ? FileHandle(forReadingFrom: local) : FileHandle(forWritingTo: local)
         defer { try? file.close() }
@@ -223,7 +515,7 @@ extension SFTP {
     }
 
     func saveText(_ path:String,bytes:Data,original:TextFile?) throws -> TextFile {
-        guard original == nil || atomicReplace else { throw Failure("This server doesn’t support atomic replacement. Save a new file instead.") }
+        guard original == nil || stream.atomicReplace else { throw Failure("This server doesn’t support atomic replacement. Save a new file instead.") }
         let temp = (path.lastIndex(of:"/").map { String(path[...$0]) } ?? "")+".shurongo-"+UUID().uuidString
         let handle = try openHandle(3,string(temp)+number(UInt32(42))+number(UInt32(4))+number(UInt32(0o600)))
         var committed = false,closed = false

@@ -4,7 +4,12 @@ import Combine
 enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z–A", largest = "Largest first", newest = "Newest first", oldest = "Oldest first" }
 
 @MainActor final class Browser: ObservableObject {
-    @Published var location: Location
+    private var idle:SFTPIdleChannel? { didSet { oldValue?.close() } }
+    @Published var location: Location {
+        didSet {
+            if oldValue.fileLink !== location.fileLink { idle = nil }
+        }
+    }
     private(set) var projectTarget:ProjectLink?
     private(set) var visited = false
     @Published var rows: [Entry] = []
@@ -17,11 +22,18 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
     @Published var nextLocations:[Location] = []
     let dragID = UUID().uuidString
     @Published var filter = ""
+    // Only the last successful listing of this exact SFTP pane is retained.
+    // A timestamp also represents a successfully listed empty directory.
+    @Published private(set) var lastListing:Date?
+    @Published private(set) var sessionDetail = ""
+    var showingSnapshot:Bool { lastListing != nil && (loading || !error.isEmpty) }
+    var canBrowse:Bool { ready || (showingSnapshot && !loading) }
+    @Published var refreshNote:String?
     @Published var error = ""
     @Published var loading = false
     var initialDraft: Location?
     @Published var configure = false
-    var ready: Bool { !loading && error.isEmpty }
+    var ready: Bool { !loading && error.isEmpty && (location.fileLink?.run.phase == .running || location.fileLink == nil) }
     var shown:[Entry] {
         let entries = filter.isEmpty ? rows : rows.filter { $0.name.localizedCaseInsensitiveContains(filter) }
         if ordering == .name { return entries }
@@ -38,17 +50,45 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         }
     }
     var chosen:[Entry] { shown.filter { selection.contains($0.id) } }
-    func selectFiles() {
-        selection = Set(shown.filter { !$0.folder }.map(\.id))
+    func selectItems() {
+        selection = Set(shown.map(\.id))
+    }
+    func openFolder(_ entry:Entry) {
+        guard entry.folder,canBrowse else { return }
+        if showingSnapshot {
+            // Resolve the name against a new listing before entering it. A cached
+            // directory might have disappeared or been replaced by a file or link.
+            restore { pane in
+                guard let current = pane.rows.first(where:{ $0.id == entry.id && $0.folder }) else {
+                    pane.refreshNote = "That folder is no longer in this location."
+                    return
+                }
+                pane.navigate(pane.location.entering(current.name))
+            }
+        } else { navigate(location.entering(entry.name)) }
     }
     func navigate(_ destination:Location) {
         guard !loading, location != destination else { return }
+        if showingSnapshot {
+            guard destination.fileLink === location.fileLink else { return }
+            let path = destination.path
+            restore { pane in
+                var target = pane.location
+                target.path = path
+                pane.navigate(target)
+            }
+            return
+        }
         previous = Array((previous + [location]).suffix(40))
         nextLocations.removeAll()
         load(destination,reset:false)
     }
     func history(back:Bool) {
         guard !loading else { return }
+        if showingSnapshot {
+            restore { $0.history(back:back) }
+            return
+        }
         if back, let target = previous.popLast() {
             nextLocations.append(location)
             load(target,reset:false)
@@ -65,7 +105,21 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         try browse(host,folder:location.path,auth:location.passwordLogin == true ? .password(savedID) : .ssh,password:password,usageID:usageID)
     }
     func browse(_ host:Host,folder:String? = nil,auth:SFTPAuth = .ssh,password:String = "",usageID:UUID? = nil) throws {
-        let path = try folder ?? Host.startingFolder(host.filesFolder) ?? "."
+        try connect(host,path:folder ?? Host.startingFolder(host.filesFolder) ?? ".",auth:auth,password:password,usageID:usageID,afterRefresh:nil)
+    }
+    func refresh() {
+        if showingSnapshot { restore { _ in } }
+        else { load(location,reset:false) }
+    }
+    private func restore(_ then:@escaping (Browser)->Void) {
+        do { try reconnect(then:then) }
+        catch { refreshNote = error.localizedDescription }
+    }
+    func reconnect(then:@escaping (Browser)->Void = { _ in }) throws {
+        guard !loading,let link = location.fileLink else { return }
+        try connect(link.host,path:location.path,auth:link.auth,password:"",usageID:nil,afterRefresh:showingSnapshot ? then : nil)
+    }
+    private func connect(_ host:Host,path:String,auth:SFTPAuth,password:String,usageID:UUID?,afterRefresh:((Browser)->Void)?) throws {
         let link = try FileLink(host,auth:auth,password:password)
         if let usageID {
             projectTarget = usageID == host.id ? .ssh(host) : ProjectCatalog.current().files.first { $0.id == usageID }.map(ProjectLink.file)
@@ -76,13 +130,24 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         if location.provider == .local && error.isEmpty { localPath = location.path }
         listing?.cancel()
         listing = nil
-        previous = []
-        nextLocations = []
+        if afterRefresh != nil {
+            func rebound(_ old:Location) -> Location? {
+                guard old.fileLink === location.fileLink else { return nil }
+                var fresh = next
+                fresh.path = old.path
+                return fresh
+            }
+            previous = previous.compactMap(rebound)
+            nextLocations = nextLocations.compactMap(rebound)
+        } else {
+            previous = []
+            nextLocations = []
+        }
         location = next
         initialDraft = nil
         selection = []
-        rows = []
-        filter = ""
+        if afterRefresh == nil { clearListing() }
+        sessionDetail = ""
         error = ""
         reveal = nil
         loading = true
@@ -91,19 +156,42 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             guard let self,let link,self.location.fileLink === link else { return }
             switch phase {
             case .running:
+                self.idle = SFTPIdleChannel()
+                link.idle = self.idle
                 self.loading = false
-                self.load(self.location,usageID:usageID)
+                self.load(self.location,reset:afterRefresh == nil,usageID:usageID,afterRefresh:afterRefresh)
             case .failed,.stopped:
+                self.sessionDetail = self.idle?.diagnostics ?? ""
+                self.idle = nil
                 ActivityLog.shared.record(.files,"File session closed",self.location.logTarget,phase == .failed ? .failed : .stopped)
                 self.listing?.cancel()
                 self.listing = nil
                 self.loading = false
-                self.selection = []
-                self.rows = []
-                self.error = link.run.message.isEmpty ? "The file connection closed." : link.run.message
+                let message = link.run.message
+                if message.split(whereSeparator: \.isNewline).contains(where: {
+                    $0.hasPrefix("Received disconnect from ") && $0.trimmingCharacters(in:.whitespaces).hasSuffix(":11:")
+                }) {
+                    self.error = "The server ended this SFTP session."
+                } else {
+                    self.error = message.isEmpty ? "The file connection closed." : message
+                }
+                if afterRefresh != nil && self.lastListing != nil && self.sessionDetail.isEmpty {
+                    self.refreshNote = self.error
+                }
             default: break
             }
         }
+    }
+    private func clearListing() {
+        lastListing = nil
+        sessionDetail = ""
+        rows = []
+        filter = ""
+    }
+    private func display(_ entries:[Entry]) {
+        rows = entries
+        lastListing = location.fileLink == nil ? nil : Date()
+        sessionDetail = ""
     }
     func endWorkspace() {
         listing?.cancel()
@@ -113,6 +201,9 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         nextLocations.removeAll()
         // Release this pane's link without tearing it out from under an
         // independent editor. FileLink stops its SSH process on last release.
+        selection.removeAll()
+        clearListing()
+        error = ""
         location = Location(path:localPath)
     }
     func disconnect() {
@@ -128,20 +219,22 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         return control
     }
     func refreshAfterTransfer(_ destination:Location,highlight:Data?) {
-        guard !loading,location == destination else { return }
+        guard ready,location == destination else { return }
         let control = beginListing()
         let hidden = showHidden
         Task {
             guard let entries = try? await Task.detached(operation:{ try destination.list(control:control,hidden:hidden) }).value,
                   listing === control, !loading, location == destination else { return }
             listing = nil
-            rows = entries
+            display(entries)
             selection.formIntersection(entries.map(\.id))
             if selection.isEmpty && filter.isEmpty { reveal = highlight }
         }
     }
-    func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil,usageID:UUID? = nil) {
+    func load(_ next: Location,reset:Bool = true, highlighting:Data? = nil,usageID:UUID? = nil,afterRefresh:((Browser)->Void)? = nil) {
         guard !loading else { return }
+        if let link = next.fileLink,link.run.phase != .running { return }
+        let retainListing = lastListing != nil && next == location
         let control = beginListing()
         let hidden = showHidden
         if location.provider == .local && error.isEmpty { localPath = location.path }
@@ -159,8 +252,7 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
         initialDraft = nil
         selection.removeAll()
         reveal = nil
-        rows = []
-        filter = ""
+        if !retainListing { clearListing() }
         error = ""
         loading = true
         Task {
@@ -168,19 +260,21 @@ enum FileOrder:String,CaseIterable { case name = "Name A–Z", reverse = "Name Z
             guard listing === control else { return }
             listing = nil
             do {
-                rows = try result.get()
+                display(try result.get())
                 if let usageID { ConnectionArrangement.record(usageID) }
                 if next.provider != .local {
                     ActivityLog.shared.record(.files,reset ? "Opened file location" : "Loaded folder",next.logTarget,.success)
                 }
             } catch {
                 self.error = error.localizedDescription
+                if retainListing { refreshNote = self.error }
                 ActivityLog.shared.record(.files,"Folder listing failed",next.logTarget,.failed)
             }
             loading = false
             if let highlighting, rows.contains(where:{ $0.id == highlighting }) {
                 reveal = highlighting
             }
+            if ready { afterRefresh?(self) }
         }
     }
 

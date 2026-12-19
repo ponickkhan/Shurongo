@@ -34,6 +34,7 @@ enum SFTPAuth {
     private(set) var passwordIssue = ""
     private var signal = LoginSignal()
     var needsReply:Bool { secretPrompt || confirmHost }
+    var passwordPendingTrust:Bool { confirmHost && pendingPassword != nil }
 
     init(host:Host,background:Bool = false) throws {
         let args = try host.tunnelArguments(signal,background:background)
@@ -186,6 +187,9 @@ final class FileLink:Equatable {
     let host:Host
     let run:SSHRun
     let auth:SFTPAuth
+    // Only an open file pane owns idle traffic. Editors and transfers can
+    // retain this login after disconnect without keeping the timer alive.
+    weak var idle:SFTPIdleChannel?
     private let directory:URL
     var socket:String { directory.appendingPathComponent("s").path }
     init(_ host:Host,auth:SFTPAuth = .ssh,password:String = "") throws {

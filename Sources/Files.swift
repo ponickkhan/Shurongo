@@ -54,6 +54,7 @@ struct FolderSheet:View {
     @State private var issue = ""
     @State private var saving = false
     var validation:String? {
+        guard pane.ready else { return "Reconnect before creating a folder." }
         do { try pane.location.validateFolder(name) } catch { return error.localizedDescription }
         return pane.rows.contains { $0.name == name } ? "This name is already in use." : nil
     }
@@ -104,19 +105,33 @@ struct Pane:View {
     @EnvironmentObject private var tabs:Tabs
     @EnvironmentObject private var transfers:Transfers
     @State private var confirmDisconnect = false
+    @State private var showConnectionDetails = false
     @AppStorage("files.left.cards") private var leftCards = false
     @AppStorage("files.right.cards") private var rightCards = false
     private var cards:Bool { left ? leftCards : rightCards }
     @AppStorage("files.showDates") private var showDates = true
     @State private var properties:FileDetails?
+    @State private var fileAction:FileAction?
+    @State private var viewTransfersAfterAction = false
+    private var canManage:Bool {
+        canCreate && here.allowsChange(.remove,items:pane.chosen)
+    }
+    private func manage(_ kind:FileAction.Kind) {
+        guard canCreate,here.allowsChange(kind,items:pane.chosen) else { return }
+        fileAction = FileAction(kind:kind,location:here,items:pane.chosen)
+    }
     private func inspect(_ entry:Entry) { properties = FileDetails(entry,in:here) }
     private func disconnect() {
         if transfers.busy { confirmDisconnect = true }
         else { pane.disconnect() }
     }
+    private func reconnect() {
+        do { try pane.reconnect() }
+        catch { tabs.issue = error.localizedDescription }
+    }
     private var here:Location { pane.location }
     private var canCreate:Bool { pane.ready && here.acceptsFiles && !busy }
-    private var canTransfer:Bool { !busy && other.ready && other.location.acceptsFiles && pane.ready }
+    private var canTransfer:Bool { !busy && other.ready && other.location.acceptsFiles && pane.ready && pane.location.acceptsFiles }
     private var action:String { transferVerb(here,other.location) }
     var body:some View {
         VStack(spacing:0) {
@@ -144,6 +159,9 @@ struct Pane:View {
         }.frame(minWidth:335,maxWidth:.infinity,maxHeight:.infinity)
         .background(Ink.bar).clipShape(RoundedRectangle(cornerRadius:14))
         .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Ink.line).allowsHitTesting(false))
+        .alert("Couldn’t refresh folder",isPresented:Binding(get:{ pane.refreshNote != nil },set:{ if !$0 { pane.refreshNote = nil } })) {
+            Button("OK") { pane.refreshNote = nil }
+        } message: { Text(pane.refreshNote ?? "") }
         .alert("Disconnect this file pane?",isPresented:$confirmDisconnect) {
             Button("Keep browsing",role:.cancel) {}
             Button("Disconnect") { pane.disconnect() }
@@ -151,9 +169,40 @@ struct Pane:View {
             Text("Active and queued transfers will continue. To stop them, use the transfer manager.")
         }
         .sheet(isPresented:$pane.configure) { Connect(pane:pane,draft:pane.initialDraft ?? here) }
+        .sheet(item:$fileAction,onDismiss:{
+            if viewTransfersAfterAction {
+                viewTransfersAfterAction = false
+                transfers.showQueue = true
+            }
+        }) { action in
+            FileActionSheet(action:action,pane:pane,other:other) {
+                viewTransfersAfterAction = true
+                fileAction = nil
+            }
+        }
         .sheet(item:$properties) { details in FileProperties(details:details) }
         .sheet(isPresented:$pane.newFolder) { FolderSheet(pane:pane) }
         .onAppear { if !pane.visited && !pane.loading && pane.rows.isEmpty && pane.error.isEmpty { pane.load(here) } }
+    }
+    private func snapshotStatus(_ date:Date) -> some View {
+        Button { showConnectionDetails = true } label: {
+            HStack(spacing:5) {
+                Image(systemName:"clock")
+                Text("Last updated " + date.formatted(date:.omitted,time:.shortened))
+            }.lineLimit(1)
+        }
+        .buttonStyle(.plain).help("Last known listing · click for connection details")
+        .popover(isPresented:$showConnectionDetails) {
+            VStack(alignment:.leading,spacing:10) {
+                Text("SFTP connection").font(.headline)
+                Text(pane.error).textSelection(.enabled)
+                if !pane.sessionDetail.isEmpty {
+                    Text(pane.sessionDetail).font(.callout.monospacedDigit()).textSelection(.enabled)
+                }
+                Text("Showing the folder as of " + date.formatted() + ". Refresh or open a folder to reconnect.").foregroundStyle(Ink.quiet)
+                Button("Refresh") { showConnectionDetails = false; pane.refresh() }
+            }.frame(width:250,alignment:.leading).padding(16)
+        }
     }
     private var toolbar:some View {
         HStack(spacing:10) {
@@ -190,8 +239,9 @@ struct Pane:View {
                     }
                 } label: { Image(systemName:"terminal").frame(width:22,height:28) }.help(here.provider == .local ? "Open terminal here" : "Open a new SSH shell here · requires shell access and a separate login")
             }
-            Button { pane.load(here,reset:false) } label: { Image(systemName:"arrow.clockwise").frame(width:22,height:28) }.help("Refresh folder")
-            if pane.chosen.count == 1, let file = pane.chosen.first, !file.folder, here.provider != .s3 {
+            Button { pane.refresh() } label: { Image(systemName:"arrow.clockwise").frame(width:22,height:28) }
+                .help(pane.showingSnapshot ? "Reconnect and refresh" : "Refresh folder")
+            if pane.ready,pane.chosen.count == 1, let file = pane.chosen.first, !file.folder, here.provider != .s3 {
                 Button { DraftEditor.open(pane,file) } label: {
                     Image(systemName:"square.and.pencil").frame(width:22,height:28)
                 }.help("Edit as text")
@@ -251,28 +301,25 @@ struct Pane:View {
     }
     private var contents:some View {
         FileTable(cards:cards,pane:pane,other:other,entries:pane.shown,selected:pane.selection,reveal:pane.reveal,
-                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,showDates:showDates,inspect:inspect,shareFiles:{ urls in
+                  left:left,canTransfer:canTransfer,canDrop:canCreate,canCreate:canCreate,review:review,drop:drop,finderDrop:finderDrop,showDates:showDates,inspect:inspect,manage:manage,shareFiles:{ urls in
                       tabs.sharing.choose(urls)
                       tabs.selected = "Share"
                   }).id(cards)
             .overlay {
-                if let link = here.fileLink,link.run.phase == .starting {
+                if let link = here.fileLink,link.run.phase == .starting, !pane.showingSnapshot || link.run.needsReply || !link.run.passwordIssue.isEmpty {
                     ScrollView {
                         VStack(alignment:.leading,spacing:14) {
                             Label("Connecting to "+link.host.address,systemImage:"server.rack").font(.headline)
                             SSHStatus(run:link.run).id(link.run.id)
                         }.padding(18).frame(maxWidth:450).surface().padding(12)
-                    }
-                } else if pane.loading { ProgressView("Loading…").controlSize(.small) }
-                else if !pane.error.isEmpty {
+                    }.background(Ink.field)
+                } else if pane.loading && !pane.showingSnapshot { ProgressView("Loading…").controlSize(.small) }
+                else if !pane.error.isEmpty && !pane.showingSnapshot {
                     VStack(spacing:10) {
                         Image(systemName:"exclamationmark.triangle").foregroundStyle(Ink.warning)
                         Text(pane.error).multilineTextAlignment(.center).textSelection(.enabled)
                         if let link = here.fileLink {
-                            Button("Reconnect") {
-                                do { try pane.browse(link.host,folder:here.path,auth:link.auth) }
-                                catch { tabs.issue = error.localizedDescription }
-                            }
+                            Button("Reconnect",action:reconnect)
                             if here.path != "." && link.run.phase == .running {
                                 Button("Open home folder") { var home = here; home.path = "."; pane.load(home) }
                             }
@@ -281,7 +328,7 @@ struct Pane:View {
                 } else if pane.shown.isEmpty {
                     VStack(spacing:9) {
                         Image(systemName:pane.filter.isEmpty ? "folder" : "magnifyingglass").font(.title).foregroundStyle(Ink.quiet)
-                        Text(!pane.filter.isEmpty ? "No matches" : here.acceptsFiles ? "This folder is empty" : "No buckets found").fontWeight(.medium)
+                        Text(!pane.filter.isEmpty ? "No matches" : pane.showingSnapshot ? "Folder was empty at last update" : here.acceptsFiles ? "This folder is empty" : "No buckets found").fontWeight(.medium)
                         if canCreate && pane.filter.isEmpty { Button("Create a folder") { pane.newFolder = true } }
                     }.centeredPlaceholder()
                 }
@@ -289,8 +336,21 @@ struct Pane:View {
         }
         private var footer:some View {
         HStack {
-            Text(pane.selection.isEmpty ? "\(pane.shown.count) items" : "\(pane.selection.count) selected")
+            if pane.showingSnapshot,let date = pane.lastListing {
+                if pane.loading {
+                    ProgressView().controlSize(.mini)
+                    Text("Refreshing…")
+                } else { snapshotStatus(date) }
+            } else {
+                Text(pane.selection.isEmpty ? "\(pane.shown.count) items" : "\(pane.selection.count) selected")
+            }
             Spacer()
+            if canManage {
+                if here.allowsChange(.rename,items:pane.chosen) {
+                    RowAction("Rename · F2","pencil",size:26) { manage(.rename) }
+                }
+                RowAction(here.provider == .local ? "Move to Trash · ⌘⌫" : "Delete · ⌘⌫","trash",size:26) { manage(.remove) }
+            }
             if pane.selection.count == 1 {
                 Button { if let entry = pane.chosen.first { inspect(entry) } } label: {
                     Image(systemName:"info.circle").font(.system(size:14)).frame(width:24,height:24)
@@ -300,8 +360,8 @@ struct Pane:View {
                 RowAction("Clear selection","xmark",size:26) { pane.selection.removeAll() }
                 Divider().frame(height:12)
             }
-            RowAction("Select all visible files · ⌘A","checklist",size:26) { pane.selectFiles() }
-                .disabled(!pane.shown.contains { !$0.folder })
+            RowAction("Select all visible items · ⌘A","checklist",size:26) { pane.selectItems() }
+                .disabled(pane.shown.isEmpty)
         }.font(.caption).foregroundStyle(Ink.quiet).padding(.horizontal,16).frame(height:36)
     }
 }
@@ -366,9 +426,10 @@ private struct FileProperties:View {
     @State private var copied = false
     private var entry:Entry { details.entry }
     private func row(_ label:String,_ value:String) -> some View {
-        GridRow(alignment:.firstTextBaseline) {
-            Text(label).foregroundStyle(Ink.quiet)
-            Text(verbatim:value).textSelection(.enabled).lineLimit(4).truncationMode(.middle)
+        HStack(alignment:.firstTextBaseline,spacing:14) {
+            Text(label).foregroundStyle(Ink.quiet).frame(width:100,alignment:.leading)
+            Text(verbatim:value.safeDisplay).textSelection(.enabled).lineLimit(3).truncationMode(.middle)
+                .fixedSize(horizontal:false,vertical:true).help(value.safeDisplay)
                 .frame(maxWidth:.infinity,alignment:.leading)
         }
     }
@@ -382,13 +443,20 @@ private struct FileProperties:View {
                     .frame(width:48,height:48).surface(12,color:Ink.highlight)
                 VStack(alignment:.leading,spacing:4) {
                     Text("Properties").overline()
-                    Text(verbatim:entry.name).font(.title3.bold()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                    Text(verbatim:entry.name.safeDisplay).font(.title3.bold()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                        .fixedSize(horizontal:false,vertical:true).help(entry.name.safeDisplay)
                 }
             }
-            Grid(alignment:.leading,horizontalSpacing:20,verticalSpacing:11) {
+            VStack(alignment:.leading,spacing:7) {
+                Text("PATH").overline()
+                Text(verbatim:details.path.safeDisplay)
+                    .font(.system(size:12,design:.monospaced)).lineSpacing(3).lineLimit(4).truncationMode(.middle)
+                    .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+                    .textSelection(.enabled).help(details.path.safeDisplay)
+            }.padding(14).surface(11,color:Ink.field)
+            VStack(alignment:.leading,spacing:11) {
                 row("Kind",details.kind)
                 row("Location",details.origin)
-                row("Path",details.path)
                 if let size = entry.size { row("Size",formattedBytes(size)+"  ("+size.formatted()+" bytes)") }
                 Divider()
                 row("Modified",entry.metadata.modified.map(date) ?? "Unavailable")
@@ -401,13 +469,13 @@ private struct FileProperties:View {
             HStack {
                 Button {
                     NSPasteboard.general.clearContents()
-                    copied = NSPasteboard.general.setString(details.path,forType:.string)
+                    copied = NSPasteboard.general.setString(details.path.safeDisplay,forType:.string)
                 } label: {
-                    Label(copied ? "Copied" : "Copy path",systemImage:copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? "Copied" : details.path == details.path.safeDisplay ? "Copy path" : "Copy escaped path",systemImage:copied ? "checkmark" : "doc.on.doc")
                 }.buttonStyle(ActionStyle(primary:false))
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width:490).formSurface().onExitCommand { dismiss() }
+        }.padding(22).frame(width:520).formSurface().onExitCommand { dismiss() }
     }
 }

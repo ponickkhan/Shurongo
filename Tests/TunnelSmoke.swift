@@ -60,6 +60,8 @@ import Darwin
         """
         var saved = Tunnel.decode(Data(raw.utf8))
         let manager = TunnelManager()
+        var events = [TunnelEvent]()
+        manager.event = { _,event in events.append(event) }
         var uses = [UUID]()
         manager.recordUse = { uses.append($0) }
         manager.saved = { saved }
@@ -182,6 +184,7 @@ import Darwin
             precondition(manager.busy && manager.runs[id]?.nextRetry == nil)
             mode = .healthy
         }
+        events.removeAll()
         drop()
         let count = starts.count
         manager.network(true); manager.wake(); manager.wake()
@@ -189,6 +192,8 @@ import Darwin
         precondition(starts.count == count+1 && starts.last!.1 && starts.last!.0 == "13306")
         manager.stop(id)
         wait { !manager.busy }
+        precondition(events == [.connected,.interrupted,.restored,.stopped])
+        print("PASS tunnel lifecycle emits one interruption and restoration across repeated wake callbacks")
         mode = .loss
         manager.start(saved[1],owner:owner)
         wait { manager.runs[saved[1].id]?.attention == .network }
@@ -218,6 +223,7 @@ import Darwin
         manager.network(true)
         wait { manager.runs[id]?.attention == .port }
         manager.portStatus = { _ in .free }
+        events.removeAll()
         drop()
         var schedule:[Double] = []
         manager.jitter = { schedule.append($0); return 0.01 }
@@ -229,11 +235,14 @@ import Darwin
         manager.network(true)
         wait { manager.runs[id]?.attention == .exhausted }
         precondition(schedule == [2,5,10,20,30])
+        precondition(events == [.connected,.interrupted,.attention(.exhausted)])
+        print("PASS five attempts produce one interruption and one final attention event")
         manager.launch = { _,_ in try SSHRun(fixture:{ ["/bin/sh","-c","printf %s "+$0+"; exec /bin/sleep 30"] }) }
         manager.start(db,owner:owner)
         wait { manager.runs[id]?.running == true }
         manager.quit()
         wait { !manager.busy }
+        precondition(events.last == .connected)
         manager.start(db,owner:owner); manager.wake()
         precondition(!manager.busy)
         print("PASS B7-06/09 stop beats retry, changed host, busy port, five delays, manual retry and confirmed quit")

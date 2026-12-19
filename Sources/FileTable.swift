@@ -6,12 +6,14 @@ private let transferType = NSPasteboard.PasteboardType("local.shurongo.file-tran
 final class FileListTable:NSTableView {
     var openItem:(()->Void)?
     var showInfo:(()->Void)?
+    var manage:((FileAction.Kind)->Void)?
     var allFiles:(()->Void)?
     var paneID = ""
     override func selectAll(_ sender:Any?) { allFiles?() }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            let key = event.charactersIgnoringModifiers {
+            if event.keyCode == 51,numberOfSelectedRows > 0 { manage?(.remove); return true }
             if key == "a" { allFiles?(); return true }
             if key == "i",numberOfSelectedRows == 1 { showInfo?(); return true }
         }
@@ -19,6 +21,7 @@ final class FileListTable:NSTableView {
     }
     var context:((Int)->NSMenu?)?
     override func keyDown(with event:NSEvent) {
+        if event.keyCode == 120,numberOfSelectedRows == 1 { manage?(.rename); return }
         if event.keyCode == 36 || event.keyCode == 76 { openItem?() }
         else { super.keyDown(with:event) }
     }
@@ -91,15 +94,17 @@ private final class FileCell:NSTableCellView {
 private final class FileGrid:NSCollectionView {
     weak var controller:FileTable.Controller?
     var paneID = ""
-    override func selectAll(_ sender:Any?) { controller?.owner.pane.selectFiles() }
+    override func selectAll(_ sender:Any?) { controller?.owner.pane.selectItems() }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         if window?.firstResponder === self,event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            if event.keyCode == 51,!selectionIndexes.isEmpty { controller?.owner.manage(.remove); return true }
             if event.charactersIgnoringModifiers == "a" { selectAll(nil); return true }
             if event.charactersIgnoringModifiers == "i",selectionIndexes.count == 1 { controller?.properties(); return true }
         }
         return super.performKeyEquivalent(with:event)
     }
     override func keyDown(with event:NSEvent) {
+        if event.keyCode == 120,selectionIndexes.count == 1 { controller?.owner.manage(.rename); return }
         if event.keyCode == 36 || event.keyCode == 76 { controller?.openEntry() }
         else { super.keyDown(with:event) }
     }
@@ -164,6 +169,7 @@ struct FileTable:NSViewRepresentable {
     let finderDrop:([URL])->Void
     let showDates:Bool
     let inspect:(Entry)->Void
+    let manage:(FileAction.Kind)->Void
     let shareFiles:([URL])->Void
 
     func makeCoordinator() -> Controller { Controller(self) }
@@ -210,8 +216,9 @@ struct FileTable:NSViewRepresentable {
         table.target = controller
         table.doubleAction = #selector(Controller.openEntry)
         table.paneID = pane.dragID
-        table.allFiles = { [weak controller] in controller?.owner.pane.selectFiles() }
+        table.allFiles = { [weak controller] in controller?.owner.pane.selectItems() }
         table.openItem = { [weak controller] in controller?.openEntry() }
+        table.manage = { [weak controller] kind in controller?.owner.manage(kind) }
         table.showInfo = { [weak controller] in controller?.properties() }
         table.context = { [weak controller] index in controller?.menu(index) }
         table.registerForDraggedTypes([transferType,.fileURL])
@@ -242,7 +249,7 @@ struct FileTable:NSViewRepresentable {
             let path = next.pane.location.label
             let theme = Appearance.shared.theme
             let datesChanged = owner.showDates != next.showDates
-            let reload = datesChanged || theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || lastReveal != next.reveal || owner.canTransfer != next.canTransfer
+            let reload = datesChanged || owner.canCreate != next.canCreate || theme != previousTheme || !loaded || previousPath != path || owner.entries != next.entries || lastReveal != next.reveal || owner.canTransfer != next.canTransfer
             owner = next
             syncing = true
             defer { syncing = false }
@@ -286,7 +293,7 @@ struct FileTable:NSViewRepresentable {
             let cell = tableView.makeView(withIdentifier:ident,owner:self) as? FileCell ?? FileCell(frame:.zero)
             cell.identifier = ident
             let entry = owner.entries[row]
-            cell.check.isHidden = entry.folder
+            cell.check.isHidden = !owner.pane.location.acceptsFiles
             cell.check.state = owner.selected.contains(entry.id) ? .on : .off
             cell.check.tag = row
             cell.check.target = self
@@ -311,8 +318,8 @@ struct FileTable:NSViewRepresentable {
             cell.action.target = self
             cell.action.action = #selector(performRow(_:))
             cell.action.tag = row
-            cell.action.isEnabled = entry.folder || owner.canTransfer
-            cell.action.toolTip = entry.folder ? "Open folder" : actionTitle
+            cell.action.isEnabled = entry.folder ? owner.pane.canBrowse : owner.canTransfer
+            cell.action.toolTip = entry.folder ? "Open folder" : owner.pane.ready ? actionTitle : "Refresh to use this item"
             return cell
         }
         var actionTitle:String {
@@ -337,6 +344,7 @@ struct FileTable:NSViewRepresentable {
             activate()
         }
         @objc func openEntry() {
+            guard owner.pane.canBrowse else { return }
             let files = owner.pane.chosen
             if files.count == 1,let file = files.first,!file.folder,owner.pane.location.provider != .s3 {
                 DraftEditor.open(owner.pane,file)
@@ -348,11 +356,15 @@ struct FileTable:NSViewRepresentable {
         @objc func external() {
             if let file = owner.pane.chosen.first { DraftEditor.open(owner.pane,file,external:true) }
         }
+        @objc func renameSelection() { owner.manage(.rename) }
+        @objc func removeSelection() { owner.manage(.remove) }
         @objc func newFile() { DraftEditor.open(owner.pane) }
+        @objc func transferSelection() { if owner.canTransfer { owner.review(owner.pane.chosen) } }
         @objc func activate() {
+            guard owner.pane.canBrowse else { return }
             let entries = owner.pane.chosen
             if entries.count == 1, let item = entries.first, item.folder {
-                owner.pane.navigate(owner.pane.location.entering(item.name))
+                owner.pane.openFolder(item)
             } else if owner.canTransfer { owner.review(entries) }
         }
         func menu(_ index:Int) -> NSMenu {
@@ -360,8 +372,21 @@ struct FileTable:NSViewRepresentable {
             func option(_ title:String,_ action:Selector) {
                 menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
             }
+            if !owner.pane.ready {
+                if owner.pane.showingSnapshot,owner.entries.indices.contains(index) {
+                    if owner.pane.chosen.count == 1 {
+                        if owner.entries[index].folder && owner.pane.canBrowse { option("Open folder",#selector(activate)) }
+                        option("Last known properties…",#selector(properties))
+                    }
+                    option("Copy path",#selector(copyPath))
+                }
+                return menu
+            }
             if owner.entries.indices.contains(index) {
-                if owner.entries[index].folder { option("Open folder",#selector(activate)) }
+                if owner.entries[index].folder {
+                    if owner.pane.chosen.count == 1 { option("Open folder",#selector(activate)) }
+                    if owner.canTransfer { option(actionTitle+"…",#selector(transferSelection)) }
+                }
                 else {
                     if owner.pane.chosen.count == 1, owner.pane.location.provider != .s3 {
                         option("Edit as text",#selector(openEntry))
@@ -379,6 +404,12 @@ struct FileTable:NSViewRepresentable {
                     info.target = self
                 }
                 option("Copy path",#selector(copyPath))
+                let selected = owner.pane.chosen
+                if owner.canCreate,owner.pane.location.allowsChange(.remove,items:selected) {
+                    menu.addItem(.separator())
+                    if owner.pane.location.allowsChange(.rename,items:selected) { option("Rename…",#selector(renameSelection)) }
+                    option(owner.pane.location.provider == .local ? "Move to Trash…" : "Delete…",#selector(removeSelection))
+                }
             }
             if owner.canCreate {
                 if index >= 0 { menu.addItem(.separator()) }
@@ -390,7 +421,7 @@ struct FileTable:NSViewRepresentable {
         @objc func shareSelection() {
             owner.shareFiles(owner.pane.chosen.map { URL(fileURLWithPath:owner.pane.location.child($0.name)) })
         }
-        @objc func create() { owner.pane.newFolder = true }
+        @objc func create() { if owner.pane.ready { owner.pane.newFolder = true } }
         @objc func copyPath() {
             let location = owner.pane.location
             let paths = owner.pane.chosen.map { item -> String in
@@ -437,7 +468,7 @@ struct FileTable:NSViewRepresentable {
         }
         func tableView(_ tableView:NSTableView,pasteboardWriterForRow row:Int) -> NSPasteboardWriting? { writer(row) }
         private func writer(_ row:Int) -> NSPasteboardWriting? {
-            guard owner.canTransfer,owner.entries.indices.contains(row),!owner.entries[row].folder else { return nil }
+            guard owner.pane.ready,owner.canTransfer,owner.entries.indices.contains(row) else { return nil }
             let item = NSPasteboardItem()
             item.setString(owner.pane.dragID,forType:transferType)
             return item
@@ -451,8 +482,8 @@ struct FileTable:NSViewRepresentable {
             (info.draggingSource as? FileListTable)?.paneID ?? (info.draggingSource as? FileGrid)?.paneID
         }
         private func accepts(_ info:NSDraggingInfo) -> Bool {
-            guard owner.canDrop,info.draggingSourceOperationMask.contains(.copy) else { return false }
-            if let source = sourcePane(info) { return source == owner.other.dragID }
+            guard owner.pane.ready,owner.canDrop,info.draggingSourceOperationMask.contains(.copy) else { return false }
+            if let source = sourcePane(info) { return owner.other.ready && source == owner.other.dragID }
             return info.draggingPasteboard.types?.contains(.fileURL) == true
         }
         func collectionView(_ collectionView:NSCollectionView,validateDrop info:NSDraggingInfo,

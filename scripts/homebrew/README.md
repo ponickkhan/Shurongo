@@ -1,6 +1,6 @@
 # Shurongo for Homebrew
 
-This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.9)
+This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Website](https://ponickkhan.github.io/Shurongo/) · [Guide](https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md) · [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.10)
 
 ## Install
 
@@ -9,6 +9,8 @@ If you installed manually, quit Shurongo and move the old copy out of Applicatio
 ```sh
 brew install --cask ponickkhan/tap/shurongo
 ```
+
+If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
 **First launch** — Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose **System Settings → Privacy & Security → Open Anyway** next to Shurongo. Confirm when prompted.
 

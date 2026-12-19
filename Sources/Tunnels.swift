@@ -410,7 +410,16 @@ struct SSHStatus:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            if !compact {
+            if run.confirmHost {
+                Label("Verify server identity",systemImage:"checkmark.shield")
+                    .font(.headline)
+                if run.passwordPendingTrust {
+                    Text("Shurongo will use your password after you trust this server.")
+                        .font(.callout)
+                }
+                Text("Compare the fingerprint below with the one from your server administrator. Cancel if it differs or you’re unsure.")
+                    .font(.callout).foregroundStyle(Ink.quiet)
+            } else if !compact {
                 HStack(spacing:8) {
                     Circle().fill(color).frame(width:7,height:7)
                     Text(run.needsReply ? "SSH needs your response" : run.phase.rawValue).foregroundStyle(color)
@@ -424,10 +433,10 @@ struct SSHStatus:View {
                     .textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             }
             if run.confirmHost {
-                Text("Check the fingerprint with the server administrator before trusting this host.").font(.callout)
                 HStack {
                     Button("Cancel") { run.stop() }
                     Button("Trust host") { run.reply("yes") }
+                        .help("Trust this server key and continue signing in")
                 }
             } else if run.secretPrompt {
                 if !run.passwordIssue.isEmpty { Text(run.passwordIssue).foregroundStyle(Ink.warning).font(.callout) }

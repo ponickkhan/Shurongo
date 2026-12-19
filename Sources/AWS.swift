@@ -90,10 +90,23 @@ struct Signing {
 
 struct AWSReply {
     let status:Int
-    let data:Data
+    var data:Data
     let region:String?
     let tag:String?
     var contentRange:String? = nil
+    var checksum:String?
+    var retryAfter:Double?
+    var length:Int64?
+    var requestID:String?
+    static let errorBodyLimit = 64 * 1024
+    static func retryDelay(_ value:String?,now:Date = Date()) -> Double? {
+        guard let value else { return nil }
+        if let seconds = Int(value),seconds >= 0 { return Double(seconds) }
+        let date = DateFormatter()
+        date.locale = Locale(identifier:"en_US_POSIX")
+        date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return date.date(from:value).map { max(0,$0.timeIntervalSince(now)) }
+    }
     func xml() throws -> XMLDocument {
         guard !data.isEmpty, !data.contains(Data("<!DOCTYPE".utf8)) else { throw Failure("Invalid storage response.") }
         return try XMLDocument(data:data,options:[.nodeLoadExternalEntitiesNever,.nodePreserveWhitespace])
@@ -101,6 +114,93 @@ struct AWSReply {
     func value(_ name:String) -> String? {
         try? xml().nodes(forXPath:"//*[local-name()='\(name)']").first?.stringValue
     }
+}
+
+// S3 error bodies can echo credentials, paths and signed request details.
+// Keep only recognized codes and a short request ID. Never retain the XML
+// or put the server's Message, resource or extended ID on the clipboard.
+struct S3RequestFailure:LocalizedError {
+    enum Operation:String {
+        case delete = "DeleteObject", abort = "AbortMultipartUpload", list = "ListObjectsV2"
+        case read = "GetObject", head = "HeadObject", copy = "CopyObject", other = "S3"
+    }
+    private enum Code:String {
+        case AccessDenied, AllAccessDisabled, InvalidAccessKeyId, InvalidToken, ExpiredToken, TokenRefreshRequired
+        case SignatureDoesNotMatch, InvalidSignatureException, RequestTimeTooSkewed, RequestExpired
+        case AuthorizationHeaderMalformed, PermanentRedirect, PreconditionFailed, ConditionalRequestConflict
+        case NoSuchKey, NoSuchBucket, NoSuchUpload, InvalidRequest, InvalidArgument, MethodNotAllowed
+    }
+    let operation:Operation
+    let status:Int
+    private let code:Code?
+    let requestID:String?
+    var context:String?
+
+    init(_ reply:AWSReply,method:String,query:[String:String],headers:[String:String]) {
+        switch method {
+        case "DELETE": operation = query["uploadId"] == nil ? .delete : .abort
+        case "GET" where query["list-type"] != nil: operation = .list
+        case "GET" where query.isEmpty: operation = .read
+        case "HEAD": operation = .head
+        case "PUT" where headers["x-amz-copy-source"] != nil: operation = .copy
+        default: operation = .other
+        }
+        status = reply.status
+        var root:XMLElement?
+        if reply.data.count <= AWSReply.errorBodyLimit,!reply.data.contains(0),
+           let node = try? reply.xml().rootElement(),node.localName == "Error" { root = node }
+        func field(_ name:String) -> String? {
+            guard let fields = root?.elements(forName:name),fields.count == 1,
+                  let element = fields.first,element.childCount == 1,element.children?.first?.kind == .text else { return nil }
+            return element.stringValue
+        }
+        code = field("Code").flatMap(Code.init(rawValue:))
+        requestID = [reply.requestID,field("RequestId")].compactMap { $0 }.first {
+            $0.utf8.count == 16 && $0.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) }
+        }
+    }
+
+    var summary:String {
+        [operation.rawValue,"HTTP \(status)",code?.rawValue].compactMap { $0 }.joined(separator:" · ")
+    }
+    var diagnostic:String {
+        summary + (requestID.map { "\nRequest ID \($0)" } ?? "")
+    }
+    var guidance:String {
+        switch code {
+        case .AccessDenied:
+            switch operation {
+            case .delete: return "S3 denied deletion. Check s3:DeleteObject and s3:GetObject for this object, including any bucket policy restrictions."
+            case .list: return "S3 denied listing. Check s3:ListBucket for this folder."
+            case .read,.head: return "S3 denied access to the file. Check s3:GetObject and the bucket policy."
+            case .abort: return "S3 denied upload cleanup. Check s3:AbortMultipartUpload for this object."
+            default: return "S3 denied this operation. Check the connection and the bucket policy."
+            }
+        case .AllAccessDisabled: return "S3 reports that access to this resource is disabled. Contact the bucket administrator."
+        case .InvalidAccessKeyId: return "S3 didn’t recognize the access key ID. Check the saved connection."
+        case .ExpiredToken,.TokenRefreshRequired: return "The temporary session expired. Refresh the credentials and reconnect."
+        case .InvalidToken: return "The session token is invalid. Check that the token and keys belong to the same session."
+        case .SignatureDoesNotMatch,.InvalidSignatureException:
+            return "S3 couldn’t verify the request signature. Check the region and key pair. If they match, report the signing error."
+        case .RequestTimeTooSkewed,.RequestExpired: return "The request time was rejected. Check your Mac’s date and time, then reconnect."
+        case .AuthorizationHeaderMalformed,.PermanentRedirect: return "Check the bucket region and connection settings."
+        case .NoSuchKey,.NoSuchBucket,.NoSuchUpload: return "The requested item wasn’t found. Refresh the folder."
+        default: break
+        }
+        switch status {
+        case 401,403: return "The service refused this request. Check the connection and access policies. The exact cause is unknown."
+        case 404: return "Folder or file not found. Check its address."
+        case 409,412:
+            switch operation {
+            case .delete: return "The object changed or another operation conflicted with deletion. Refresh and review it again."
+            case .read,.head: return "The source changed. Refresh the folder and try again."
+            default: return "The destination exists or changed. Refresh before retrying."
+            }
+        default: return "The storage request failed. Check the region and connection settings."
+        }
+    }
+    var explanation:String { (context.map { $0 + "\n" } ?? "") + guidance }
+    var errorDescription:String? { explanation + "\n" + diagnostic }
 }
 
 final class DownloadControl {
@@ -139,6 +239,39 @@ final class DownloadControl {
         return try body(slot)
     }
     private var tasks:[ObjectIdentifier:URLSessionTask] = [:]
+    // Count body bytes, including failed range attempts, separately from
+    // the committed file offset. Retry and control XML is not file payload.
+    private var bodyBytes:Int64 = 0
+    func recordPayload(_ count:Int64) {
+        lock.lock(); defer { lock.unlock() }
+        bodyBytes += max(0,count)
+    }
+    func takePayload(upTo limit:Int64 = .max) -> Int64 {
+        lock.lock(); defer { lock.unlock() }
+        let bytes = min(bodyBytes,limit)
+        bodyBytes -= bytes
+        return bytes
+    }
+    // Completed bodies are tracked by the ordered range buffer. Exclude
+    // discarded attempts from the displayed progress of the current file.
+    var receivingBytes:Int64 {
+        lock.lock(); defer { lock.unlock() }
+        return tasks.values.reduce(0) { $0 + max(0,$1.countOfBytesReceived) }
+    }
+    private weak var subsystem:Process?
+    func detachSubsystem(_ child:Process) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if subsystem === child { subsystem = nil }
+        return !cancelled
+    }
+    func attachSubsystem(_ child:Process) throws {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled {
+            if child.isRunning { child.terminate() }
+            throw CancellationError()
+        }
+        subsystem = child
+    }
     var activeCount:Int {
         lock.lock(); defer { lock.unlock() }
         return tasks.count
@@ -150,8 +283,9 @@ final class DownloadControl {
         tasks[ObjectIdentifier(task)] = task
         task.resume()
     }
-    func remove(_ task:URLSessionTask) {
+    func remove(_ task:URLSessionTask,payload:Int64 = 0) {
         lock.lock(); defer { lock.unlock() }
+        bodyBytes += max(0,payload)
         tasks[ObjectIdentifier(task)] = nil
     }
     func backoff(_ delay:TimeInterval) throws {
@@ -164,6 +298,7 @@ final class DownloadControl {
         lock.lock()
         self.paused = paused
         cancelled = cancelled || cancel
+        if cancel,let subsystem,subsystem.isRunning { subsystem.terminate() }
         let pending = cancel ? Array(tasks.values) : []
         lock.broadcast()
         lock.unlock()
@@ -212,7 +347,11 @@ private final class RangeWriter:NSObject,URLSessionDataDelegate,@unchecked Senda
             return
         }
         let headers = AWSReply(status:http.statusCode,data:Data(),region:http.value(forHTTPHeaderField:"x-amz-bucket-region"),
-            tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"))
+            tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"),
+                    checksum:http.value(forHTTPHeaderField:"x-amz-checksum-sha256"),
+                    retryAfter:AWSReply.retryDelay(http.value(forHTTPHeaderField:"Retry-After")),
+                    length:http.value(forHTTPHeaderField:"Content-Length").flatMap(Int64.init),
+                    requestID:http.value(forHTTPHeaderField:"x-amz-request-id"))
         reply = headers
         // Let the request layer handle region hints, throttling and retryable errors.
         guard (200...299).contains(headers.status) else { completionHandler(.allow); return }
@@ -228,6 +367,12 @@ private final class RangeWriter:NSObject,URLSessionDataDelegate,@unchecked Senda
         } catch { failure = error; completionHandler(.cancel) }
     }
     func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive data:Data) {
+        if let status = reply?.status,!(200...299).contains(status) {
+            if let size = reply?.data.count,size <= AWSReply.errorBodyLimit {
+                reply?.data.append(data.prefix(AWSReply.errorBodyLimit+1-size))
+            }
+            return
+        }
         guard let handle,failure == nil else { return }
         do {
             guard data.count <= count - received else { throw Failure("Oversized download part.") }
@@ -252,7 +397,9 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     // Reuse a separate ephemeral session per slot to avoid a single multiplexed connection.
     private static let sessions = (0..<12).map { _ in AWSTransport() }
     static func download(_ request:URLRequest,_ output:URL?,limit:Int64,progress:((Int64)->Void)?,control:DownloadControl?) throws -> AWSReply {
-        guard let control,output != nil else { return try shared.send(request,output,limit:limit,progress:progress,control:control) }
+        // Journaled S3 downloads validate in-memory ranges before writing.
+        let range = request.value(forHTTPHeaderField:"Range") != nil
+        guard let control,output != nil || range else { return try shared.send(request,output,limit:limit,progress:progress,control:control) }
         return try control.withSlot { index in
             try sessions[index].send(request,output,limit:limit,progress:progress,control:control)
         }
@@ -318,7 +465,7 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
                 guard let http = response as? HTTPURLResponse else { throw Failure("Invalid storage response.") }
                 let saving = output != nil && [200,206].contains(http.statusCode)
                 if !saving { remaining = 16 * 1024 * 1024 }
-                guard remaining >= 0,response.expectedContentLength <= remaining else { throw Failure("Storage response exceeds the download limit.") }
+                guard remaining >= 0,dataTask.originalRequest?.httpMethod == "HEAD" || response.expectedContentLength <= remaining else { throw Failure("Storage response exceeds the download limit.") }
                 if saving,let output {
                     guard fm.createFile(atPath:output.path,contents:nil,attributes:[.posixPermissions:0o600]) else {
                         throw Failure("Cannot stage the download.")
@@ -335,6 +482,9 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
                 remaining -= Int64(chunk.count)
                 if let handle { try handle.write(contentsOf:chunk) }
                 else if output == nil { data.append(chunk) }
+                else if data.count <= AWSReply.errorBodyLimit {
+                    data.append(chunk.prefix(AWSReply.errorBodyLimit+1-data.count))
+                }
             } catch { failure = error; dataTask.cancel() }
         }
         func urlSession(_ session:URLSession,task:URLSessionTask,didCompleteWithError error:Error?) {
@@ -343,7 +493,11 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
                 if let failure { throw failure }
                 if let error { throw error }
                 guard let http = task.response as? HTTPURLResponse else { throw Failure("Storage did not respond.") }
-                return AWSReply(status:http.statusCode,data:data,region:http.value(forHTTPHeaderField:"x-amz-bucket-region"),tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"))
+                return AWSReply(status:http.statusCode,data:data,region:http.value(forHTTPHeaderField:"x-amz-bucket-region"),tag:http.value(forHTTPHeaderField:"ETag"),contentRange:http.value(forHTTPHeaderField:"Content-Range"),
+                    checksum:http.value(forHTTPHeaderField:"x-amz-checksum-sha256"),
+                    retryAfter:AWSReply.retryDelay(http.value(forHTTPHeaderField:"Retry-After")),
+                    length:http.value(forHTTPHeaderField:"Content-Length").flatMap(Int64.init),
+                    requestID:http.value(forHTTPHeaderField:"x-amz-request-id"))
             }
             done.signal()
         }
@@ -356,7 +510,10 @@ final class AWSTransport:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         lock.unlock()
         task.delegate = box
         if let control { try control.start(task) } else { task.resume() }
-        defer { control?.remove(task) }
+        defer {
+            let received = request.value(forHTTPHeaderField:"Range") != nil ? task.countOfBytesReceived : 0
+            control?.remove(task,payload:request.httpMethod == "PUT" ? task.countOfBytesSent : received)
+        }
         while box.done.wait(timeout:.now()+0.16) == .timedOut {
             try control?.checkpoint(task)
             if output != nil { progress?(task.countOfBytesReceived) }
@@ -373,7 +530,22 @@ final class S3Client {
     private let endpoint:String
     typealias Transport = (URLRequest,URL?) throws -> AWSReply
     private let send:Transport
+    #if TESTING
+    static var fixtureTransport:Transport?
+    #endif
     convenience init(_ location:Location,progress:((Int64)->Void)? = nil,control:DownloadControl? = nil,downloadLimit:Int64 = RemoteFile.unknownLimit) throws {
+        #if TESTING
+        if location.endpoint == "https://folders.invalid", let fixture = Self.fixtureTransport {
+            try self.init(location,transport:{ request,output in
+                if request.httpMethod == "PUT" { control?.recordPayload(Int64(request.httpBody?.count ?? 0)) }
+                let reply = try fixture(request,output)
+                if request.value(forHTTPHeaderField:"Range") != nil { control?.recordPayload(Int64(reply.data.count)) }
+                return reply
+            })
+            self.control = control
+            return
+        }
+        #endif
         try self.init(location,transport:{ try AWSTransport.download($0,$1,limit:downloadLimit,progress:progress,control:control) })
         self.control = control
         useSession = true
@@ -450,16 +622,10 @@ final class S3Client {
             region = hint
             return try request(method,key:key,query:query,body:body,headers:headers,output:output,retry:false)
         }
-        if output != nil, [408,429,500,502,503,504].contains(reply.status) { throw TemporaryDownloadError(status:reply.status) }
+        if [408,429,500,502,503,504].contains(reply.status) { throw TemporaryDownloadError(status:reply.status,retryAfter:reply.retryAfter) }
         guard (200...299).contains(reply.status) else {
-            switch reply.status {
-            case 401,403: throw Failure("Access denied. Check your account, folder permissions and any temporary token.")
-            case 404: throw Failure("Folder or file not found. Check its address.")
-            case 412 where output != nil: throw Failure("The source changed. Refresh the folder and try again.")
-
-            case 409,412: throw Failure("The destination exists or changed. No file was overwritten.")
-            default: throw Failure("Storage request failed (HTTP \(reply.status)). Check your region and account settings.")
-            }
+            if identity { throw Failure("AWS couldn’t verify this connection (HTTP \(reply.status)). Check your region and credentials.") }
+            throw S3RequestFailure(reply,method:method,query:query,headers:headers)
         }
         return reply
     }
@@ -476,6 +642,52 @@ final class S3Client {
             throw Failure("Unexpected listing response.")
         }
     }
+    private func listingKey(_ raw:String) -> String? {
+        // Translate + before percent decoding so %2B stays literal.
+        raw.replacingOccurrences(of:"+",with:" ").removingPercentEncoding
+    }
+
+    // A destructive review needs the full set of keys. Omit the delimiter
+    // to include nested objects and the folder's own optional "/" marker.
+    func objectsForRemoval(under prefix:String,limit:Int) throws -> [Entry] {
+        let incomplete = Failure("Couldn’t verify the full S3 folder. Refresh and try again.")
+        guard !bucket.isEmpty,prefix.utf8.count > 1,prefix.hasSuffix("/") else { throw incomplete }
+        var query = ["list-type":"2","prefix":prefix,"encoding-type":"url"]
+        var objects = [Entry](),keys = Set<Data>(),tokens = Set<String>()
+        func field(_ node:XMLElement,_ name:String) -> String? {
+            let fields = node.elements(forName:name)
+            return fields.count == 1 ? fields.first?.stringValue : nil
+        }
+        while true {
+            try control?.checkpoint()
+            guard let root = try request(query:query).xml().rootElement(),root.localName == "ListBucketResult",
+                  field(root,"EncodingType") == "url",let rawPrefix = field(root,"Prefix"),
+                  let returned = listingKey(rawPrefix),returned.utf8.elementsEqual(prefix.utf8),
+                  root.elements(forName:"CommonPrefixes").isEmpty,
+                  let truncated = field(root,"IsTruncated"),["true","false"].contains(truncated)
+            else { throw incomplete }
+            let page = root.elements(forName:"Contents")
+            guard field(root,"KeyCount").flatMap(Int.init) == page.count else { throw incomplete }
+            guard page.count <= limit - objects.count else { throw Failure("Choose a smaller folder tree.") }
+            for node in page {
+                guard let raw = field(node,"Key"),let key = listingKey(raw),
+                      key.utf8.starts(with:prefix.utf8),key.utf8.count <= 1024,
+                      !key.split(separator:"/").contains(where:{ $0 == "." || $0 == ".." }),
+                      keys.insert(Data(key.utf8)).inserted,
+                      let size = field(node,"Size").flatMap(Int64.init),size >= 0,size <= Int64.max/100_000,
+                      let tag = field(node,"ETag") else { throw incomplete }
+                objects.append(Entry(key,false,size,tag:tag))
+            }
+            if truncated == "false" { break }
+            guard !page.isEmpty,let token = field(root,"NextContinuationToken"),!token.isEmpty,
+                  tokens.insert(token).inserted else { throw incomplete }
+            query["continuation-token"] = token
+        }
+        guard !objects.isEmpty else { throw Failure("The S3 folder is gone. Refresh before trying again.") }
+        // Stable raw-byte order for the second review. Children precede markers.
+        return objects.sorted { $1.name.utf8.lexicographicallyPrecedes($0.name.utf8) }
+    }
+
     func list(_ prefix:String) throws -> [Entry] {
         let buckets = bucket.isEmpty
         let seconds = Date.ISO8601FormatStyle()
@@ -504,7 +716,7 @@ final class S3Client {
                 for folder in [true,false] {
                     for node in root.elements(forName:folder ? "CommonPrefixes" : "Contents") {
                         guard let raw = field(node,folder ? "Prefix" : "Key"),
-                              let full = encoded ? raw.removingPercentEncoding : raw,
+                              let full = encoded ? listingKey(raw) : raw,
                               full.utf8.starts(with:prefix.utf8), full.utf8.count > prefix.utf8.count else { continue }
                         var name = String(decoding:full.utf8.dropFirst(prefix.utf8.count),as:UTF8.self)
                         if folder && name.hasSuffix("/") { name.removeLast() }
@@ -566,8 +778,9 @@ final class S3Client {
     }
 }
 
-private struct TemporaryDownloadError:LocalizedError {
+struct TemporaryDownloadError:LocalizedError {
     let status:Int
+    var retryAfter:Double? = nil
     var errorDescription:String? { "Storage is temporarily unavailable (HTTP \(status))." }
 }
 

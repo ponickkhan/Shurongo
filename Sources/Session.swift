@@ -83,6 +83,8 @@ private final class TerminalWebView: WKWebView {
     @Published private(set) var reportedFolder:String?
     private var awaitingPaste = false
     private(set) var fileStart:String?
+    private(set) var lastLoginFolder:String?
+    private(set) var savedAtLogin = false
     private let shell = Shell()
     private let args: [String]
     private var shellEnvironment:[String:String] = [:]
@@ -136,7 +138,7 @@ private final class TerminalWebView: WKWebView {
         phase = .disconnected
     }
 
-    init(host:Host?, path:String? = nil,studio:Bool? = nil,fromFile:String? = nil) throws {
+    init(host:Host?, path:String? = nil,studio:Bool? = nil,fromFile:String? = nil,resumeFolder:String? = nil) throws {
         self.host = host
         fileStart = fromFile
         let useStudio = studio ?? UserDefaults.standard.bool(forKey:"studioShell")
@@ -144,7 +146,11 @@ private final class TerminalWebView: WKWebView {
         self.studio = host == nil && useStudio
         title = host?.title ?? (useStudio ? "Studio" : "Local")
         if let host {
-            var launch = try host.terminalArguments(fromFile:fromFile)
+            savedAtLogin = Host.saved().contains { $0.id == host.id }
+            var loginHost = host
+            if let resumeFolder { loginHost.terminalFolder = try Host.startingFolder(resumeFolder) }
+            var launch = try loginHost.terminalArguments(fromFile:fromFile == nil ? nil : resumeFolder ?? fromFile)
+            if resumeFolder != nil { launch.insert("-oStrictHostKeyChecking=yes",at:1) }
             probe = SystemProbe(host)
             launch.insert(contentsOf:probe?.options ?? [],at:1)
             launch.insert(contentsOf:login.options,at:1)
@@ -236,6 +242,7 @@ private final class TerminalWebView: WKWebView {
         if body["focused"] as? Bool == true { owner?.search.didFocus(self); return }
         if let directory = body["directory"] as? String {
             reportedFolder = host?.reportedDirectory(directory)
+            if phase == .connected,let path = reportedFolder,path.safeDisplay == path { lastLoginFolder = path }
             return
         }
         if let input = body["input"] as? String {
@@ -548,29 +555,18 @@ struct TerminalView: NSViewRepresentable {
         else if let old = matches.last { restart(old,focus:true) }
         else { open(host) }
     }
-    func restart(_ old:Session,focus:Bool = false) {
-        if old.dormant != nil || old.projectPane != nil {
-            guard old.closed else { return }
-            if focus { showProjectTab(old) }
-            activateProjectPane(old)
-            return
-        }
-        guard old.closed, let index = sessions.firstIndex(where: { $0.id == old.id }) else { return }
+    func restart(_ old:Session,focus:Bool = false,reuseFolder:Bool = false) {
+        guard old.closed,sessions.contains(where:{ $0 === old }) else { return }
+        let folder = reuseFolder ? old.lastLoginFolder : nil
         do {
-            let saved = (try? JSONDecoder().decode([Host].self,from:UserDefaults.standard.data(forKey:"savedHosts.v1") ?? Data())) ?? []
-            let latest = saved.first { $0.id == old.host?.id } ?? old.host
-            if let latest { ActivityLog.shared.record(.ssh,"Reconnecting",latest.logTarget) }
-            if old.fileStart != nil,let latest,let previous = old.host,!ProjectLink.ssh(latest).matches(.ssh(previous)) {
-                throw Failure("The SSH host changed. Open the folder again from Files.")
+            if old.dormant != nil || old.projectPane != nil {
+                _ = try startPane(old,catalog:.current(),focus:focus,resumeFolder:folder)
+                return
             }
-            let new = try Session(host:latest,path:old.directory,studio:old.studio,fromFile:old.fileStart)
-            let sibling = partner(old)
-            separate(old)
-            old.stop()
-            new.owner = self
-            sessions[index] = new
-            if let sibling { pair(new,sibling) }
-            if focus || selected == old.id.uuidString { selected = new.id.uuidString }
+            let latest = try old.host?.reconnectHost(saved:Host.saved(),wasSaved:old.savedAtLogin)
+            let new = try Session(host:latest,path:old.directory,studio:old.studio,fromFile:old.fileStart,resumeFolder:folder)
+            if let latest { ActivityLog.shared.record(.ssh,"Reconnecting",latest.logTarget) }
+            install(new,in:old,focus:focus)
             record(new)
         } catch {
             if let host = old.host { ActivityLog.shared.record(.ssh,"Reconnect failed",host.logTarget,.failed) }

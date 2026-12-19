@@ -133,7 +133,7 @@ extension Tabs {
             reasons.append("Closing \(terminals) active terminal\(terminals == 1 ? "" : "s") may interrupt running commands.")
         }
         if transfers.busy || transfers.current != nil || !transfers.queue.isEmpty {
-            reasons.append("Queued transfers will be removed. Active transfers may be interrupted and uploads may be incomplete.")
+            reasons.append("Transfers will stop. Open Transfers in Files to review and resume unfinished work.")
         }
         if sharing.active { reasons.append("File sharing will stop.") }
         if filePanes.contains(where:{ $0.location.fileLink?.run.phase.active == true }) {

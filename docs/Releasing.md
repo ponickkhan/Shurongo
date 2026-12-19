@@ -1,6 +1,6 @@
 # Publishing Shurongo
 
-Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
+Start with the [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
 Use the same command for every beta from a clean macOS release checkout.
 
@@ -10,9 +10,15 @@ bash publish.sh
 
 Use `bash publish.sh --check` after staging changes for local source and site checks without network access or signing. Open `build/site-preview/index.html` in the release checkout to inspect the exact page. The publisher checks both themes, the workflow links, the text alternative, and an embedded project overview before upload. It also checks that a missing light image leaves the overview visible. Keep the inline script and stylesheet in site/index.html in sync with site/install.js and site/style.css. It compares the published homepage and every public asset to the staged bytes after deployment.
 
+The publisher updates GitHub About after pushing the site. It sets the description and website, adds the project topics and verifies all three against GitHub. For a local preview, run `bash scripts/github-about.sh`. To retry just the metadata update, run `bash scripts/github-about.sh --apply`.
+
 For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
 
-The publisher compiles a dedicated signer and uses an ad hoc signature. For new signing keys the initial access list has no preapproved applications. Existing items keep their access settings. Review **Keychain Access → local.shurongo.release-signing → Access Control** on the publishing Mac. Select confirmation before access and check for trusted interpreters. Verify the app requesting access and approve only the current signing operation. Keep the original key.
+The publisher compiles a dedicated signer and uses an ad hoc signature. Before reading the signing key it checks that access requires a password and no applications are preapproved. Run `bash scripts/check-signing-access.sh` to check permissions alone. This command neither creates nor reads the key material.
+
+For an existing item, open **Keychain Access → local.shurongo.release-signing → Access Control** on the publishing Mac. Keep the original item and key. Choose **Confirm before allowing access** and **Ask for Keychain password**. Remove trusted applications, including `swift-frontend` and any old `ShurongoReleaseSigner`, from that item's list. Save and repeat the check. During publication, verify the requesting signer and approve only the current operation.
+
+If the only remaining issue is **Ask for Keychain password**, run `bash scripts/check-signing-access.sh --require-password`. This explicitly enables the password prompt on the existing login keychain item and rechecks the saved settings in a fresh process. It requires a single match with no preapproved apps. Approve the change only in the macOS dialog. Running the script without the flag remains read-only.
 
 The first signed publication creates an Ed25519 key in the publishing Mac’s login Keychain. Keep using that Mac. Access follows the login Keychain’s permissions and lock state. Losing it requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
 

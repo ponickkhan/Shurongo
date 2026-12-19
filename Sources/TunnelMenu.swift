@@ -59,20 +59,22 @@ final class WorkspaceCloseGuard:NSObject,NSWindowDelegate {
     }
 }
 
-@MainActor final class TunnelMenu:NSObject,NSMenuDelegate {
+@MainActor final class TunnelMenu:NSObject,NSPopoverDelegate {
     static let shared = TunnelMenu()
     private let manager = TunnelManager.shared
     private let monitor = NWPathMonitor()
     private var item:NSStatusItem?
     private var open:OpenWindowAction?
-    private var pending:UUID?
-    private let menu = NSMenu()
-    private var tracking = false
+    private enum Destination { case forwarding(UUID?) }
+    private var pending:Destination?
+    private let panel = TunnelPanelState(.shared)
+    private let popover = NSPopover()
     private let clock = NSWorkspace.shared.notificationCenter
 
     func start() {
-        menu.delegate = self
-        menu.autoenablesItems = false
+        popover.behavior = .transient
+        popover.delegate = self
+        manager.event = { id,event in TunnelAlerts.shared.post(id,event) }
         manager.changed = { [weak self] in self?.refresh() }
         clock.addObserver(self,selector:#selector(sleeping(_:)),name:NSWorkspace.willSleepNotification,object:nil)
         clock.addObserver(self,selector:#selector(awake(_:)),name:NSWorkspace.didWakeNotification,object:nil)
@@ -90,113 +92,67 @@ final class WorkspaceCloseGuard:NSObject,NSWindowDelegate {
     }
     func register(_ tabs:Tabs,_ action:OpenWindowAction) {
         open = action
-        if let pending { self.pending = nil; tabs.showTunnel(pending) }
+        if case .forwarding(let id) = pending {
+            pending = nil
+            navigate(tabs,id)
+        }
     }
-    private func show(_ id:UUID) {
+    private func navigate(_ tabs:Tabs,_ id:UUID?) {
+        if let id { tabs.showTunnel(id) }
+        else { tabs.selected = "Port forwarding" }
+    }
+    func show(_ id:UUID?) {
+        popover.performClose(nil)
         NSApp.activate(ignoringOtherApps:true)
         let work = AppDelegate.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
-        let owner = work.first { $0.workspaceID == manager.runs[id]?.owner }
+        let ownerID = id.flatMap { manager.runs[$0]?.owner }
+        let owner = work.first { $0.workspaceID == ownerID }
         let visible = work.filter { $0.isForeground && $0.window != nil }
         if let tabs = owner ?? visible.first(where:{ $0.window?.isKeyWindow == true }) ?? visible.first {
             let window = tabs.switcher?.active.window ?? tabs.window
             tabs.switcher?.activate(tabs)
-            tabs.showTunnel(id)
+            navigate(tabs,id)
             window?.deminiaturize(nil)
             window?.makeKeyAndOrderFront(nil)
         } else {
-            pending = id
+            pending = .forwarding(id)
             open?(id:"workspace")
         }
     }
-    private var listed:[Tunnel] {
-        let saved = manager.saved()
-        return (saved.filter { $0.pinned == true || manager.runs[$0.id] != nil } +
-                manager.runs.values.map(\.tunnel).filter { run in !saved.contains { $0.id == run.id } })
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
     private func refresh() {
-        guard !tracking else { return }
-        guard !listed.isEmpty else {
+        panel.reload(keepOrder:popover.isShown)
+        guard !panel.entries.isEmpty else {
+            popover.performClose(nil)
             if let item { NSStatusBar.system.removeStatusItem(item); self.item = nil }
             return
         }
         if item == nil {
             item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-            item?.menu = menu
+            item?.button?.target = self
+            item?.button?.action = #selector(togglePanel)
         }
-        let count = manager.runs.values.filter { $0.active }.count
+        let count = manager.runs.values.filter { $0.running }.count
         let warning = manager.runs.values.contains { $0.attention != nil || $0.needsReply }
-        let label = "Shurongo · \(count) active tunnels" + (warning ? " · Needs attention" : "")
-        let symbol = warning ? "exclamationmark.circle" : "arrow.left.arrow.right"
+        let reconnecting = manager.runs.values.contains { $0.recovering }
+        let label = "Shurongo · \(count) connected" + (warning ? " · Needs attention" : reconnecting ? " · Reconnecting" : "")
+        let symbol = warning ? "exclamationmark.circle" : reconnecting ? "arrow.clockwise" : "arrow.left.arrow.right"
         item?.button?.image = NSImage(systemSymbolName:symbol,accessibilityDescription:label)
         item?.button?.imagePosition = .imageLeading
         item?.button?.title = count > 0 ? " \(count)" : ""
         item?.button?.toolTip = label
         item?.button?.setAccessibilityLabel(label)
     }
-    func menuWillOpen(_ menu:NSMenu) { tracking = true }
-    func menuDidClose(_ menu:NSMenu) {
-        tracking = false
-        DispatchQueue.main.async { self.refresh() }
+    @objc private func togglePanel() {
+        if popover.isShown { popover.performClose(nil); return }
+        refresh()
+        guard let button = item?.button else { return }
+        let controller = NSHostingController(rootView:TunnelPanel(state:panel) { [weak self] id in self?.show(id) })
+        controller.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = controller
+        popover.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
-    func menuNeedsUpdate(_ menu:NSMenu) {
-        menu.removeAllItems()
-        menu.addItem(.sectionHeader(title:"Shurongo tunnels"))
-        for tunnel in listed {
-            let id = tunnel.id
-            let run = manager.runs[id]
-            let title = tunnel.title+"  ·  "+(run?.status ?? "Stopped")
-            let row = NSMenuItem(title:title,action:nil,keyEquivalent:"")
-            row.image = NSImage(systemSymbolName:run?.running == true ? "checkmark.circle" : "circle",accessibilityDescription:nil)
-            let detail = NSMenu()
-            detail.autoenablesItems = false
-            row.submenu = detail
-            menu.addItem(row)
-            func info(_ text:String) {
-                let item = NSMenuItem(title:text,action:nil,keyEquivalent:"")
-                item.isEnabled = false
-                detail.addItem(item)
-            }
-            info(tunnel.listenerLabel+" → "+tunnel.destinationLabel)
-            if let status = run?.detail { info(status) }
-            if let check = run?.report { info(check.label+" · "+check.date.formatted(date:.abbreviated,time:.standard)) }
-            detail.addItem(.separator())
-            if tunnel.rule.kind != .remote {
-                add(detail,"Copy local address","doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(tunnel.endpoint,forType:.string)
-                }
-            }
-            if let run,run.active {
-                if run.running && tunnel.checksMySQL {
-                    add(detail,run.checking ? "Checking…" : "Check MySQL","cylinder",enabled:!run.checking) {
-                        self.manager.check(id)
-                    }
-                }
-                add(detail,"Stop","stop.circle") {
-                    if self.manager.runs[id] === run { self.manager.stop(id) }
-                }
-            } else if run?.attention == .login || run?.attention == .trust {
-                add(detail,"Sign in with Shurongo…","person.crop.circle") { self.show(id) }
-            } else {
-                let verb = run == nil ? "Start" : "Retry"
-                let once = tunnel.keepRunning != true
-                add(detail,once ? verb+" and keep running until quit" : verb,"play.circle") {
-                    self.manager.start(tunnel,owner:nil,untilQuit:once)
-                }
-            }
-            add(detail,"Show in Shurongo","macwindow") { self.show(id) }
-        }
-        menu.addItem(.separator())
-        add(menu,"Quit Shurongo","power") { NSApp.terminate(nil) }
+    func popoverDidClose(_ notification:Notification) {
+        popover.contentViewController = nil
     }
-    private func add(_ menu:NSMenu,_ title:String,_ symbol:String,enabled:Bool = true,perform:@escaping ()->Void) {
-        let item = NSMenuItem(title:title,action:#selector(invoke(_:)),keyEquivalent:"")
-        item.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
-        item.representedObject = perform
-        item.isEnabled = enabled
-        item.target = self
-        menu.addItem(item)
-    }
-    @objc private func invoke(_ sender:NSMenuItem) { (sender.representedObject as? ()->Void)?() }
 }

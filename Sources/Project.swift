@@ -51,6 +51,19 @@ struct ProjectLink: Codable, Equatable, Identifiable {
     }
 }
 
+extension Host {
+    func reconnectHost(saved:[Host],wasSaved:Bool) throws -> Host {
+        if let latest = saved.first(where:{ $0.id == id }) {
+            guard ProjectLink.ssh(self).matches(.ssh(latest)) else {
+                throw Failure("SSH settings changed. Review this host in Connections before opening a new session.")
+            }
+            return latest
+        }
+        guard !wasSaved else { throw Failure("The saved host was removed. Choose a connection again.") }
+        return self
+    }
+}
+
 struct ProjectCatalog {
     let hosts:[Host]
     let files:[SavedConnection]

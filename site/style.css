@@ -123,3 +123,6 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 .features{padding-bottom:108px}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.glass{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-color:var(--line)}dialog::backdrop{backdrop-filter:none}}
+.menu-panel{border-top:1px solid var(--line)}
+#story p{max-width:68ch}
+#story{overflow-wrap:anywhere}

@@ -1,45 +1,53 @@
-# Shurongo 0.1.1-beta.9
+# Shurongo Beta 10
 
-## Beta 9.1 security update
+**0.1.1-beta.10** · macOS 14 Sonoma or later · Apple silicon and Intel
 
-### What’s new
+[Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 50-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
-- Saved S3 keys now work only with the original connection and server. Before upgrading, make sure you can access your keys. On first use, check the server address and enter your keys again. Choose **Save replacement keys in macOS Keychain** to remember them, or **Connect once** for a single session. AWS profiles are unchanged.
-- The terminal checks the active pane again when input arrives. On production hosts, choose **Review pasted text** to inspect a multiline paste before sending it. Longer previews are truncated.
-- The bundled Share helper now uses Go 1.27.5 on Apple silicon and Intel.
-- For manual installs, you can [verify the ZIP signature](https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#verify-a-release-zip) with a trusted publisher key.
-- Pasted control characters are removed. Review the warning before sending filtered text, including on local terminals. The confirmation shows when a preview is incomplete.
-- SFTP, S3 and Share downloads receive macOS quarantine metadata. Share uses fresh settings for each transfer.
-- In-app Homebrew updates verify the publisher signature and cask checksum before installation. Direct updates check the signed ZIP again after the app quits.
-- The terminal restores keyboard focus after maximizing and restoring a split. Backup previews highlight the creation date.
+## What changed
+
+- **Move whole folders.** Drag a folder from Finder or between panes. Review conflicts before copying between your Mac and SFTP or Amazon S3. Transfers shows progress and lets you pause, resume or stop.
+- **Resume an interrupted folder transfer.** Open Files → Transfers after relaunch. Jobs reopen paused. Reconnect the original service, review the destination and choose Resume. Shurongo checks saved progress before continuing.
+- **Manage files in either pane.** Press F2 to rename one item or ⌘⌫ to review a removal. The sheet identifies locked selections and counts nested items separately. Local removals use Finder’s Trash. Remote deletion can be permanent.
+- **Sign in to SFTP in either order.** Typing your username after the password no longer clears it. Verify the server fingerprint before trusting a new host. One-time logins end on disconnect. Enable Remember password on a saved connection to reuse it via macOS Keychain.
+- **Keep your place when SFTP times out.** The last folder stays visible with a timestamp. Refresh or open a folder to reconnect. Shurongo checks the listing again before you can make changes.
+- **Review S3 errors.** A rejected operation now shows the S3 action, HTTP status and available request ID. You can remove a stopped download’s verified partial files offline without deleting completed files.
+- **Reconnect an SSH session in place.** Keep its split position and choose whether to return to a known folder. Shurongo never replays commands.
+- **Manage forwarding from the menu bar.** Pin a tunnel, start or stop it from the panel and copy its local address. Expand a row for details. The bell offers optional notifications for problems or all state changes.
 
 ## Before updating
 
-Finish transfers and check active terminals and tunnels in every project. Saved layouts retain connection references. Running processes, terminal output and queued transfers end when you quit.
+Finish active transfers on older versions. Beta 10 cannot recover queues from releases that kept them only in memory. Save edits, close sessions and stop tunnels. If upgrading from before Beta 9.1, check each saved S3 server address before saving its keys again.
 
-## Install or update
+Choose **Shurongo → Check for Updates** or quit and run `brew upgrade --cask ponickkhan/tap/shurongo`.
 
-See the [installation guide](https://github.com/ponickkhan/Shurongo#install-on-your-mac). This beta is ad hoc signed and has no Apple notarization. If macOS can’t verify the developer, verify your download before choosing **System Settings → Privacy & Security → Open Anyway**.
-
-For a manual install, keep the checksum file beside the matching [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip) or [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg). In Downloads, run the command for your package.
+## Install
 
 ```sh
-shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256
+brew install --cask ponickkhan/tap/shurongo
+```
+
+If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
+
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+
+```sh
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.10-macOS-universal.dmg.sha256
 ```
 
 ```sh
-shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.10-macOS-universal.zip.sha256
 ```
 
-## Limits to consider
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.10/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
-- The keyboard routing check passed with two local terminal recorders in both split orientations. It covered Find, workspace search, maximizing and restoring a pane, switching projects and cancelling a production paste.
-- The Firebase tests use simulated responses. Emulator tests and confirmation of the deployed Firestore rules remain open. Keep a separate local backup.
-- The release audit checks the bundled terminal renderer and stylesheet against pinned file digests. The exact upstream xterm.js and FitAddon versions remain unconfirmed.
-- Use test accounts and backups. The search fixtures used disposable SSH streams. The earlier MySQL checks covered tunnels. Third-party storage, Keychain prompts and clean Mac upgrades still need wider testing.
-- Parallel download controls apply to S3 downloads to this Mac. Other transfers finish the current file before stopping. An interrupted upload can leave partial data.
-- Queues and open sessions are in memory. Keep the window open until transfers finish.
-- S3 support covers common object and bucket browsing workflows. Version management, automatic role assumption and SSO are unavailable.
-- Custom terminal starting folders require a compatible Unix shell. A connected tunnel does not verify the destination database.
+**First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
-See the [user guide](docs/Guide.md) and [privacy notes](SECURITY.md) for details.
+## Limits to check before using real data
+
+- Verified recovery covers supported transfers between your Mac and SFTP or S3. Keep the original connection and source available. SFTP verification needs read access and may transfer extra data. Multipart uploads need compatible checksum support and may incur storage charges until cleaned up.
+- Discard removes verified partials. Completed files and created directories stay. Uncertain remote placement requires inspection before retrying.
+- Inside an Amazon S3 bucket, Delete supports files and folders together. Review includes hidden objects and folder markers, up to 100,000 objects. Shurongo checks the listing again before deletion and sends a conditional request per object. Stopping leaves earlier deletions in effect. Bucket deletion and folder rename are unavailable. Renaming one object up to 5 GB uses copy, verification and deletion. Both names may remain after an interruption. Custom S3 endpoints do not support rename or deletion.
+- AWS SSO and automatic role assumption are unavailable. A connected SSH tunnel does not confirm database availability.
+
+[Read the user guide](docs/Guide.md) · [Report feedback with sample data](https://github.com/ponickkhan/Shurongo/issues/new/choose)

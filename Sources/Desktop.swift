@@ -16,6 +16,7 @@ struct Desktop: View {
             .modifier(AutomaticUpdates())
             .background(WorkspaceWindow(tabs:projects.active))
             .onAppear {
+                TransferBoard.shared.load()
                 projects.mount(initial:openProject)
                 TunnelMenu.shared.register(projects.active,openWindow)
             }
@@ -23,6 +24,7 @@ struct Desktop: View {
                 for tabs in projects.work { tabs.sessions.forEach { $0.applyAppearance() } }
             }
             .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
+                TransferBoard.shared.stopRunning()
                 ActivityLog.shared.flush()
             }
             .onDisappear { projects.shutdown() }
@@ -728,6 +730,7 @@ struct HostsView: View {
                     }
                     ScopeButton("Active",active.count,selected:showActive) { tunnelScope = .active }
                     Spacer()
+                    TunnelAlertMenu()
                     DirectorySort(order:$tunnelOrder,data:$tunnelArrangement,grouped:false)
                 }
             }

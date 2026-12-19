@@ -23,15 +23,114 @@ struct RouteRow:View {
 }
 
 struct TransferPlan:Identifiable {
-    let id = UUID()
+    var id = UUID()
+    var project:UUID?
+    var sourceLink:ProjectLink?
+    var destinationLink:ProjectLink?
     let items:[Entry]
     let from:Location
     var to:Location
     var existing:[Entry]
     let rightward:Bool
-    var parallelism = 8
+    // A ceiling only. Existing journals keep their original request limit.
+    var parallelism = 12
+    var recursive:Bool { items.contains { $0.folder } }
     var verb:String { transferVerb(from,to) }
     var logTarget:String { from.logTarget+" → "+to.logTarget }
+}
+
+struct TransferMark:View {
+    let verb:String
+    var size:CGFloat = 40
+    var symbol:String {
+        switch verb {
+        case "Upload": return "arrow.up"
+        case "Download": return "arrow.down"
+        case "Transfers": return "arrow.up.arrow.down"
+        default: return "doc.on.doc"
+        }
+    }
+    var body:some View {
+        Image(systemName:symbol).font(.system(size:size*0.45,weight:.semibold))
+            .foregroundStyle(Ink.mint)
+            .frame(width:size,height:size)
+            .background(Ink.mint.opacity(0.09).gradient,in:Circle())
+            .overlay(Circle().strokeBorder(Ink.mint.opacity(0.13)))
+            .accessibilityHidden(true)
+    }
+}
+
+struct TransferSummary:View {
+    let plan:TransferPlan
+    let title:String
+    let size:String?
+    var changeFolder:(()->Void)?
+    var body:some View {
+        VStack(spacing:16) {
+            HStack(spacing:12) {
+                TransferMark(verb:plan.verb)
+                Text(title).font(.system(size:20,weight:.semibold)).tracking(-0.4)
+                Spacer(minLength:6)
+                if let size {
+                    Text(size).font(.system(size:14,weight:.medium)).monospacedDigit().foregroundStyle(Ink.quiet)
+                }
+            }
+            VStack(spacing:0) {
+                endpoint("From",plan.from)
+                Divider().padding(.leading,46)
+                endpoint("To",plan.to,change:changeFolder)
+            }.surface(13)
+        }
+    }
+    private func endpoint(_ role:String,_ location:Location,change:(()->Void)? = nil) -> some View {
+        let address = location.label.safeDisplay
+        return HStack(spacing:11) {
+            Image(systemName:location.symbol).font(.system(size:16)).foregroundStyle(Ink.symbol)
+                .frame(width:22).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:5) {
+                    Text(role).foregroundStyle(Ink.quiet)
+                    Text(location.providerTitle).fontWeight(.medium)
+                    if let server = location.endpoint,!server.isEmpty {
+                        Text(server.safeDisplay).foregroundStyle(Ink.quiet).lineLimit(1).truncationMode(.middle).help(server.safeDisplay)
+                    }
+                }.font(.callout)
+                Text(address).lineLimit(2).truncationMode(.middle).help(address).textSelection(.enabled)
+            }
+            Spacer(minLength:0)
+            if let change {
+                Button("Change…",action:change).controlSize(.small)
+                    .accessibilityLabel("Change save folder").help("Choose a different save folder")
+            }
+        }.padding(.horizontal,14).padding(.vertical,11)
+    }
+}
+
+struct TransferPreview:View {
+    let jobs:[CopyItem]
+    var body:some View {
+        if jobs.isEmpty {
+            Text("No items left to copy").foregroundStyle(Ink.quiet).frame(maxWidth:.infinity,minHeight:52).surface(10)
+        } else {
+            ScrollView {
+                LazyVStack(spacing:0) {
+                    ForEach(jobs) { job in
+                        let renamed = job.target != job.entry.name
+                        let name = renamed ? job.entry.name.safeDisplay + " → " + job.displayPath : job.displayPath
+                        HStack(spacing:9) {
+                            Image(systemName:job.entry.artwork.0).frame(width:18)
+                                .foregroundStyle(job.entry.folder ? Ink.mint : Ink.symbol)
+                            Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                            Spacer(minLength:5)
+                            if let size = job.entry.size,!job.entry.folder {
+                                Text(formattedBytes(size)).foregroundStyle(Ink.quiet).monospacedDigit()
+                            }
+                        }.frame(height:28).font(.callout)
+                    }
+                }.padding(.horizontal,12).padding(.vertical,6)
+            }.frame(height:CGFloat(min(4,jobs.count))*28+12).surface(11)
+        }
+    }
 }
 
 struct ReviewCopy:View {
@@ -72,73 +171,59 @@ struct ReviewCopy:View {
     var body:some View {
         let unique = CopyItem.plan(plan.items,existing:plan.existing,keepBoth:true)
         let conflicts = unique.filter { $0.target != $0.entry.name }.count
-        let versions = Dictionary(plan.existing.compactMap { row in row.version.map { (Data(row.name.utf8),$0) } },uniquingKeysWith:{ first,_ in first })
+        let versions = Dictionary(plan.existing.compactMap { row in row.folder ? nil : row.version.map { (Data(row.name.utf8),$0) } },uniquingKeysWith:{ first,_ in first })
         let canReplace = download && conflicts > 0 && unique.allSatisfy { $0.entry.name == $0.target || versions[Data($0.entry.name.utf8)] != nil }
         let replace = canReplace && choice == .replace
         let jobs = replace ? plan.items.map { CopyItem(replacing:versions[Data($0.name.utf8)],entry:$0,target:$0.name) } :
             single ? [CopyItem(entry:plan.items[0],target:newName)] : choice == .keep ? unique : CopyItem.plan(plan.items,existing:plan.existing,keepBoth:false)
         let collision = single && !replace && plan.existing.contains { $0.name == newName }
         let invalid = single && (newName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (try? validateName(newName)) == nil)
+        let knownSize = jobs.reduce(Int64(0)) { $0 + ($1.entry.size ?? 0) }
+        let size = jobs.contains { $0.entry.size == nil } ? nil : formattedBytes(knownSize)
         VStack(alignment:.leading,spacing:14) {
-            HStack {
-                Text(plan.verb + (single ? " file" : " \(plan.items.count) files")).font(.title2.bold())
-                Spacer()
-                Text(formattedBytes(jobs.reduce(0){ $0+($1.entry.size ?? 0) })).foregroundStyle(Ink.mint).monospacedDigit()
-            }
-            RouteRow(location:plan.from,role:"FROM")
-            RouteRow(location:plan.to,role:"TO")
-            if download {
-                HStack {
-                    Button("Change save folder…",action:chooseFolder).buttonStyle(ActionStyle(primary:false))
-                    if loading { ProgressView().controlSize(.small) }
-                    Spacer()
-                    if queued { Label("Add to queue",systemImage:"clock") }
+            TransferSummary(plan:plan,title:plan.verb + (single ? " file" : " \(plan.items.count) files"),
+                            size:size,changeFolder:download ? chooseFolder : nil)
+                .disabled(loading)
+            if loading { ProgressView("Checking destination…").controlSize(.small) }
+            if !issue.isEmpty { Text(issue.safeDisplay).foregroundStyle(Ink.warning) }
+            if single {
+                HStack(spacing:14) {
+                    Text("Save as").foregroundStyle(Ink.quiet)
+                    TextField("Filename",text:replace ? .constant(plan.items[0].name) : $newName)
+                        .controlSize(.large).disabled(replace || loading)
                 }
-                if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning) }
-            }
-            if download && plan.from.provider == .s3 {
-                HStack {
-                    Text("Parallel requests").foregroundStyle(Ink.quiet)
-                    ChoiceStrip("Parallel requests",$plan.parallelism,[1,4,8,12]) { String($0) }
-                }.help("Shared across files. Large downloads use 8–32 MiB parts. More requests can increase S3 costs.")
+                if collision { Text("This name is taken. Choose another name.").foregroundStyle(Ink.warning) }
+                else if !replace && newName != plan.items[0].name {
+                    Text("Original name · "+plan.items[0].name.safeDisplay).font(.callout).lineLimit(2).foregroundStyle(Ink.quiet)
+                }
+            } else {
+                TransferPreview(jobs:jobs)
             }
             if conflicts > 0 && (!single || canReplace) {
-                ChoiceStrip("Existing files",$choice,[Conflict.keep] + (single ? [] : [.skip]) + (canReplace ? [.replace] : [])) {
-                    $0 == .keep ? "Keep both" : $0 == .skip ? "Skip existing" : "Replace"
+                VStack(alignment:.leading,spacing:7) {
+                    Text(conflicts == 1 ? "1 file already exists" : "\(conflicts) files already exist").font(.callout.weight(.medium))
+                    ChoiceStrip("Existing files",$choice,[Conflict.keep] + (single ? [] : [.skip]) + (canReplace ? [.replace] : [])) {
+                        $0 == .keep ? "Keep both" : $0 == .skip ? "Skip existing" : "Replace"
+                    }
+                    if replace {
+                        Label("Existing files will be replaced after download.",systemImage:"exclamationmark.triangle")
+                            .foregroundStyle(Ink.warning).font(.callout)
+                    }
                 }
             }
-            if single {
-                Text("SAVE AS").overline()
-                TextField("Filename",text:replace ? .constant(plan.items[0].name) : $newName).controlSize(.large).disabled(replace)
-                if collision { Text("This name is taken. Choose another name.").foregroundStyle(Ink.warning) }
-                else if !replace && newName != plan.items[0].name { Text("Original name • "+plan.items[0].name).lineLimit(2).foregroundStyle(Ink.quiet) }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing:8) {
-                        ForEach(jobs) { item in
-                            HStack {
-                                Image(systemName:item.entry.artwork.0).foregroundStyle(item.entry.artwork.1)
-                                Text(item.entry.name == item.target ? item.target : item.entry.name+" → "+item.target).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                if let size = item.entry.size { Text(formattedBytes(size)).foregroundStyle(Ink.quiet) }
-                            }
-                        }
-                    }
-                }.frame(height:min(CGFloat(jobs.count)*27,125))
-            }
-            if replace { Label(conflicts == 1 ? "Replace 1 existing file after download." : "Replace \(conflicts) existing files after download.",systemImage:"exclamationmark.triangle").foregroundStyle(Ink.warning) }
-            else { Label("Existing files will be preserved.",systemImage:"checkmark.shield").foregroundStyle(Ink.quiet) }
-            HStack {
-                Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
+            Divider()
+            HStack(spacing:10) {
+                if !single && jobs.count != plan.items.count {
+                    Text("\(jobs.count) of \(plan.items.count) files").foregroundStyle(Ink.quiet).font(.callout)
+                }
                 Spacer()
-                Button {
+                Button("Cancel") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
+                Button(queued ? "Add to queue" : plan.verb) {
                     if replace { warning = true }
                     else { dismiss(); confirm(plan,jobs) }
-                } label: {
-                    Label(single ? plan.verb : plan.verb+" \(jobs.count) files",systemImage:plan.rightward ? "arrow.right" : "arrow.left")
                 }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction).disabled(loading || !issue.isEmpty || collision || (!replace && invalid) || jobs.isEmpty)
             }
-        }.padding(24).frame(width:490).formSurface()
+        }.padding(22).frame(width:528).formSurface()
         .alert("Replace existing files?",isPresented:$warning) {
             Button("Cancel",role:.cancel) {}
             Button("Replace",role:.destructive) { dismiss(); confirm(plan,jobs) }
@@ -159,84 +244,78 @@ struct ReviewCopy:View {
     @Published var paused = false
     @Published var managed = false
     @Published var queue:[Batch] = []
-    @Published var active:[Int:String] = [:]
     @Published var retries:[Batch] = []
     @Published var current:Batch?
+    @Published var lastID:UUID?
     @Published var showQueue = false
     @Published var rightward = true
     struct Batch:Identifiable {
-        let id = UUID()
+        var id:UUID { plan.id }
         let plan:TransferPlan
         let jobs:[CopyItem]
         let target:Browser
+        var cleanup = false
+        var prepared:Task<TransferTicket,Error>?
     }
+    private let board = TransferBoard.shared
     private var control = DownloadControl()
-    private var received:[Int:Int64] = [:]
-    private var finishedBytes:Int64 = 0
-    private var sample = 0.0, rate = 0.0
-    private var baseline:Int64 = 0
-    private var lastRefresh = 0.0
-    private var total:Int64 = 0
-    private var done = 0
     func reservedNames(at destination:Location) -> [Entry] {
-        let batches = queue + (current.map { [$0] } ?? [])
-        return batches.filter { $0.plan.to == destination }.flatMap { batch in
-            batch.jobs.map { Entry($0.target,false) }
+        (queue + (current.map { [$0] } ?? [])).filter { $0.plan.to == destination }.flatMap { batch in
+            batch.jobs.compactMap { $0.targetParents.isEmpty ? $0.root : nil }
         }
     }
     func clear() {
         guard !busy else { return }
         status = ""; detail = ""; failures = []; revealURL = nil; stop = false; fraction = 0
-        retries = []
+        retries = []; lastID = nil
     }
-    func togglePause() {
-        paused.toggle()
-        if let current { ActivityLog.shared.record(.transfers,paused ? "Paused transfer" : "Resumed transfer",current.plan.logTarget) }
-        control.set(paused:paused)
-        sample = ProcessInfo.processInfo.systemUptime
-        baseline = finishedBytes + received.values.reduce(0,+)
-        rate = 0
-        refresh()
-    }
-    func removeQueued(_ id:UUID? = nil) {
-        for batch in queue where id == nil || batch.id == id {
-            ActivityLog.shared.record(.transfers,batch.plan.verb+" removed from queue",batch.plan.logTarget,.stopped)
-        }
-        queue.removeAll { id == nil || $0.id == id }
+    func pause() {
+        guard !stop else { return }
+        paused = true
+        halt()
     }
     func halt() {
         stop = true
-        paused = false
-        if managed { control.set(paused:false,cancel:true) }
+        control.set(paused:false,cancel:true)
     }
-    private func refresh() {
-        guard let batch = current else { return }
-        let bytes = finishedBytes + received.values.reduce(0,+)
-        let now = ProcessInfo.processInfo.systemUptime
-        if now-sample >= 0.5 {
-            let elapsed = now-sample
-            let recent = Double(max(0,bytes-baseline))/elapsed
-            let weight = rate == 0 ? 1 : 1-exp(-elapsed/3)
-            rate += weight*(recent-rate)
-            if rate < 1 { rate = 0 }
-            sample = now
-            baseline = bytes
+    func removeQueued(_ id:UUID? = nil) {
+        for batch in queue where id == nil || batch.id == id {
+            Task {
+                do {
+                    let ticket = try await batch.prepared?.value
+                    board.rows[batch.id]?.ticket = ticket
+                    board.rows[batch.id]?.state = batch.cleanup ? .cleanup : .stopped
+                } catch { board.warning = "Couldn’t save a queued transfer. Review it before quitting." }
+                board.rows[batch.id]?.owner = nil
+            }
         }
-        fraction = total > 0 ? min(1,Double(bytes)/Double(total)) : Double(done)/Double(batch.jobs.count)
-        let title = paused ? "Paused" : batch.plan.verb
-        status = title+" · "+(batch.jobs.count == 1 ? batch.jobs[0].target : "\(done)/\(batch.jobs.count) finished · \(active.count) active")
-        detail = formattedBytes(bytes)+" of "+formattedBytes(total)
-        if managed && !paused { detail += "  ·  \(control.activeCount) requests" }
-        if rate > 0 && !paused {
-            detail += "  ·  "+formattedBytes(Int64(rate))+"/s"
-            let seconds = Int(min(1e12,Double(max(0,total-bytes))/rate))
-            if seconds > 0 { detail += seconds < 60 ? "  ·  ~\(seconds)s left" : "  ·  ~\(seconds/60)m left" }
-        }
+        queue.removeAll { id == nil || $0.id == id }
     }
-    func start(_ plan:TransferPlan,jobs:[CopyItem],target:Browser) {
-        guard !jobs.isEmpty else { return }
-        if busy { ActivityLog.shared.record(.transfers,plan.verb+" queued",plan.logTarget) }
-        queue.append(Batch(plan:plan,jobs:jobs,target:target))
+    func start(_ plan:TransferPlan,jobs:[CopyItem],target:Browser,cleanup:Bool = false) {
+        guard !jobs.isEmpty,board.rows[plan.id]?.owner == nil else { return }
+        let previous = board.rows[plan.id]
+        if previous?.state == .complete || previous?.state == .preparing { return }
+        let restore = previous?.ticket != nil
+        board.rows[plan.id] = TransferBoard.Row(id:plan.id,project:plan.project,verb:plan.verb,
+            count:previous?.count ?? jobs.count,ticket:previous?.ticket,state:.preparing,
+            progress:previous?.progress ?? TransferProgress(),owner:self,sourceUnlocked:previous?.sourceUnlocked ?? false)
+        let prepared = Task.detached(priority:.userInitiated) {
+            if restore {
+                let existing = try TransferJournal(plan.id)
+                if cleanup { try existing.markCleanup() }
+                return try existing.load()
+            }
+            let ticket = try TransferTicket(plan,jobs)
+            try TransferJournal(plan.id,create:true).save(ticket)
+            return ticket
+        }
+        queue.append(Batch(plan:plan,jobs:jobs,target:target,cleanup:cleanup,prepared:prepared))
+        Task {
+            if let ticket = try? await prepared.value,board.rows[plan.id]?.state == .preparing {
+                board.rows[plan.id]?.ticket = ticket
+                board.rows[plan.id]?.state = .queued
+            }
+        }
         guard !busy else { return }
         clear()
         busy = true
@@ -249,80 +328,75 @@ struct ReviewCopy:View {
             busy = false
             managed = false
             paused = false
-            showQueue = false
             if !failures.isEmpty { status += " · \(failures.count) failed"; detail = failures[0] }
         }
     }
     private func run(_ batch:Batch) async {
-        let plan = batch.plan, jobs = batch.jobs
+        let plan = batch.plan,id = batch.id
         current = batch
-        ActivityLog.shared.record(.transfers,plan.verb+" started · "+String(jobs.count)+(jobs.count == 1 ? " file" : " files"),plan.logTarget)
-        managed = plan.from.provider == .s3 && plan.to.provider == .local
-        let lanes = managed ? plan.parallelism : 1
-        let width = min(4,lanes,jobs.count)
-        control = DownloadControl(limit:lanes)
-        let gate = managed ? control : nil
-        stop = false; paused = false; done = 0
-        sample = ProcessInfo.processInfo.systemUptime
-        rate = 0; baseline = 0; finishedBytes = 0
-        total = jobs.reduce(0){ $0+($1.entry.size ?? 0) }
-        var next = 0, completed = 0, last:Data?
-        var failed:[CopyItem] = []
-        await withTaskGroup(of:(Int,Error?).self) { group in
-            while true {
-                while !stop && next < jobs.count && active.count < width {
-                    let index = next, job = jobs[index]
-                    next += 1
-                    active[index] = job.target
-                    let update:(Int64)->Void = { [weak self] bytes in
-                        DispatchQueue.main.async {
-                            guard let self,self.current?.id == batch.id,self.active[index] != nil else { return }
-                            self.received[index] = min(job.entry.size ?? bytes,max(0,bytes))
-                            let now = ProcessInfo.processInfo.systemUptime
-                            if now-self.lastRefresh >= 0.2 {
-                                self.lastRefresh = now
-                                self.refresh()
-                            }
-                        }
+        lastID = id
+        stop = false; paused = false; managed = true
+        control = DownloadControl(limit:plan.parallelism)
+        let gate = control
+        status = "Saving transfer…"; fraction = 0; detail = ""
+        ActivityLog.shared.record(.transfers,plan.verb+" started",plan.logTarget)
+        defer {
+            board.rows[id]?.owner = nil
+            current = nil
+        }
+        do {
+            guard let ticket = try await batch.prepared?.value else { throw TransferJournalError() }
+            board.rows[id]?.ticket = ticket
+            board.rows[id]?.state = .running
+            for link in [plan.sourceLink,plan.destinationLink].compactMap({$0}) {
+                guard ProjectCatalog.current().available(link) else { throw Failure("The saved connection changed or was removed.") }
+            }
+            status = batch.cleanup ? "Cleaning up…" : "Checking transfer…"
+            let update:(TransferProgress)->Void = { [weak self] value in
+                DispatchQueue.main.async {
+                    guard let self,self.current?.id == id else { return }
+                    self.board.update(id,value)
+                    self.status = value.message.isEmpty ? plan.verb + " · " + value.active : value.message
+                    if let row = self.board.rows[id] {
+                        self.detail = row.detail
+                        self.fraction = row.total.map { $0 > 0 ? min(1,Double(value.displayed)/Double($0)) : 0 } ?? 0
                     }
-                    group.addTask {
-                        do {
-                            try plan.from.copy(job.entry,to:plan.to,as:job.target,lanes:lanes,replacing:job.replacing,control:gate,progress:update)
-                            return (index,nil)
-                        } catch { return (index,error) }
-                    }
-                }
-                refresh()
-                guard let (index,error) = await group.next() else { break }
-                let job = jobs[index]
-                active[index] = nil
-                received[index] = nil
-                done += 1
-                if let error {
-                    if !(error is CancellationError) {
-                        failures.append(job.target+" — "+error.localizedDescription)
-                        failed.append(job)
-                    }
-                } else {
-                    completed += 1
-                    finishedBytes += job.entry.size ?? 0
-                    last = Entry(job.target,false).id
-                    if plan.to.provider == .local { revealURL = URL(fileURLWithPath:plan.to.child(job.target)) }
                 }
             }
-        }
-        let result:ActivityEvent.Outcome = !failed.isEmpty ? .failed : stop || completed != jobs.count ? .stopped : .success
-        let summary = plan.verb+" · "+String(completed)+" of "+String(jobs.count)+" copied"
-        ActivityLog.shared.record(.transfers,summary,plan.logTarget,result)
-        if !failed.isEmpty && managed { retries.append(Batch(plan:plan,jobs:failed,target:batch.target)) }
-        status = (stop ? "Stopped · " : "")+"\(completed) of \(jobs.count) copied to \(plan.to.caption)"
-        detail = plan.to.label
-        if batch.target.location == plan.to && !batch.target.loading {
-            batch.target.refreshAfterTransfer(plan.to,highlight:last)
+            let (failed,issues,progress) = try await Task.detached(priority:.userInitiated) {
+                let journal = try TransferJournal(id)
+                let worker = TransferWorker(plan,journal,gate,emit:update)
+                try worker.run(cleanup:batch.cleanup)
+                return (worker.failed,worker.failures,worker.progress)
+            }.value
+            board.update(id,progress)
+            failures += issues
+            board.rows[id]?.state = failed.isEmpty ? .complete : .review
+            board.rows[id]?.note = batch.cleanup ? "Discarded partials. Completed files and folders were kept." : issues.first ?? ""
+            if !failed.isEmpty { retries.append(Batch(plan:plan,jobs:failed,target:batch.target)) }
+            status = batch.cleanup ? "Cleanup complete" : "\(progress.completed) of \(ticket.items.count) copied"
+            detail = plan.to.label.safeDisplay
+            fraction = failed.isEmpty ? 1 : fraction
+            let failedIDs = Set(failed.map(\.token))
+            let last = batch.jobs.last { !failedIDs.contains($0.token) }?.root
+            if !batch.cleanup,let last,plan.to.provider == .local { revealURL = URL(fileURLWithPath:plan.to.child(last.name)) }
+            if !batch.cleanup,batch.target.location == plan.to && !batch.target.loading {
+                batch.target.refreshAfterTransfer(plan.to,highlight:last?.id)
+            }
+            ActivityLog.shared.record(.transfers,status,plan.logTarget,failed.isEmpty ? .success : .failed)
+        } catch {
+            let cancelled = error is CancellationError
+            board.rows[id]?.state = batch.cleanup ? .cleanup : cancelled ? (paused ? .paused : .stopped) : .review
+            status = cancelled ? (paused ? "Paused" : "Stopped") : "Needs review"
+            let known = error is Failure || error is TransferJournalError || error is S3RequestFailure
+            detail = cancelled ? "Open Transfers to continue." :
+                (known ? error.localizedDescription : "Check transfer storage and the original connection.")
+            board.rows[id]?.note = detail
+            if !cancelled { failures.append(detail) }
+            ActivityLog.shared.record(.transfers,status,plan.logTarget,cancelled ? .stopped : .failed)
         }
     }
 }
-
 private struct FileTabLabel:View {
     @ObservedObject var left:Browser
     @ObservedObject var right:Browser
@@ -348,6 +422,38 @@ private struct FileTabLabel:View {
         }.padding(.leading,10).padding(.trailing,5).buttonStyle(.plain)
             .font(.system(size:12,weight:.medium)).foregroundStyle(active ? Ink.mint : Ink.quiet)
             .background(active ? Ink.highlight : Ink.subtle.opacity(0.45),in:RoundedRectangle(cornerRadius:8))
+    }
+}
+
+private struct RecentTransferActions:View {
+    @ObservedObject var board = TransferBoard.shared
+    @ObservedObject var transfers:Transfers
+    let tabs:Tabs
+
+    var body:some View {
+        let row = transfers.lastID.flatMap { board.rows[$0] }
+        let retryable = transfers.retries.filter { board.rows[$0.id]?.state == .review }
+        if !retryable.isEmpty {
+            Button("Retry failed") {
+                for batch in retryable where board.rows[batch.id]?.state == .review {
+                    transfers.start(batch.plan,jobs:batch.jobs,target:batch.target)
+                }
+            }
+        } else if let row,row.idleDownload && (row.state == .paused || row.state == .stopped) {
+            Button("Resume") { board.resume(row,in:tabs) }
+        }
+        if let row,row.idleDownload {
+            RemoveTransferButton(row:row) { transfers.clear() }
+                .labelStyle(.iconOnly).help("Remove download and keep completed files")
+        }
+        if !transfers.failures.isEmpty {
+            RowAction("View errors","exclamationmark.circle") { transfers.showIssues = true }
+        }
+        if let url = transfers.revealURL ?? row?.localFolder {
+            RowAction("Show in Finder","folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+        RowAction("Manage transfers","list.bullet") { transfers.showQueue = true }
+        RowAction("Dismiss","xmark") { transfers.clear() }
     }
 }
 
@@ -406,9 +512,11 @@ struct Workspace:View {
                 PageHeading("Files","folder")
                 if checkingDrop { ProgressView().controlSize(.small); Text("Checking files…").foregroundStyle(Ink.quiet) }
                 Spacer()
-                if transfers.busy && !source.chosen.isEmpty && !source.chosen.contains(where:{$0.folder}) {
-                    Button(source.chosen.count == 1 ? "Queue file" : "Queue \(source.chosen.count) files") { review(rightward,source.chosen) }.buttonStyle(ActionStyle()).disabled(!destination.ready || !destination.location.acceptsFiles)
+                if transfers.busy && source.ready && !source.chosen.isEmpty && source.location.acceptsFiles {
+                    Button("Add to queue") { review(rightward,source.chosen) }.buttonStyle(ActionStyle()).disabled(!source.ready || !destination.ready || !destination.location.acceptsFiles)
                 }
+                Button { transfers.showQueue = true } label: { Label("Transfers",systemImage:"arrow.up.arrow.down") }
+                    .help("All transfers and interrupted jobs")
                 locations
                 RowAction("New file tab · Open another pair of panes","plus",size:32) { tabs.newFileTab() }
                     .foregroundStyle(Ink.symbol).disabled(checkingDrop)
@@ -433,41 +541,26 @@ struct Workspace:View {
             Button("OK") { dropIssue = nil }
         } message: { Text(dropIssue ?? "") }
         .sheet(item:$pending) { plan in
-            ReviewCopy(plan:plan,queued:transfers.busy,reserved:transfers.reservedNames) { plan,jobs in
-                transfers.start(plan,jobs:jobs,target:plan.rightward ? right : left)
+            let begin:(TransferPlan,[CopyItem])->Void = { plan,jobs in
+                var route = plan
+                route.project = tabs.projectID
+                let origin = plan.rightward ? left : right, destination = plan.rightward ? right : left
+                if (plan.from.fileLink != nil && (!origin.ready || origin.location != plan.from)) ||
+                   (plan.to.fileLink != nil && (!destination.ready || destination.location != plan.to)) {
+                    dropIssue = "The SFTP folder changed or disconnected. Reconnect and review the transfer again."
+                    return
+                }
+                if origin.location == plan.from { route.sourceLink = origin.projectTarget }
+                if destination.location == plan.to { route.destinationLink = destination.projectTarget }
+                transfers.start(route,jobs:jobs,target:destination)
+            }
+            if plan.recursive {
+                FolderReview(plan:plan,queued:transfers.busy,reserved:transfers.reservedNames,confirm:begin)
+            } else {
+                ReviewCopy(plan:plan,queued:transfers.busy,reserved:transfers.reservedNames,confirm:begin)
             }
         }.sheet(isPresented:$transfers.showQueue) {
-            VStack(alignment:.leading,spacing:14) {
-                Text("Transfers").font(.title2.bold())
-                Text(transfers.status).lineLimit(1)
-                ProgressView(value:transfers.fraction).tint(Ink.mint)
-                Text(transfers.current?.plan.to.label ?? "").foregroundStyle(Ink.quiet).lineLimit(2)
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:12) {
-                        ForEach(transfers.active.keys.sorted(),id:\.self) { i in
-                            Label(transfers.active[i] ?? "",systemImage:"arrow.left.arrow.right")
-                        }
-                        ForEach(transfers.queue) { batch in
-                            HStack {
-                                Text("\(batch.jobs.count) queued → "+batch.plan.to.label)
-                                Spacer()
-                                RowAction("Remove queued transfer to "+batch.plan.to.label,"xmark") { transfers.removeQueued(batch.id) }
-                            }
-                        }
-                    }.frame(maxWidth:.infinity,alignment:.leading)
-                }
-                HStack {
-                    if transfers.managed {
-                        pauseAction
-                        Button("Stop all",role:.destructive) {
-                            transfers.removeQueued()
-                            transfers.halt()
-                        }.disabled(transfers.stop)
-                    }
-                    Spacer()
-                    Button("Done") { transfers.showQueue = false }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
-                }
-            }.padding(24).frame(width:480,height:340).formSurface()
+            TransferDashboard(tabs:tabs)
         }.sheet(isPresented:$transfers.showIssues) {
             VStack(alignment:.leading,spacing:14) {
                 Text("Files that couldn’t be copied").font(.title2.bold())
@@ -490,7 +583,7 @@ struct Workspace:View {
         Task { @MainActor in
             defer { checkingDrop = false }
             do {
-                let batch = try await Task.detached(priority:.userInitiated) { try FinderBatch(urls) }.value
+                let batch = try await Task.detached(priority:.userInitiated) { try FinderBatch(urls,allowFolders:true) }.value
                 guard target.ready, target.location == destination else {
                     dropIssue = "The destination changed. Drop the files into the folder again."
                     return
@@ -503,20 +596,12 @@ struct Workspace:View {
     func review(_ forward:Bool,_ entries:[Entry]) {
         guard !checkingDrop else { return }
         let from = forward ? left : right, to = forward ? right : left
-        guard from.ready, to.ready, to.location.acceptsFiles, !entries.isEmpty else { return }
-        if entries.contains(where:{$0.folder}) {
-            guard !transfers.busy else { return }
-            transfers.clear()
-            transfers.failures = ["Open a folder and select individual files to copy."]
-            transfers.status = "Select files only"
-            transfers.detail = "Open a folder to choose files inside it."
-            return
-        }
+        guard from.ready, from.location.acceptsFiles, to.ready, to.location.acceptsFiles, !entries.isEmpty else { return }
         pending = TransferPlan(items:entries,from:from.location,to:to.location,existing:to.rows+transfers.reservedNames(at:to.location),rightward:forward)
     }
     private var pauseAction:some View {
-        RowAction(transfers.paused ? "Resume transfer" : "Pause transfer",transfers.paused ? "play.fill" : "pause.fill") {
-            transfers.togglePause()
+        RowAction("Pause and keep progress","pause.fill") {
+            transfers.pause()
         }.disabled(transfers.stop)
     }
     @ViewBuilder var transferBar:some View {
@@ -537,42 +622,35 @@ struct Workspace:View {
                 }
                 Spacer()
                 if transfers.busy {
-                    Button("Queue (\(transfers.queue.count + 1))") { transfers.showQueue = true }
-                    if transfers.managed {
-                        pauseAction
-                    }
-                    if transfers.managed {
-                        RowAction("Stop this batch and continue with the next one","stop.fill") { transfers.halt() }
-                            .disabled(transfers.stop)
-                    } else {
-                        Button(transfers.stop ? "Stopping…" : "Stop after file") { transfers.halt() }.disabled(transfers.stop)
-                    }
+                    RowAction("Show transfer details","list.bullet") { transfers.showQueue = true }
+                    pauseAction
+                    RowAction("Stop this batch and continue with the next one","stop.fill") { transfers.halt() }
+                        .disabled(transfers.stop)
                 } else {
-                    if !transfers.retries.isEmpty {
-                        Button("Retry failed") {
-                            for batch in transfers.retries { transfers.start(batch.plan,jobs:batch.jobs,target:batch.target) }
-                        }
-                    }
-                    if !transfers.failures.isEmpty { Button("Details") { transfers.showIssues = true } }
-                    if let url = transfers.revealURL { RowAction("Show in Finder","folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
-                    Button { transfers.clear() } label:{ Image(systemName:"xmark") }.buttonStyle(.plain).help("Dismiss")
+                    RecentTransferActions(transfers:transfers,tabs:tabs)
                 }
+            } else if !files.isEmpty && (source.showingSnapshot || destination.showingSnapshot) {
+                Image(systemName:"arrow.clockwise").foregroundStyle(Ink.quiet)
+                Text("Refresh the SFTP folder before transferring.").foregroundStyle(Ink.quiet)
+                Button("Refresh") { (source.showingSnapshot ? source : destination).refresh() }
+                    .disabled(source.loading || destination.loading)
+                Spacer()
             } else if files.isEmpty {
                 Image(systemName:"arrow.left.arrow.right").font(.title3).foregroundStyle(Ink.mint)
                 VStack(alignment:.leading,spacing:4) {
                     Text("Transfer files").fontWeight(.semibold)
-                    Text("Drag files from Finder or between panes to review a copy.").foregroundStyle(Ink.quiet)
+                    Text("Drag files or folders from Finder or between panes.").foregroundStyle(Ink.quiet)
                 }
                 Spacer()
             } else {
                 Image(systemName:files.count > 1 ? "doc.on.doc.fill" : files[0].artwork.0).font(.title2).foregroundStyle(Ink.mint)
                 VStack(alignment:.leading,spacing:4) {
                     Text(files.count == 1 ? files[0].name : "\(files.count) items selected").fontWeight(.semibold)
-                    Text(folders ? "Open the folder to select files inside." : !destination.location.acceptsFiles ? "Open a destination bucket first." : formattedBytes(files.reduce(0){ $0+($1.size ?? 0) })+"  ·  "+destination.location.label).foregroundStyle(Ink.quiet).font(.callout)
+                    Text(!source.location.acceptsFiles || !destination.location.acceptsFiles ? "Open a bucket first." : folders ? "Review contents before copying" : formattedBytes(files.reduce(0){ $0+($1.size ?? 0) })+"  ·  "+destination.location.label).foregroundStyle(Ink.quiet).font(.callout)
                 }
                 Spacer()
-                if files.count == 1 && folders {
-                    Button("Open folder") { source.navigate(source.location.entering(files[0].name)) }.buttonStyle(ActionStyle())
+                if !source.location.acceptsFiles {
+                    Button("Open bucket") { source.navigate(source.location.entering(files[0].name)) }.buttonStyle(ActionStyle()).disabled(files.count != 1)
                 } else {
                     Button { review(rightward,files) } label: {
                         HStack {
@@ -581,7 +659,7 @@ struct Workspace:View {
                             if rightward { Image(systemName:"arrow.right") }
                         }
                     }.buttonStyle(ActionStyle()).frame(maxWidth:250,alignment:.trailing).layoutPriority(1)
-                        .disabled(folders || !destination.ready || !destination.location.acceptsFiles)
+                        .disabled(!source.ready || !destination.ready || !destination.location.acceptsFiles)
                 }
             }
         }.lineLimit(1).truncationMode(.middle).padding(.horizontal,18).frame(height:68).surface()

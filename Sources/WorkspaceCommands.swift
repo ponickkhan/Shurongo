@@ -132,11 +132,11 @@ struct QuickGuide:View {
                 topic("Share files   ⌘6","arrow.left.arrow.right","Create a code for each send. In Receive, paste a trusted code and click Download. Start more transfers while others run. Keep both apps open until they finish.")
                 topic("SFTP with a password","lock","Choose Connections → New connection → SFTP → Password. Enter your server address, username and password, then choose Save & Connect. Verify new fingerprints with your server administrator.")
                 topic("Edit text files","square.and.pencil","In Files, choose New → New file or double-click a local or SFTP text file. Use ⌘F to find text and ⌘S to save. Right-click → Open With sends a temporary copy to another app. Save and close it there, then review and save here.")
-                topic("Browse and transfer files   ⌘4","folder","Choose Locations to open S3, SFTP or a project folder. Use + to open another pair of panes. Select files with ⌘-click or ⌘A and review the destination. Use Transfers to stop a copy.")
+                topic("Browse and transfer files   ⌘4","folder","Choose Locations to open S3, SFTP or a project folder. Use + to open another pair of panes. Select files or folders with ⌘-click or ⌘A. Check hidden items and the destination. Use Transfers to pause, stop or review work across projects.")
                 topic("Appearance",Appearance.shared.mode.symbol,"Click the icon beside Account. Choose the sun for Light, the moon for Dark or the display for System. System follows macOS using your preferred light and dark themes.")
                 topic("First launch on another Mac","macwindow","Open Shurongo from Applications. If macOS can’t verify the developer and you trust this copy, choose System Settings → Privacy & Security → Open Anyway next to Shurongo. Confirm when prompted. Stop if macOS reports malware or damage.")
                 topic("Check for updates","arrow.down.circle","Choose Shurongo → Check for Updates for release notes and daily checks. Update Now downloads in the background. Install & Restart waits for your approval.")
-                topic("Before you close","exclamationmark.triangle","Closing the workspace ends terminals and their forwards. Saved tunnels with Keep running enabled stay in the menu bar until stopped or you quit. Wait for transfers to finish before quitting. The queue is cleared on restart.")
+                topic("Before you close","exclamationmark.triangle","Closing the workspace ends terminals and their forwards. Saved tunnels with Keep running enabled stay in the menu bar until stopped or you quit. Saved file transfers reopen paused. Reconnect in Files and open Transfers to resume. Share sessions end when you quit.")
             }.padding(24)
         }.frame(minWidth:490,minHeight:400).background(Ink.canvas).foregroundStyle(Ink.white)
             .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
@@ -150,6 +150,9 @@ struct QuickGuide:View {
     private var systemAppearance:NSKeyValueObservation?
     func applicationDidFinishLaunching(_ notification:Notification) { TunnelMenu.shared.start() }
     func applicationWillFinishLaunching(_ notification:Notification) {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            TunnelAlerts.shared.install { id in TunnelMenu.shared.show(id) }
+        }
         // Observe the app, not a window whose color scheme the workspace can override.
         followSystemAppearance()
         systemAppearance = NSApp.observe(\.effectiveAppearance,options:[.new]) { [weak self] _,_ in
@@ -205,6 +208,13 @@ struct QuickGuide:View {
             alert.runModal()
             return .terminateCancel
         }
+        if TransferBoard.shared.rows.values.contains(where:{ $0.state == .preparing }) {
+            let alert = NSAlert()
+            alert.messageText = "Saving the transfer queue"
+            alert.informativeText = "Wait for the transfer review to finish saving, then quit again."
+            alert.runModal()
+            return .terminateCancel
+        }
         guard DraftEditor.allowQuit() else { return .terminateCancel }
         if upgrading {
             do {
@@ -220,7 +230,7 @@ struct QuickGuide:View {
         let alert = NSAlert()
         alert.messageText = "Quit Shurongo?"
         alert.informativeText = transferring
-            ? "Quitting interrupts active transfers, clears the queue and closes open sessions. An upload may be incomplete."
+            ? "File transfers will stop at their last saved checkpoint. Review them in Files → Transfers when you reopen Shurongo. Share sessions and terminals will close."
             : "Quitting closes active terminals and tunnels. Running commands may be interrupted."
         alert.addButton(withTitle:"Keep Working")
         alert.addButton(withTitle:"Quit")

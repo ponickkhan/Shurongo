@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#reporting-issues
+    about: Read the disclosure instructions before sharing any technical details.
+  - name: Shurongo guide
+    url: https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md
+    about: Find instructions for projects, terminals, tunnels and files.

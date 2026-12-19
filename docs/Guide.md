@@ -110,11 +110,19 @@ Each SSH tunnel needs a server reachable from this Mac. You can connect directly
 In **Port forwarding**, edit a stopped tunnel and choose the options you need. Saved tunnels share one running instance across all windows. You can also use **⌘K** to find and start one. Stop it before editing. A duplicate gets a new ID and starts stopped.
 
 - **Keep running after window closes** leaves this tunnel in the Mac menu bar when the window that started it closes. Otherwise closing that window stops it. An unfinished interactive login needs a window. Forwards attached to a terminal always end with that terminal.
-- **Pin to menu bar** keeps a shortcut available even while stopped. For a pinned rule with background operation off, the menu offers to keep just this run active until quit. Choose **Show in Shurongo** and **Retry** for interactive login or fingerprint review. Check any new fingerprint with the server administrator.
+- **Pin to menu bar** keeps a shortcut available even while stopped. Active tunnels also appear without pinning. Starting from the menu bar keeps that run alive until you stop it or quit Shurongo. This leaves the saved window behavior unchanged.
 - **Reconnect after network loss** applies only to an established SSH connection. Once the network returns, retries use the same address after approximately 2, 5, 10, 20 and 30 seconds. A busy port, changed host, authentication failure or exhausted retries requires your attention. Reconnect your database client and check interrupted transactions separately.
 - **Stop** cancels any scheduled retries and checks. Quitting ends all tunnels. Cancelling Quit keeps them running. Launching the app starts none. Stop active and retrying tunnels before installing an update.
 
 These choices are local to this Mac and default to off. Encrypted connection backups exclude tunnel rules and their settings.
+
+### Menu bar shortcuts and alerts
+
+Click the arrows in the Mac menu bar. The count shows connected SSH tunnels. Use the play, stop or retry button on a row. The copy icon copies the Mac address for local and SOCKS forwards. For sign-in or host review, open the tunnel in Shurongo and retry there. Check any new fingerprint with the server administrator.
+
+Click the tunnel name to expand the route, connection details and service controls. **Open in browser** opens the Mac's loopback address for running custom local web forwards. The shortcut uses HTTP for destination ports 80, 3000, 5173, 8000 and 8080, and HTTPS for 443 and 8443. Use it only for web services you recognize. **Show in app** jumps to that tunnel. **Manage tunnels** opens the full directory.
+
+Use the bell here or in **Port forwarding** to choose silent macOS notifications. **Off** is the default. **Needs attention** alerts you when a tunnel requires action. **All changes** also reports connections, interruptions, recovery and stops. Each interruption produces one alert even if Shurongo makes several attempts. Notifications omit connection names and addresses. Click one to review the tunnel. If macOS blocks alerts, check **System Settings → Notifications → Shurongo**.
 
 ### Check a MySQL destination
 
@@ -133,9 +141,17 @@ If a saved S3 host cannot open its Keychain item, check the macOS error shown an
 
 For a password-only SFTP account, choose **Connections → New connection → SFTP → Password**. Enter the server address, port (usually 22), username and password. Leave Remote folder blank for the server home directory. Local folder can point to a folder on your Mac, such as `~/Downloads`. It opens in the opposite pane if that pane is local and idle. Choose **Save & Connect** and verify the fingerprint with the server administrator before trusting a new server. SFTP does not need a web URL or shell access. FTP and FTPS are separate protocols and are unsupported.
 
-**Remember password in macOS Keychain** is optional. Without it, Save stores only the connection settings. Save & Connect uses the typed password once. A blank password prompts in Files. For a one-time connection, choose **SFTP server…** from either pane’s location menu. Password mode connects directly to the address you enter. Use **SSH key or agent** for SSH configuration aliases and jump hosts.
+**Remember password in macOS Keychain** is optional. Without it, Save stores only the connection settings. Save & Connect uses the typed password once. A blank password prompts in Files. For a one-time connection, choose **One-time SFTP connection…** from either pane’s location menu. Password mode connects directly to the address you enter. Use **SSH key or agent** for SSH configuration aliases and jump hosts.
+
+On the first connection, **Verify server identity** displays the SSH host key fingerprint. Compare it with the fingerprint from your administrator before selecting **Trust host**. For a local test server, use the fingerprint printed when you started it. Cancel if you cannot verify the match. Shurongo keeps the typed password ready during this check. Disconnecting ends a one-time login. Reconnecting without retyping requires a saved connection with **Remember password in macOS Keychain** enabled.
 
 When you reopen a saved SFTP host, Shurongo offers the stored password once for a recognized password prompt. Verification codes and other challenges stay interactive. If the server asks for the password again, enter the new one and select **Update saved password after sign-in** to replace the Keychain item only after successful login. If Keychain is unavailable, unlock it or edit the host to replace the password.
+
+While an SFTP pane is connected, Shurongo keeps a file channel open. After 30 seconds of inactivity it asks the server to resolve the current directory. This read-only check repeats while idle and stops when you disconnect the pane. A server may still enforce a session limit.
+
+If the session ends, the pane keeps its last successful listing in memory. **Last updated** shows when it was read. Click the time for connection details. You can still filter, sort, copy paths and view the last known properties. **Refresh**, opening a folder or using the navigation arrows starts one connection to the same server using the original sign-in method. A one-time password must be entered again. No sign-in attempts run while the folder sits idle.
+
+Refresh before editing or transferring files. Shurongo checks the directory again before following a folder selected from the previous listing. It does not replay file operations. Review interrupted jobs separately in Transfers. Eject the pane to clear the listing and return to your Mac.
 
 Each file pane shows modification dates and times in your Mac’s time zone when available. Use the sort menu to choose **Newest first** or **Oldest first**, or turn off **Show dates** for compact rows. Right-click a file or folder and choose **Properties**, press **⌘I** with one row selected, or click the info button in the footer. The sheet uses the current listing. Refresh the folder to see changes. S3 folder prefixes have no modification date.
 
@@ -149,9 +165,43 @@ Use the eject icon beside the path in either SFTP or S3 pane to cancel its listi
 
 1. Use the location menu at the top of each pane to choose a local folder, an SFTP server or an S3 bucket. The separate terminal button opens a shell tab or focuses the host’s existing session.
 2. Choose **New → New folder** on the destination side. The dialog shows where the folder will be created. Leave **Open after creating** on to go straight into it. For S3, open a bucket first. Creating a folder writes an empty object whose key ends in a slash.
-3. Check individual files, Command-click to toggle them, or Shift-click to select a range. Click the checklist at the bottom of the pane or press **⌘A** with the file list focused to select every file matching the current filter. Folders and their contents are excluded. Use the bottom transfer button or drag the selection to the other pane. You can also drag files from one Finder folder onto either file list. The open folder is the destination, even when you drop on a folder row. Open an S3 bucket first. Review the names and destination before confirming. Drops copy the files and leave the originals in place. Folders and symbolic links are excluded from Finder drops, and a mixed batch is rejected in full.
-4. Review the filenames and destination. For downloads, use **Change save folder** to choose or create a local folder. **Keep both** suggests a unique name. **Skip existing** skips conflicts in a batch. **Replace** requires confirmation and is available for existing regular local files. Shurongo checks the original file’s identity and metadata again before renaming the finished download into place.
-5. Browse Files, use Connections or switch to a shell while the queue runs. Use the sidebar progress indicator to return to Files. Select more files and use **Queue** to add another batch. Each batch keeps its own destination. **Show in Finder** reveals the last successful local copy.
+3. Select files or folders. Command-click toggles an item, Shift-click selects a range and **⌘A** selects every visible item matching your filter. Use the transfer button or drag to the other pane. Finder drops use the open destination folder. Drag items from one Finder folder at a time.
+4. Check the destination, names, sizes and skipped items. Folder transfers require one local pane. Nested hidden items are excluded by default. Including them can send private files such as .env. Links are skipped. **Keep both** renames a conflicting folder as a whole. **Skip existing** skips that tree. Replace is available for eligible file-only downloads.
+5. Open **Files → Transfers** in any project to see all batches. Filter by status or project. Expand a row to see its relative paths and data counts. The folder icon returns to the project. Switching projects leaves transfers running.
+
+### Rename or remove items
+
+In list or grid view, right-click a selection or use the pencil and trash icons at the bottom of the pane. **F2** renames one item. **⌘⌫** opens a confirmation for the selected items. Return still opens a file or folder.
+
+A lock marks items used by unfinished transfers. When one unfinished download fits entirely inside a selected local folder, **Move to Trash** offers **Remove download**. Confirm to clear its temporary files, then review the folder before moving it to Trash. You can cancel at this point to keep the completed files. For other locks, choose **View Transfers**. Shurongo skips locked items in mixed selections. If you renamed a folder containing a partial file, restore its original name and location before cleanup.
+
+- **This Mac** moves items to Finder’s Trash. Use Put Back in Finder to restore them. Renaming leaves an existing destination untouched.
+- **SFTP** supports renaming files and folders. Delete is permanent. Check the server, folder and item count before confirming. Deleting a folder includes hidden files. Links, special files, and unfinished transfer files can block a deletion. Other writers can race a remote operation. Avoid changing a folder from two clients at once.
+- **Amazon S3** lets you delete files and folders inside a bucket. Select them in the remote pane, right-click and choose **Delete…**, or press **⌘⌫**. Review the bucket, folder names, total size and object count. The count includes hidden files and folder markers. Shurongo lists the folders again before deletion and checks each object's ETag when deleting it. If the listing changed, refresh and review the selection again. **Stop** lets the current delete request finish. Earlier deletions remain in effect. Shurongo cannot undo an S3 deletion.
+- **S3 rename** copies one object up to 5 GB within the same bucket, checks the new object’s ETag and length, then requests deletion of the original using its original ETag. Bucket defaults can affect the new copy. If the operation stops midway, check both names before retrying. Folder rename, bucket deletion and changes through custom endpoints are unavailable.
+
+Multi-item removal stops on the first error. Items already removed stay removed. Refresh the folder before selecting the remaining items.
+
+Select an item and press **⌘I** to open Properties. Long paths wrap in their own field. Hover to read the full path or use **Copy path**. For names with hidden direction or control characters, **Copy escaped path** copies the visible escapes.
+
+### Troubleshoot an S3 deletion
+
+If a deletion fails, read the operation in the sheet. **ListObjectsV2** means Shurongo was checking the folder contents. **DeleteObject** means it requested deletion of an object. **Copy details** copies the operation, HTTP status, recognized error code and request ID when available. It excludes filenames, bucket paths, credentials and raw server messages.
+
+- **AccessDenied** on DeleteObject — check the permissions for the affected object and the bucket policy. Shurongo uses [conditional deletes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html) to protect changed files. This requires both `s3:GetObject` and `s3:DeleteObject`.
+- **ExpiredToken** — renew your temporary credentials and reconnect.
+- **SignatureDoesNotMatch** — check the region and key pair. If they are correct, include the copied details in a private support request.
+- **PreconditionFailed** — refresh and inspect the object before deciding whether to delete it.
+
+An HTTP 403 without a recognized error code does not establish which permission or setting caused the rejection. Keep the request ID for troubleshooting. Avoid testing permissions by deleting a file you want to keep.
+
+### Resume a transfer
+
+**Pause** keeps confirmed progress. **Stop** ends this run and cancels automatic retries. Neither removes completed files. After relaunch, unfinished jobs wait offline. Open the original project, reconnect the original service in Files and browse to the original folder before choosing **Resume**. If a saved connection, folder, source or destination changed, review it before starting a fresh transfer.
+
+**Remove download** works offline for stopped, paused or failed S3 and SFTP downloads. It deletes only verified temporary files for that job and clears the transfer. You lose the ability to resume it. Completed files and folders stay on your Mac. The Files transfer bar also offers shortcuts to Finder, errors and Transfers.
+
+For uploads, **Discard** requests removal of the job’s remote partials or cancellation of an incomplete S3 multipart upload. If cleanup is pending, reconnect and choose **Retry cleanup**. For a discarded SFTP upload whose server is unavailable, **Remove from list** archives the local transfer record and releases the source. Remote partial files may remain. To keep cleanup available, choose **Details → Unlock source** instead. Later cleanup may require restoring the unchanged originals to their original location.
 
 ### Create and edit text files
 
@@ -163,23 +213,28 @@ For **Open With**, right-click the file and choose a trusted editor. This create
 
 Saving checks the original again and stages a replacement beside it. If the original changed, keep your draft open and reopen the original separately to compare. Avoid simultaneous writers. Another write can still race the final rename. SFTP replacement requires the OpenSSH atomic rename extension and matching ownership. It preserves ordinary Unix permission bits, including execute bits. SFTP v3 cannot preserve special ACLs, extended attributes or hard-link relationships. Use server-specific tools for files that depend on them.
 
-### S3 downloads to this Mac
+### Transfer verification and cost
 
-- Choose **Parallel requests** in the download review. The default is eight, with options for one, four or twelve. Up to four files can run at once and share the request limit. With spare connections, AWS objects of at least 32 MiB with an ETag use parallel ranges. Shurongo sizes each range from 8 to 32 MiB based on the file size and request limit. For example, a 900 MiB file uses 48 requests with the default eight slots, before any retries. This can increase GET request counts. Custom endpoints use whole-file requests. A listed ETag is sent with If-Match. Each range must match the ETag, expected byte offsets and length. The completed file is checked against its listed size when available.
-- The pause and play icons control the active batch while the app stays open. The stop icon cancels its requests, discards unfinished downloads and continues with the next queued batch. Open **Queue → Stop all** to also clear waiting batches. Completed files stay in place. Temporary network and server failures get up to two retries. **Retry failed** starts failed S3 downloads again.
-- Other transfer types run one file at a time. **Stop after file** allows the active file to finish.
+- **SFTP transfers** need read access even for uploads. Shurongo reads the source before downloading and checks a private staged upload before renaming it. The progress bar tracks file bytes. When it fills, wait for verification to finish before disconnecting.
+- Open **Transfer details** to see payload and extra verification reads separately. An uninterrupted 10 GB transfer between your Mac and SFTP normally moves about 20 GB of file data. If you resume after 6 GB, checking those saved bytes adds another 6 GB of traffic. The percentage beside the check shows how far it has progressed.
+- Shurongo adjusts the number of simultaneous S3 download requests automatically. Speed and time remaining use about six seconds of recent progress to smooth out bursts.
+- During an S3 download, the progress bar includes bytes still arriving or waiting for an earlier part. Open **Details** to compare **Receiving** with **Saved**. Shurongo saves consecutive blocks in order. After a pause or restart, it continues from the saved position, so the percentage can drop.
+- S3 downloads check the object version on each request. Local SHA-256 checks protect saved partials. This does not independently authenticate the source. Large S3 uploads use 8 MiB parts and require support for checksums, listing parts and conditional completion. Interrupted uploads can incur storage charges. Check your bucket’s multipart lifecycle settings.
+- Recoverable interruptions get up to three retries with delays around one, two and four seconds. Longer server wait requests can require manual retry. Check permissions, space and changed files if a job needs review.
 
 - Standalone SFTP entries use the system SSH client with strict known-host checking, batch authentication and SFTP v3. Choose an SSH identity or use OpenSSH configuration. Set a custom port in the connection editor. The list shows regular files and directories with mode information.
 - S3 works without AWS CLI. Shurongo uses URLSession and CryptoKit to sign and send HTTPS requests. Enter keys in Connections or select an existing static-key profile. Temporary keys require their session token. SSO, role assumption and external credential helpers are unsupported. A profile requiring one of these may need temporary keys after upgrading.
-- The native client lists buckets and object prefixes, follows pagination, downloads files and uploads with an overwrite guard. Files above 16 MiB use sequential multipart upload with up to 10,000 parts. After a failure it attempts to abort the upload. It cannot resume after a restart.
+- The native client lists buckets and object prefixes, follows pagination, downloads files and uploads with an overwrite guard. Resumable uploads from this Mac support up to 10,000 parts. Checkpoints require a service that can list part checksums.
 - For an S3-compatible service, expand the advanced settings under **Access keys**, enter a trusted HTTPS endpoint without a path and set the signing region. Use keys issued specifically by that provider. The client uses path-style addressing for these servers. The provider must support the requested operations and conditional writes.
 - Automated tests use synthetic data and an injected transport. AWS, third-party endpoints and Keychain prompts still need live verification.
-- Copies use temporary storage for remote sources. Uploads and ordinary copies refuse existing targets. An interrupted SFTP upload may leave a partial file. The queue is in memory. Restart recovery, recursive directory copy and independent checksum verification are unavailable. Use disposable data during evaluation.
+- Use disposable data during evaluation. Recovery of individual files copied between two remote services or two local folders can require a fresh review.
 - The smoke suite uses temporary files and the local macOS SFTP server over pipes. It tests S3 parsing with fixtures and makes no cloud requests.
 
 The bundled xterm.js renderer and FitAddon come from the locally cached Playwright trace viewer, with an adapted module wrapper. See [MIT license](../Terminal/LICENSE).
 
 ## Terminal workspace
+
+After a failed or disconnected SSH session, use the reconnect control in its pane. When the shell has reported a matching absolute location, choose **Reconnect normally** or the last reported folder. A missing directory falls back to the login directory. The app opens a new login without replaying commands. A normal shell exit still closes its tab.
 
 - Click **+** in the tab bar or next to Sessions. Choose **Local zsh** for your usual login shell, **Studio** for the bundled profile or a saved SSH host for a new remote tab. Search by name, address or group. The picker follows the Connections sort order. Use ↑ and ↓ to select a result and Return to open it. File-only S3 and SFTP hosts are in Files.
 - **⌘T** opens the default local profile. **⌥⌘T** always opens Studio. Studio is a separate interactive zsh profile that skips personal startup files. It keeps command history in memory for the current session. Use Tab to complete commands and paths. Inline hints come from a small built-in list. Press → at the end of a line to accept a hint without running it.

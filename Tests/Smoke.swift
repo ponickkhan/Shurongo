@@ -252,6 +252,34 @@ func rejects(_ operation: () throws -> Void) {
         rejects { _ = try Host.startingFolder("relative") }
         print("PASS independent SSH and SFTP starting folders, path quoting, isolated authentication and forwarding exclusion")
         do {
+            let draft = Location(provider:.sftp,path:".")
+            var first = FileLogin(server:"127.0.0.1",port:"2222")
+            first.password = "form fixture"
+            first.username = "q"
+            first.username = "qa"
+            let endpoint = try first.resolve(draft)
+            precondition(endpoint.account == "qa@127.0.0.1" && first.password == "form fixture")
+            first.username = "other"
+            precondition(first.password.isEmpty && first.passwordCleared)
+            first.password = "another fixture"
+            precondition(!first.passwordCleared)
+            first.server = "other.invalid"
+            precondition(first.password.isEmpty && first.passwordCleared)
+            var next = FileLogin()
+            next.password = "first field"
+            next.username = "qa"
+            next.server = "fixture.invalid"
+            _ = try next.resolve(draft)
+            precondition(next.password == "first field")
+            next.port = "2222"
+            precondition(next.password.isEmpty && next.passwordCleared)
+            next.password = "new fixture"
+            next.remember = true
+            next.usePassword = false
+            precondition(next.password.isEmpty && !next.remember && !next.passwordCleared)
+            print("PASS SFTP password before username, first field completion, changed account, server, default port and auth switch")
+        }
+        do {
             var login = FileLogin(server:"sftp://demo@fixture.invalid:2222",password:"temporary value")
             let targetSFTP = try login.resolve(Location(provider:.sftp,path:"",identityID:UUID()))
             precondition(targetSFTP.account == "demo@fixture.invalid" && targetSFTP.sftpPort == 2222)

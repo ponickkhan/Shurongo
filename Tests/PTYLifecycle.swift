@@ -38,10 +38,18 @@ import Darwin
         precondition(inherited >= 100)
         close(descriptor)
         defer { close(inherited) }
+        // A process can lower its soft limit after opening files. A close loop
+        // capped at the current limit would leak this descriptor into the shell.
+        var original = rlimit()
+        precondition(getrlimit(RLIMIT_NOFILE,&original) == 0)
+        var lowered = original
+        lowered.rlim_cur = 96
+        precondition(setrlimit(RLIMIT_NOFILE,&lowered) == 0)
         let isolated = Shell()
         var fdOutput = "",fdDone = false
         try isolated.start(args:["/bin/sh","-c","if [ -e /dev/fd/\(inherited) ]; then echo leaked; else echo isolated; fi"],
                            directory:cwd,cols:80,rows:24,output:{ fdOutput += String(decoding:$0,as:UTF8.self) },ended:{ _ in fdDone = true })
+        precondition(setrlimit(RLIMIT_NOFILE,&original) == 0)
         wait("descriptor check did not finish") { fdDone }
         precondition(fdOutput.contains("isolated") && !fdOutput.contains("leaked"))
         print("PASS terminal child closes unrelated descriptors")

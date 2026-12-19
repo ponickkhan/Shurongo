@@ -133,7 +133,490 @@ import AppKit
         try store.delete(onlyFiles.id)
         print("PASS 20 in-window switches, split identity, Files, transfer direction, closure and independent windows")
     }
+    @MainActor static func checkFolderQueue() throws {
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:root,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:root) }
+        let mac = Location(path:root.path)
+        try mac.makeFolder("server")
+        try mac.makeFolder("out")
+        let source = Location(provider:.sftp,account:"fixture.invalid",path:mac.child("server"))
+        let dest = mac.entering("out")
+        try source.makeFolder("Reports")
+        let body = Data("fixture".utf8)
+        try body.write(to:URL(fileURLWithPath:source.child("Reports/one.txt")))
+        try body.write(to:URL(fileURLWithPath:source.child("two.txt")))
+        let rows = try source.list()
+        let plan = TransferPlan(items:rows,from:source,to:dest,existing:[],rightward:true)
+        let manifest = try FolderManifest.scan(rows,from:source,to:dest,control:ListingControl())
+        let ticket = try TransferTicket(plan,manifest.jobs)
+        var display = TransferBoard.Row(id:plan.id,project:nil,verb:plan.verb,count:manifest.jobs.count,
+                                        ticket:ticket,state:.running,speed:1)
+        precondition(display.detail.contains("0 of 3 items") && display.detail.contains("14s left"))
+        display.speed = 0.1
+        precondition(display.detail.contains("~3m left"))
+        display.progress.message = "Checking saved progress"
+        precondition(!display.detail.contains("/s") && !display.detail.contains("left"))
+        display.progress.message = ""
+        display.state = .paused
+        precondition(!display.detail.contains("/s") && !display.detail.contains("left"))
+        print("PASS transfer details show copy speed and ETA only during active payload transfer")
+        // A different process creates this directory between review and execution.
+        try dest.makeFolder("Reports")
+        let browser = Browser(root.path), queue = Transfers()
+        browser.rows = rows
+        browser.selectItems()
+        precondition(browser.chosen.count == 2)
+        func waitForQueue() {
+            let limit = Date().addingTimeInterval(10)
+            while queue.busy && limit.timeIntervalSinceNow > 0 {
+                RunLoop.main.run(until:Date().addingTimeInterval(0.01))
+            }
+            precondition(!queue.busy)
+        }
+        queue.start(plan,jobs:manifest.jobs,target:browser)
+        let competing = Transfers()
+        competing.start(plan,jobs:manifest.jobs,target:browser)
+        precondition(!competing.busy && TransferBoard.shared.rows[plan.id]?.owner === queue)
+        precondition(queue.reservedNames(at:dest).count == 2)
+        waitForQueue()
+        precondition(queue.retries.count == 1 && queue.retries[0].jobs.count == 2)
+        precondition(!fm.fileExists(atPath:dest.child("Reports/one.txt")))
+        let finished = LocalVersion(dest.child("two.txt"))
+        precondition(finished != nil)
+        try fm.removeItem(atPath:dest.child("Reports"))
+        let retry = queue.retries[0]
+        queue.start(retry.plan,jobs:retry.jobs,target:browser)
+        waitForQueue()
+        let downloaded = try Data(contentsOf:URL(fileURLWithPath:dest.child("Reports/one.txt")))
+        precondition(downloaded == body && queue.failures.isEmpty && queue.retries.isEmpty)
+        precondition(LocalVersion(dest.child("two.txt")) == finished)
+        precondition(TransferBoard.shared.rows[plan.id]?.state == .complete)
+        print("PASS dashboard rejects a second owner and shows one completed batch")
+        print("PASS queue blocks children on directory conflict, continues siblings and retries only failed items")
+    }
+
+    @MainActor static func checkFileActions() throws {
+        let scratch = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:scratch,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:scratch); S3Client.fixtureTransport = nil }
+        func rejects(_ block:()throws->Void) {
+            do { try block(); fatalError("Expected file operation to be refused") } catch {}
+        }
+        let local = Location(path:scratch.path)
+        let remote = Location(provider:.sftp,account:"fixture.invalid",path:scratch.path)
+        func file(_ name:String,_ text:String = "sample") throws {
+            try Data(text.utf8).write(to:scratch.appendingPathComponent(name))
+        }
+        func action(_ folder:Location,_ kind:FileAction.Kind,_ names:[String]) throws -> FileAction {
+            let entries = try folder.list().filter { names.contains($0.name) }
+            precondition(entries.count == names.count)
+            return FileAction(kind:kind,location:folder,items:entries)
+        }
+        try file("one")
+        try file("two")
+        let rename = try action(local,.rename,["one"])
+        let initial = try rename.review()
+        for invalid in ["","..","../test","bad\nname","two",".shurongo-stage.partial"] {
+            rejects { try rename.apply(initial,name:invalid) }
+        }
+        try rename.apply(initial,name:"new name.txt")
+        let removal = try action(local,.remove,["new name.txt","two"])
+        let selected = try removal.review()
+        try file("two","replacement")
+        rejects { try removal.apply(selected,moveToTrash:{ _ in fatalError("Stale trash request") }) }
+        let refreshed = try action(local,.remove,["new name.txt","two"])
+        var trash = Set<String>()
+        try refreshed.apply(refreshed.review(),moveToTrash:{ trash.insert($0.lastPathComponent) })
+        precondition(trash == ["new name.txt","two"])
+        try local.makeFolder("before")
+        let folder = try action(local,.rename,["before"])
+        try folder.apply(folder.review(),name:"after")
+        precondition(fm.fileExists(atPath:local.child("after")))
+        print("PASS local exclusive rename, folder rename, safe names, simulated multi-item Trash and stale selection refusal")
+
+        let change = try action(remote,.rename,["new name.txt"])
+        let prior = try change.review()
+        rejects { try change.apply(prior,name:"two") }
+        try change.apply(prior,name:"renamed")
+        try file("after/child")
+        try file("after/.hidden")
+        let renameTree = try action(remote,.rename,["after"])
+        try renameTree.apply(renameTree.review(),name:"folder")
+        let remove = try action(remote,.remove,["renamed","folder"])
+        let tree = try remove.review()
+        precondition(tree.nodes.count == 4)
+        try file("folder/child","new content")
+        rejects { try remove.apply(tree) }
+        precondition(fm.fileExists(atPath:local.child("renamed")))
+        try file("folder/.shurongo-test.partial")
+        rejects { _ = try action(remote,.remove,["folder"]).review() }
+        try fm.removeItem(atPath:local.child("folder/.shurongo-test.partial"))
+        try fm.createSymbolicLink(atPath:local.child("folder/link"),withDestinationPath:local.child("two"))
+        rejects { _ = try action(remote,.remove,["folder"]).review() }
+        try fm.removeItem(atPath:local.child("folder/link"))
+        let clean = try action(remote,.remove,["renamed","folder"])
+        try clean.apply(clean.review())
+        let left = try remote.list()
+        precondition(left.map(\.name) == ["two"])
+        print("PASS SFTP rename and recursive delete with hidden files, collision, link, partial and stale-tree refusal")
+
+        // A paused download protects the original on the server and a differently
+        // named local copy. A second, moved upload still has a hidden partial.
+        let board = TransferBoard()
+        let out = local.entering("out")
+        try local.makeFolder("out")
+        try out.makeFolder("Sample copy 2")
+        try out.makeFolder("Sample")
+        let names = ["Sample","Sample copy","Sample copy test","Sample other"]
+        for name in names { try local.makeFolder(name) }
+        try file("Sample/large.bin")
+        try file("Sample copy/one")
+        try file("Sample copy test/!keep")
+        try file("Sample copy test/.shurongo-active.partial")
+        let job = CopyItem(entry:Entry("large.bin",false,6),target:"large.bin",
+                           sourceParents:["Sample"],targetParents:["Sample copy 2"])
+        let plan = TransferPlan(items:[Entry("Sample",true)],from:remote,to:out,existing:[],rightward:false)
+        let ticket = try TransferTicket(plan,[job])
+        board.rows[plan.id] = TransferBoard.Row(id:plan.id,project:nil,verb:"Download",count:1,ticket:ticket,state:.paused)
+        let localBatch = try action(out,.remove,["Sample","Sample copy 2"])
+        let localPreview = try localBatch.preview(keeping:board.protectedItems(localBatch))
+        precondition(localPreview.kept[Entry("Sample copy 2",true).id] == "Download · Destination")
+        var moved = [String]()
+        try localPreview.request.apply(localPreview.review,moveToTrash:{ moved.append($0.lastPathComponent) })
+        precondition(moved == ["Sample"])
+        let group = try action(remote,.remove,names)
+        let conflicts = try board.protectedItems(group)
+        precondition(conflicts.count == 1 && conflicts[Entry("Sample",true).id] == "Download · Source")
+        var unrelated = remote
+        unrelated.account = "different.invalid"
+        let otherMatches = try board.protectedItems(FileAction(kind:.remove,location:unrelated,items:group.items))
+        precondition(otherMatches.isEmpty)
+        let preview = try group.preview(keeping:conflicts)
+        precondition(preview.foundPartial && preview.kept.count == 2)
+        precondition(Set(preview.request.items.map(\.name)) == ["Sample copy","Sample other"])
+        precondition(preview.review.nodes.count == 3)
+        let allLocked = try action(remote,.remove,["Sample","Sample copy test"])
+        let locked = try allLocked.preview(keeping:board.protectedItems(allLocked))
+        precondition(locked.request.items.isEmpty && locked.review.nodes.isEmpty)
+        rejects { try locked.request.apply(locked.review) }
+        board.rows[plan.id]?.state = .complete
+        let finished = try board.protectedItems(group)
+        precondition(finished.isEmpty)
+        // Finishing the download after review must not expand the deletion.
+        try preview.request.apply(preview.review)
+        precondition(!fm.fileExists(atPath:local.child("Sample copy")))
+        precondition(!fm.fileExists(atPath:local.child("Sample other")))
+        for name in ["Sample/large.bin","Sample copy test/!keep","Sample copy test/.shurongo-active.partial"] {
+            precondition(fm.fileExists(atPath:local.child(name)))
+        }
+        print("PASS mixed multi-folder removal protects transfer roots, moved partials and their siblings, with exact confirmation scope")
+
+        let upload = TransferPlan(items:[Entry("Sample",true)],from:local,to:remote,existing:[],rightward:true)
+        let sending = try TransferTicket(upload,[job])
+        let records = scratch.appendingPathComponent("records")
+        do {
+            let journal = try TransferJournal(upload.id,root:records,create:true)
+            try journal.save(sending)
+            rejects { try journal.unlockUploadSource() }
+            try journal.markCleanup()
+            precondition(!journal.sourceUnlocked)
+            rejects { _ = try TransferJournal(upload.id,root:records) }
+            try journal.unlockUploadSource()
+            try journal.markCleanup() // Retry must preserve the original consent.
+        }
+        let saved = try TransferJournal.discover(records).0
+        precondition(saved.count == 1 && saved[0].cleanup && saved[0].sourceUnlocked)
+        let sourceAction = try action(local,.remove,["Sample"])
+        let destinationAction = FileAction(kind:.remove,location:remote,items:[Entry("Sample copy 2",true)])
+        board.rows[upload.id] = TransferBoard.Row(id:upload.id,project:nil,verb:"Upload",count:1,ticket:sending,state:.cleanup)
+        let before = try board.protectedItems(sourceAction)
+        precondition(before.values.first == TransferBoard.uploadCleanupReason)
+        board.rows[upload.id]?.sourceUnlocked = saved[0].sourceUnlocked
+        let after = try sourceAction.preview(keeping:board.protectedItems(sourceAction))
+        var released = [String]()
+        try after.request.apply(after.review,moveToTrash:{ released.append($0.lastPathComponent) })
+        let remoteLocks = try board.protectedItems(destinationAction)
+        precondition(released == ["Sample"] && remoteLocks.count == 1)
+        for state in [TransferBoard.State.running,.preparing,.queued,.paused,.review,.stopped] {
+            board.rows[upload.id]?.state = state
+            let locks = try board.protectedItems(sourceAction)
+            precondition(locks.count == 1)
+        }
+        board.rows[upload.id]?.state = .cleanup
+        let otherUpload = TransferPlan(items:upload.items,from:local,to:remote,existing:[],rightward:true)
+        board.rows[otherUpload.id] = TransferBoard.Row(id:otherUpload.id,project:nil,verb:"Upload",count:1,
+            ticket:try TransferTicket(otherUpload,[job]),state:.paused)
+        let overlapping = try board.protectedItems(sourceAction)
+        precondition(overlapping.count == 1)
+        board.rows[otherUpload.id] = nil
+        board.rows[upload.id] = nil
+        do {
+            let download = try TransferJournal(ticket.id,root:records,create:true)
+            try download.save(ticket)
+            try download.markCleanup()
+            rejects { try download.unlockUploadSource() }
+            rejects { try download.archiveUploadCleanup() }
+            let dest = out.entering("Sample copy 2")
+            var receipt = TransferPoint()
+            receipt.phase = .partial
+            receipt.localParent = try DirectoryIdentity(dest.path)
+            let name = dest.child(receipt.stageName)
+            try Data([1,2]).write(to:URL(fileURLWithPath:name))
+            receipt.localStage = LocalVersion(name)
+            receipt.confirmed = 2
+            try download.save(receipt,for:job)
+            try file("out/Sample copy 2/finished")
+            let exact = try action(out,.remove,["Sample copy 2"])
+            board.rows[plan.id]?.state = .cleanup
+            precondition(board.downloadBlocking(exact)?.id == plan.id && board.downloadBlocking(localBatch) == nil)
+            board.rows[plan.id]?.state = .running
+            precondition(board.downloadBlocking(exact) == nil)
+            board.rows[plan.id]?.state = .cleanup
+            try fm.moveItem(atPath:name,toPath:name+".saved")
+            try fm.createSymbolicLink(atPath:name,withDestinationPath:dest.child("finished"))
+            rejects { try download.discardDownload() }
+            try fm.removeItem(atPath:name)
+            try Data([1,2]).write(to:URL(fileURLWithPath:name))
+            rejects { try download.discardDownload() }
+            try fm.removeItem(atPath:name)
+            try fm.moveItem(atPath:name+".saved",toPath:name)
+            try download.discardDownload()
+            board.rows[plan.id] = nil
+            precondition(!fm.fileExists(atPath:name) && fm.fileExists(atPath:dest.child("finished")))
+            let fresh = try exact.afterDownloadRemoval()
+            let reviewed = try fresh.preview(keeping:board.protectedItems(fresh))
+            var trashed = [String]()
+            try reviewed.request.apply(reviewed.review,moveToTrash:{ trashed.append($0.lastPathComponent) })
+            precondition(trashed == ["Sample copy 2"])
+        }
+        do {
+            let old = try TransferJournal(upload.id,root:records)
+            rejects { try old.discardDownload() }
+            try old.archiveUploadCleanup()
+        }
+        let remaining = try TransferJournal.discover(records)
+        precondition(remaining.0.isEmpty && remaining.1 == 0 && fm.fileExists(atPath:local.child("Sample/large.bin")))
+        print("PASS offline removal, exact folder scope, symlink and replacement refusal, fresh Trash review and upload archive")
+        print("PASS offline SFTP unlock, simulated Trash, restart, retry, overlapping jobs and destination protection")
+
+        let cloud = Location(provider:.s3,path:"files/",bucket:"test-bucket",endpoint:"https://folders.invalid",
+                             credentials:SessionKeys(access:"sample",secret:"sample",token:""))
+        let object = Entry("one #1.txt",false,6,tag:"\"source\"")
+        let move = FileAction(kind:.rename,location:cloud,items:[object])
+        var methods = [String]()
+        var mode = "ok"
+        S3Client.fixtureTransport = { request,_ in
+            let method = request.httpMethod!
+            methods.append(method)
+            switch method {
+            case "PUT":
+                precondition(request.value(forHTTPHeaderField:"If-None-Match") == "*")
+                precondition(request.value(forHTTPHeaderField:"x-amz-copy-source-if-match") == object.tag)
+                precondition(request.value(forHTTPHeaderField:"x-amz-copy-source") == "/test-bucket/files/one%20%231.txt")
+                let xml = mode == "error" ? "<Error><Code>Denied</Code></Error>" : "<CopyObjectResult><ETag>&quot;new&quot;</ETag></CopyObjectResult>"
+                return AWSReply(status:mode == "exists" ? 412 : 200,data:Data(xml.utf8),region:nil,tag:nil)
+            case "HEAD":
+                precondition(request.value(forHTTPHeaderField:"If-Match") == "\"new\"")
+                return AWSReply(status:200,data:Data(),region:nil,tag:"\"new\"",length:mode == "short" ? 3 : 6)
+            case "DELETE":
+                precondition(request.value(forHTTPHeaderField:"If-Match") == object.tag)
+                precondition(request.url?.path.hasSuffix("one #1.txt") == true)
+                if mode == "denied" {
+                    return AWSReply(status:403,data:Data("<Error><Code>AccessDenied</Code></Error>".utf8),region:nil,tag:nil)
+                }
+                return AWSReply(status:mode == "changed" ? 412 : 204,data:Data(),region:nil,tag:nil)
+            default: fatalError("Unexpected request")
+            }
+        }
+        let submit = try move.review()
+        for failure in ["exists","error","short","changed"] {
+            mode = failure
+            methods = []
+            rejects { try move.apply(submit,name:"new.txt") }
+            if failure != "changed" { precondition(!methods.contains("DELETE")) }
+        }
+        mode = "denied"
+        do { try move.apply(submit,name:"new.txt"); fatalError("Source removal was denied") }
+        catch let issue as S3RequestFailure {
+            precondition(issue.explanation.contains("copy succeeded") && issue.diagnostic == "DeleteObject · HTTP 403 · AccessDenied")
+        }
+        mode = "ok"
+        methods = []
+        try move.apply(submit,name:"new.txt")
+        precondition(methods == ["PUT","HEAD","DELETE"])
+        let delete = FileAction(kind:.remove,location:cloud,items:[object])
+        methods = []
+        try delete.apply(delete.review())
+        precondition(methods == ["DELETE"])
+        let prefix = Entry("folder",true)
+        rejects { _ = try FileAction(kind:.rename,location:cloud,items:[prefix]).review() }
+        print("PASS conditional S3 object rename and delete, conflict, embedded error, size, source change and prefix guards")
+        try checkS3Removal(cloud,object,prefix)
+    }
+
+    private static func checkS3Removal(_ cloud:Location,_ object:Entry,_ folder:Entry) throws {
+        func rejects(_ work:()throws->Void) {
+            do { try work(); fatalError("Expected refusal") } catch {}
+        }
+        var aws = cloud
+        aws.endpoint = nil
+        precondition(aws.allowsChange(.remove,items:[folder,object]) && !aws.allowsChange(.rename,items:[folder]))
+        precondition(!cloud.allowsChange(.remove,items:[folder]))
+        aws.bucket = ""
+        precondition(!aws.allowsChange(.remove,items:[folder]))
+        rejects { try FileAction(kind:.remove,location:aws,items:[folder]).validate() }
+        var mode = "ok",deleted = [String]()
+        let prefix = "files/folder/"
+        let operation = FileAction(kind:.remove,location:cloud,items:[folder,object])
+        S3Client.fixtureTransport = { request,_ in
+            let url = request.url!
+            if request.httpMethod == "DELETE" {
+                let path = url.path(percentEncoded:false)
+                precondition(request.value(forHTTPHeaderField:"If-Match") == (path.hasSuffix("one #1.txt") ? object.tag : "\"v1\""))
+                deleted.append(path)
+                if mode == "denied" && deleted.count == 2 {
+                    return AWSReply(status:403,data:Data("<Error><Code>AccessDenied</Code></Error>".utf8),region:nil,tag:nil)
+                }
+                return AWSReply(status:mode == "changed" ? 412 : 204,data:Data(),region:nil,tag:nil)
+            }
+            precondition(request.httpMethod == "GET")
+            let query = url.query ?? ""
+            precondition(query.contains("prefix=files%2Ffolder%2F") && !query.contains("delimiter="))
+            let second = query.contains("continuation-token=next%2B")
+            var keys = second ? [prefix+"nested/.env",prefix+"বাংলা +.txt"] : [prefix]
+            if second {
+                switch mode {
+                case "outside": keys.append("files/folder-copy/other")
+                case "duplicate": keys.append(prefix)
+                case "added": keys.append(prefix+"extra")
+                case "partial": keys.append(prefix+".shurongo-test.partial")
+                case "dot": keys.append(prefix+"../outside")
+                default: break
+                }
+            }
+            let tag = mode == "stale" ? "\"v2\"" : "\"v1\""
+            let contents = keys.map { key in
+                "<Contents><Key>\(Signing.escape(key))</Key><Size>0</Size><ETag>\(tag)</ETag></Contents>"
+            }.joined()
+            let token = second || mode == "missing" ? "" : "<NextContinuationToken>next+</NextContinuationToken>"
+            let xml = """
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+            <EncodingType>url</EncodingType><Prefix>files%2Ffolder%2F</Prefix>
+            <KeyCount>\(keys.count)</KeyCount><IsTruncated>\(!second)</IsTruncated>\(token)\(contents)
+            </ListBucketResult>
+            """
+            return AWSReply(status:200,data:Data(xml.utf8),region:nil,tag:nil)
+        }
+        let review = try operation.review()
+        precondition(review.nodes.count == 4 && deleted.isEmpty)
+        for test in ["missing","outside","duplicate","added","stale","partial","dot"] {
+            mode = test
+            rejects { try operation.apply(review) }
+            precondition(deleted.isEmpty)
+        }
+        mode = "changed"
+        rejects { try operation.apply(review) }
+        precondition(deleted.count == 1)
+        mode = "denied"
+        deleted = []
+        do { try operation.apply(review); fatalError("Continued past a denial") }
+        catch let issue as S3RequestFailure {
+            precondition(deleted.count == 2 && issue.explanation.contains("Removed 1 of 4"))
+            precondition(issue.diagnostic == "DeleteObject · HTTP 403 · AccessDenied")
+        }
+        print("PASS S3 denied delete during rename and partial batch retains context without copying file paths")
+        mode = "ok"
+        deleted = []
+        let stop = ListingControl()
+        rejects { try operation.apply(review,control:stop,progress:{ _ in stop.cancel() }) }
+        precondition(deleted.count == 1)
+        deleted = []
+        try operation.apply(review)
+        precondition(deleted == ["/test-bucket/files/folder/বাংলা +.txt","/test-bucket/files/folder/nested/.env",
+                                 "/test-bucket/files/folder/","/test-bucket/files/one #1.txt"])
+        print("PASS S3 folder review, hidden objects, markers, mixed selection, paging, changed keys, prefix boundaries and Stop")
+    }
+
+    @MainActor static func checkTunnelPanel() throws {
+        let host = Host(name:"Test",address:"fixture.invalid")
+        let web = Tunnel(hostID:host.id,name:"Dashboard",rule:Forward(listen:"18080",port:"8080"),database:false,pinned:true)
+        let other = Tunnel(hostID:host.id,name:"Database")
+        let manager = TunnelManager(),panel = TunnelPanelState(manager)
+        manager.saved = { [web,other] }
+        manager.hosts = { [host] }
+        manager.portStatus = { _ in .free }
+        manager.recordUse = { _ in }
+        var launches = 0
+        manager.launch = { _,background in
+            precondition(background)
+            launches += 1
+            return try SSHRun(fixture:{ ["/bin/sh","-c","printf %s "+$0+"; exec /bin/sleep 10"] })
+        }
+        func wait(_ test:()->Bool) {
+            let deadline = Date().addingTimeInterval(3)
+            while !test() && Date() < deadline { RunLoop.main.run(until:Date().addingTimeInterval(0.01)) }
+            precondition(test())
+        }
+        panel.reload()
+        precondition(panel.entries == [web])
+        var shown:UUID?
+        func act(_ action:TunnelPanelState.Action,_ run:TunnelRun?) {
+            panel.perform(action,tunnel:web,run:run) { shown = $0 }
+        }
+        act(.start,nil)
+        act(.start,nil)
+        wait { manager.runs[web.id]?.running == true }
+        let first = manager.runs[web.id]!
+        precondition(first.owner == nil && launches == 1 && TunnelPanelState.action(first) == .stop)
+        act(.stop,first)
+        wait { !manager.busy }
+        act(.start,nil)
+        wait { manager.runs[web.id]?.running == true }
+        act(.stop,first)
+        precondition(manager.active(web.id) && launches == 2)
+        act(.stop,manager.runs[web.id])
+        wait { !manager.busy }
+        manager.portStatus = { _ in .busy }
+        act(.start,nil)
+        let busy = manager.runs[web.id]!
+        precondition(TunnelPanelState.action(busy) == .retry)
+        manager.portStatus = { _ in .free }
+        manager.launch = { _,_ in try SSHRun(fixture:{ _ in ["/bin/sh","-c","echo 'Host key verification failed'; exit 1"] }) }
+        act(.retry,busy)
+        wait { manager.runs[web.id]?.attention == .trust }
+        precondition(TunnelPanelState.action(manager.runs[web.id]) == .open)
+        act(.open,manager.runs[web.id])
+        precondition(shown == web.id && !manager.busy)
+        manager.quit()
+        print("PASS quick tunnel start, stop, stale click protection, retry and host review without interactive background login")
+
+        precondition(TunnelPanelState.webURL(web)?.absoluteString == "http://127.0.0.1:18080/")
+        var rule = web
+        rule.rule.port = "443"
+        precondition(TunnelPanelState.webURL(rule)?.absoluteString == "https://127.0.0.1:18080/")
+        for kind in [Forward.Kind.remote,.dynamic] {
+            rule.rule.kind = kind
+            precondition(TunnelPanelState.webURL(rule) == nil)
+        }
+        rule = web
+        rule.rule.listen = "80/other"
+        precondition(TunnelPanelState.webURL(rule) == nil && TunnelPanelState.webURL(other) == nil)
+        for event in [TunnelEvent.connected,.interrupted,.restored,.stopped] {
+            precondition(TunnelAlertMode.off.message(for:event) == nil && TunnelAlertMode.issues.message(for:event) == nil)
+            precondition(TunnelAlertMode.all.message(for:event) != nil)
+        }
+        precondition(TunnelAlertMode.off.message(for:.attention(.login)) == nil)
+        precondition(TunnelAlertMode.issues.message(for:.attention(.port)) == TunnelIssue.port.rawValue)
+        print("PASS web shortcuts use local ports only and tunnel alerts respect off, attention and all changes")
+    }
+
     @MainActor static func main() throws {
+        if try RecoverySmoke.placementChild() { return }
+        try checkTunnelPanel()
+        try checkFileActions()
+        try checkFolderQueue()
+        try RecoverySmoke.run()
         let suite = "local.shurongo.project-test."+UUID().uuidString
         let prefs = UserDefaults(suiteName:suite)!
         defer { prefs.removePersistentDomain(forName:suite) }

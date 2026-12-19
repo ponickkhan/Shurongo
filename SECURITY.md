@@ -10,7 +10,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.9 ~/Downloads/Shurongo-0.1.1-beta.9-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.10 ~/Downloads/Shurongo-0.1.1-beta.10-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.
@@ -19,7 +19,11 @@ Stop if verification fails. This verifies the ZIP and tag only. The DMG has a se
 
 This build uses the file-based macOS Keychain for SFTP passwords, S3 keys and optional account refresh tokens. Access follows the item's permissions and the Keychain lock state. Locking the screen alone does not guarantee that Keychain is locked. Use session-only credentials if you require that protection.
 
-Beta 9.1 checks the S3 connection ID, provider and exact custom HTTPS endpoint before returning credentials. The default AWS endpoint allows region changes. Older entries have no server binding, so check the destination and enter keys again. **Connect once** leaves the old record untouched. Saving replacement keys updates the existing item.
+Since Beta 9.1, Shurongo checks the S3 connection ID, provider and exact custom HTTPS endpoint before returning credentials. The default AWS endpoint allows region changes. Older entries have no server binding, so check the destination and enter keys again. **Connect once** leaves the old record untouched. Saving replacement keys updates the existing item.
+
+## Tunnel alerts
+
+The bell in the forwarding panel controls optional macOS notifications. Banners describe the event without server names, ports or credentials. Shurongo uses the tunnel’s local identifier to open the corresponding row when you click an alert. Notifications can appear on the lock screen depending on your Mac settings.
 
 ## Terminal search
 
@@ -44,6 +48,12 @@ Starting a download accepts every file offered by the sender. Only use trusted c
 ## Editing files
 
 The built-in editor keeps unsaved text in memory. Local and SFTP saves stage a temporary file beside the original. A crash or lost connection can leave a staged file. **Open With** writes a temporary copy on this Mac and shares it with the app you select. That app may sync or retain the contents. Use the built-in editor for sensitive files. Review [editing limits](docs/Guide.md) before working on shared servers.
+
+## Transfer recovery in Beta 10
+
+The transfer journal lives in the current account’s Application Support folder under Shurongo/Transfers. It stores filenames, paths, project and connection identifiers, endpoint fingerprints, object tags, multipart IDs and integrity checkpoints. Directory permissions restrict access to the account. These records are not encrypted against software running as you. The journal is separate from project preferences, account backup and Activity exports. No queue login occurs on launch.
+
+Partial files can outlive the app. Do not share the journal, staging files or private diagnostic output. Resume only on trusted endpoints. An S3 object tag is a condition for reading the same version, never proof of a whole-file digest. SFTP verification requires remote read access. Other writers can race filesystem operations, so use a private destination. Review completed files and outstanding multipart charges after a transport failure.
 
 ## What stays on this Mac
 

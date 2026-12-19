@@ -4,12 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Shurongo for Mac — SSH, SFTP and Amazon S3</title>
-<meta name="description" content="Open SSH terminals, edit remote files, transfer to Amazon S3 and run database tunnels in one native, open-source Mac app. No account required.">
+<title>Shurongo — Open-source SSH, SFTP and Amazon S3 client for macOS</title>
+<meta name="description" content="A native SSH client for macOS. Search across terminals, resume folder transfers over SFTP and Amazon S3, and manage database tunnels from the menu bar.">
 <link rel="canonical" href="https://ponickkhan.github.io/Shurongo/">
 <meta property="og:url" content="https://ponickkhan.github.io/Shurongo/">
-<meta property="og:title" content="Shurongo for Mac">
-<meta property="og:description" content="SSH, SFTP and Amazon S3 in one open-source Mac app.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shurongo">
+<meta property="og:title" content="Shurongo — Open-source SSH workspaces for Mac">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1520">
+<meta property="og:image:alt" content="Shurongo workspace with terminals, remote folders and a PostgreSQL tunnel">
+<meta property="og:description" content="Trace a request across SSH sessions. Keep terminals, SFTP, S3 and database tunnels together by project. Free and open source.">
 <meta property="og:image" content="https://ponickkhan.github.io/Shurongo/overview.png">
 <link rel="icon" href="../Assets/Shurongo-Midnight.png">
 <script>
@@ -144,6 +150,9 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 .features{padding-bottom:108px}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.glass{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-color:var(--line)}dialog::backdrop{backdrop-filter:none}}
+.menu-panel{border-top:1px solid var(--line)}
+#story p{max-width:68ch}
+#story{overflow-wrap:anywhere}
 </style>
 </head>
 <body id="top">
@@ -162,15 +171,15 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 <main>
 <section class="intro">
 <div class="wrap lead">
-<a class="release" href="#new">Beta 9.1 <span>Security update →</span></a>
-<h1>SSH, SFTP and S3 <em>for Mac.</em></h1>
-<p>Keep a service’s terminals, folders and database tunnels in one project. Open the layout, then choose what connects.</p>
+<a class="release" href="#new">Beta 10 <span>Resume transfers →</span></a>
+<h1>SSH workspaces <em>for Mac.</em></h1>
+<p>Search across SSH terminals, move folders over SFTP and Amazon S3, and open database tunnels from the menu bar. One workspace per project.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
-<a class="glass" id="watch" href="tour.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch workflow <span>0:28</span></a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="glass" id="watch" href="tour.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch workflow <span>0:50</span></a>
 </div>
 <small>macOS 14+ · Apple silicon &amp; Intel · <a href="#brew">Homebrew</a></small>
-<small>Ad hoc signed · <a href="#safety">First launch and Open Anyway</a></small>
+<small>Free · <a href="https://github.com/ponickkhan/Shurongo">Open source</a> · No account required<br>Ad hoc signed · <a href="#safety">First launch and Open Anyway</a></small>
 </div>
 <div class="hero-art">
 <a class="window" data-zoom href="overview.png" aria-label="Enlarge the project overview">
@@ -179,12 +188,14 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 </div>
 </section>
 <section id="new" class="wrap changes">
-<div><strong>What’s new in Beta 9.1</strong><h2>Check where your keys go.</h2><p>Shurongo now checks the S3 server before using saved keys. When upgrading, verify the address and enter your keys again for each saved S3 connection.</p>
-<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Read release notes ↗</a></div>
+<div><strong>What’s new in Beta 10</strong><h2>Resume a folder transfer.</h2><p>Drag a folder from Finder to an SFTP server or S3 bucket. Review conflicts, then watch each file in Transfers.</p>
+<p>After a restart, reconnect to the original folder and choose <strong>Resume</strong>. Shurongo checks saved progress and skips completed files on supported transfers.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Recovery limits and release notes ↗</a></div>
 <div class="notes">
-<div><h3>Review a paste</h3><p>On production hosts, preview multiline commands before sending them. The text stays hidden until you choose to review it.</p></div>
-<div><h3>Focus on one pane</h3><p>Press <kbd>⇧⌘Return</kbd> to expand a pane. Press it again to restore the split. Adjust text size independently.</p></div>
-<div><h3>Keep more folders close</h3><p>Save multiple S3 prefixes, SFTP paths and local folders. Open a second pair of panes for the next transfer.</p></div>
+<div><h3>Keep your SFTP folder in view</h3><p>If a server ends an idle session, the last listing stays visible with a timestamp. Refresh to reconnect. Save the password in Keychain if you want to reuse it.</p></div>
+<div><h3>Reconnect in place</h3><p>Open a fresh SSH session in the same split. Return to a known folder without replaying commands.</p></div>
+<div><h3>Review before removing</h3><p>Press F2 to rename a file or ⌘⌫ to review a selection. Local files go to Trash. Remote deletions can be permanent.</p></div>
+<div><h3>Control tunnels from the menu bar</h3><p>Start a pinned tunnel, copy its local address or turn on alerts for connection problems.</p></div>
 </div>
 </section>
 <section id="workspace" class="band">
@@ -192,9 +203,9 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 <h2>Inside Shurongo</h2>
 <div class="gallery">
 <div class="features" role="group" aria-label="App screenshots">
-<button data-feature="files" aria-expanded="true" aria-controls="preview"><b>Files and transfers</b><span>Browse SFTP or S3 beside a Mac folder. Review conflicts, edit text and pause S3 downloads.</span></button>
+<button data-feature="files" aria-expanded="true" aria-controls="preview"><b>Files and transfers</b><span>Browse local and remote folders side by side. Edit a script over SFTP or pause a folder transfer while you work.</span></button>
 <button data-feature="projects" aria-expanded="false" aria-controls="preview"><b>Project library</b><span>Save a layout for each service. Switch workspaces in one window or open a separate copy.</span></button>
-<button data-feature="hosts" aria-expanded="false" aria-controls="preview"><b>Connections</b><span>Open an SSH shell, browse SFTP or connect to S3 without installing the AWS CLI.</span></button>
+<button data-feature="hosts" aria-expanded="false" aria-controls="preview"><b>Connections</b><span>Use passwords or SSH keys for SFTP. Browse S3 without installing the AWS CLI.</span></button>
 <button data-feature="select" aria-expanded="false" aria-controls="preview"><b>Batch selection</b><span>Use the checklist to group, favorite or duplicate several saved connections.</span></button>
 <button data-feature="tunnels" aria-expanded="false" aria-controls="preview"><b>Port forwarding</b><span>Start a database tunnel without a shell tab. Check the destination separately.</span></button>
 <button data-feature="palette" aria-expanded="false" aria-controls="preview"><b>Command palette</b><span>Press ⌘K to find a project, saved host, folder or command.</span></button>
@@ -211,22 +222,29 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 <p>Use <kbd>⇧⌘F</kbd> to search the current workspace. Search runs locally on output your Mac has already received.</p></div>
 <a href="follow.png" data-zoom aria-label="Enlarge the Follow panel"><img data-shot="follow" src="follow.png" width="346" height="460" loading="lazy" alt="Six sample matches across three terminals with a timeout selected"></a>
 </section>
+<section class="wrap follow menu-panel">
+<div><strong>Port forwarding</strong><h2>Is the database reachable?</h2>
+<p>Start a pinned tunnel and copy its local address into your database client. Expand the row to check whether the database responds. Use the bell to get notified if the connection drops.</p></div>
+<a href="menu.png" data-zoom aria-label="Enlarge the forwarding panel"><img data-shot="menu" src="menu.png" width="366" height="253" loading="lazy" alt="Menu bar panel with three example tunnels, controls and an alerts bell"></a>
+</section>
 <section id="tour" class="wrap workflow">
-<h2>From project to transfer</h2>
-<p>Follow a sample invoice service through a 28-second, captioned walkthrough.</p>
+<h2>Walk through an invoice service</h2>
+<p>From opening a workspace to finding a delayed invoice in three terminals. A 50-second captioned tour with sample data.</p>
 <a class="more replay" href="tour.mp4">Play workflow →</a>
 <details><summary>Read the walkthrough</summary><ol>
 <li>Open Invoice service from Projects. Overview lists terminals, file locations and the database tunnel.</li>
 <li>Choose Start workspace. Review the API and Studio sessions. Leave the production worker and PostgreSQL tunnel unchecked.</li>
 <li>Return to Overview and open the 2026 S3 folder. Select the invoice and manifest on your Mac, then review the destination before uploading.</li>
 <li>In Port forwarding, choose This project. Start PostgreSQL separately when you need database access.</li>
+<li>Use the menu bar panel to start or stop a tunnel and copy its local address.</li>
+<li>Select job-8472 and press ⇧⌘L. Follow shows six matches in three sessions. The worker timed out and the next attempt delivered the invoice.</li>
 </ol></details>
 </section>
 <section class="band" id="install" aria-labelledby="install-title">
 <div class="wrap install">
   <div class="install-heading">
     <h2 id="install-title">Install on your Mac</h2>
-    <p>Beta 9.1 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
+    <p>Beta 10 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
     <p>No account required. Shurongo is open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. Encrypted backups can stay on your Mac or be uploaded manually with an optional account. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
   </div>
   <div id="brew">
@@ -234,20 +252,25 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
     <div class="command"><code>brew install --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy Homebrew install command" aria-live="polite">Copy</button></div>
     <p>If macOS blocks the first launch, see <a href="#safety">Open Anyway</a>.</p>
     <details>
+      <summary>Homebrew says the tap is untrusted?</summary>
+      <p><a href="https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb">Review the cask</a>. If you trust it, allow just this cask and repeat the install.</p>
+      <div class="command"><code>brew trust --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy cask trust command" aria-live="polite">Copy</button></div>
+    </details>
+    <details>
       <summary>Updating an existing install?</summary>
-      <p>Choose <strong>Shurongo → Check for Updates</strong>. Finish transfers and stop tunnels before restarting. To update in Terminal, quit Shurongo and run this command.</p>
+      <p>Finish transfers before leaving Beta 9.1. Older queues were held in memory. Save edits, stop tunnels and choose <strong>Shurongo → Check for Updates</strong>. To update in Terminal, quit Shurongo and run this command.</p>
       <div class="command"><code>brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
     </details>
   </div>
   <div id="dmg">
     <h3>Disk image or ZIP</h3>
     <ol>
-      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.9/Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
+      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
       <li>Verify the file in Terminal. Continue only if it reports <strong>OK</strong>.
         <details>
           <summary>Show SHA-256 commands</summary>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.9-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.10-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.10-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
         </details>
       </li>
       <li>Open the DMG or extract the ZIP. Drag <strong>Shurongo.app</strong> into <strong>Applications</strong>. Eject the disk image if you used one.</li>
@@ -262,8 +285,24 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
   </div>
 </div>
 </section>
+<section id="privacy" class="wrap changes">
+<div><strong>Security and privacy</strong><h2>Where does my data go?</h2>
+<p>Use SSH, Files and tunnels without signing up. Search runs on the terminal output already on your Mac. The app has no analytics SDK.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md">Review data handling and verify a download ↗</a></div>
+<div class="notes">
+<div><h3>On your Mac</h3><p>Projects and connection details live in local preferences. Saved SFTP passwords and S3 credentials use Keychain. Transfers can leave partial files at the destination.</p></div>
+<div><h3>When you share</h3><p>Share uses croc and may connect through public relays. Keep the transfer code private.</p></div>
+<div><h3>When you opt into backups</h3><p>Online backup uses Firebase. Shurongo encrypts backup data on your Mac. The service can see your account, backup size and timestamps.</p></div>
+</div>
+</section>
+<section id="story" class="wrap workflow">
+<h2>Why I built Shurongo</h2>
+<p>I’m a software engineer from Bangladesh. Every time I switched services, I had to piece together the same details. Which server? Which export folder? Which port did I use for the database?</p>
+<p>I built Projects to remember that setup and leave the decision to connect to me. Shurongo comes from <span lang="bn">সুড়ঙ্গ</span>, the Bangla word for tunnel.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/ROADMAP.md">See the roadmap ↗</a>
+</section>
 </main>
-<footer class="wrap"><span>Shurongo for macOS</span><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Guide</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/BETA.md">Release notes</a><a href="../LICENSE">MIT license</a><a href="https://github.com/ponickkhan/Shurongo/issues">Report an issue ↗</a></footer>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="#story">Story</a><a href="#privacy">Privacy</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Guide</a><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.10">Release notes</a><a href="../LICENSE">MIT license</a><a href="https://github.com/ponickkhan/Shurongo/issues/new/choose">Report an issue ↗</a></footer>
 <dialog aria-label="Shurongo preview"><button class="close" aria-label="Close preview">×</button>
 <img id="large" alt="" hidden>
 <video controls playsinline muted preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden></video>

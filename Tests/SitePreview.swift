@@ -56,6 +56,8 @@ for mode in ["dark","light"] {
     let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
     expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>0","Follow and brand "+mode)
+    expect("document.querySelector('.menu-panel img').src.endsWith('menu\(suffix).png') && document.querySelector('.menu-panel img').naturalWidth>0","tunnel panel "+mode)
+    expect("['story','privacy','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","launch sections "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
     expect("document.title==='decoded'","image decoding "+mode)
     for width in [1440,1100,760,390,320] {
@@ -78,7 +80,7 @@ for mode in ["dark","light"] {
     _ = js("document.querySelector('#watch').click()")
     expect("modal.open && !video.hidden && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
-    print("PASS "+mode+" site at five widths, hero, Follow, seven gallery images, zoom and tour link")
+    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, seven gallery images, zoom and tour link")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")

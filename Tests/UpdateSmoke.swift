@@ -87,7 +87,12 @@ import CryptoKit
         let patchFeed = try JSONSerialization.data(withJSONObject:[item(patch.tag,true),item(beta9.tag,true)])
         let availablePatch = try ReleaseVersion.newest(in:patchFeed,after:beta9)
         precondition(availablePatch == patch && patch.label.contains("Beta 9.1"))
-        precondition(patch < ReleaseVersion("v0.1.1-beta.10")!)
+        let ten = ReleaseVersion("v0.1.1-beta.10")!
+        precondition(patch < ten)
+        let tenFeed = try JSONSerialization.data(withJSONObject:[item(patch.tag,true),item(ten.tag,true)])
+        let offered = try ReleaseVersion.newest(in:tenFeed,after:patch)
+        precondition(offered == ten && ten.label == "0.1.1 Beta 10")
+        print("PASS Beta 9.1 recognizes the Beta 10 fixture without contacting GitHub")
         print("PASS Beta 9 discovers the Beta 9.1 security update")
         for bad in ["v1.0.0-beta.0","v1.0.0-beta.2/other","v1.1","v1.02.3","v0.1.0\n","v1.0.0-rc.1"] {
             precondition(ReleaseVersion(bad) == nil)

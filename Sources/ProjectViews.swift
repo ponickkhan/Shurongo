@@ -116,6 +116,7 @@ extension Tabs {
         guard let index = sessions.firstIndex(where:{ $0 === old }) else { return }
         let sibling = partner(old)
         let primary = sibling.flatMap { isSplitLead($0) ? $0 : nil }
+        let wasExpanded = expandedPane && (search.selectedPane === old || search.selectedPane === sibling)
         let wasSelected = selected == old.id.uuidString
         let pane = search.selectedPane
         let lead = lastTerminal
@@ -129,6 +130,7 @@ extension Tabs {
         if lead == old.id { lastTerminal = new.id }
         if focus || wasSelected { selected = (primary ?? new).id.uuidString }
         if focus || pane === old { search.restorePane(new) }
+        if wasExpanded && !expandedPane && sibling != nil { toggleExpandedPane() }
     }
     func repairPane(_ old:Session,host:Host) {
         guard old.closed else { return }
@@ -136,7 +138,7 @@ extension Tabs {
         if old.projectPane != nil { old.projectPane = next }
         install(Session(restoring:next),in:old,focus:true)
     }
-    func startPane(_ old:Session,catalog:ProjectCatalog,focus:Bool) throws -> Session {
+    func startPane(_ old:Session,catalog:ProjectCatalog,focus:Bool,resumeFolder:String? = nil) throws -> Session {
         guard old.closed,let pane = old.projectPane ?? old.dormant,sessions.contains(where:{ $0 === old }) else {
             throw Failure("The tab changed. Review it before connecting.")
         }
@@ -149,7 +151,7 @@ extension Tabs {
             guard let host = catalog.host(link) else {
                 throw Failure("This SSH host is missing or changed. Choose a saved host before connecting.")
             }
-            new = try Session(host:host,fromFile:link.fileStart)
+            new = try Session(host:host,fromFile:link.fileStart,resumeFolder:resumeFolder)
             ActivityLog.shared.record(.ssh,"Connecting",host.logTarget)
         }
         install(new,in:old,focus:focus)

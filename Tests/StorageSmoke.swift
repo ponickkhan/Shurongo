@@ -15,6 +15,14 @@ final class RangeFixture:URLProtocol {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!, mode = url.lastPathComponent
+        if mode == "denied" {
+            let response = HTTPURLResponse(url:url,statusCode:403,httpVersion:nil,
+                headerFields:["x-amz-request-id":"0123456789ABCDEF"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("<Error><Code>AccessDenied</Code><Message>private-output</Message></Error>".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let response = HTTPURLResponse(url:url,statusCode:mode == "ignored" ? 200 : mode == "busy" ? 503 : 206,
             httpVersion:nil,headerFields:["ETag":mode == "stale" ? "old" : "fresh",
                 "Content-Range":mode == "wrong" ? "bytes 0-3/8" : "bytes 2-5/8"])!
@@ -26,6 +34,47 @@ final class RangeFixture:URLProtocol {
 }
 
 @main struct StorageSmoke {
+    static func checkDiagnostics(_ location:Location) throws {
+        let transport = AWSTransport(protocolClass:RangeFixture.self)
+        let service = try S3Client(location,rangeTransport:transport)
+        do {
+            try service.request("DELETE",key:"denied",headers:["if-match":"\"original\""])
+            fatalError("Accepted rejected delete")
+        } catch let issue as S3RequestFailure {
+            precondition(issue.diagnostic == "DeleteObject · HTTP 403 · AccessDenied\nRequest ID 0123456789ABCDEF")
+            precondition(issue.guidance.contains("s3:DeleteObject") && issue.guidance.contains("s3:GetObject"))
+            precondition(!issue.localizedDescription.contains("private-output"))
+        }
+        let path = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:path) }
+        let request = URLRequest(url:URL(string:"https://example.invalid/denied")!)
+        let disk = try transport.send(request,path)
+        let range = try transport.sendRange(request,to:path,range:0..<1,size:1,tag:"v1",progress:{_ in},control:nil)
+        for response in [disk,range] {
+            let issue = S3RequestFailure(response,method:"GET",query:[:],headers:[:])
+            precondition(issue.diagnostic == "GetObject · HTTP 403 · AccessDenied\nRequest ID 0123456789ABCDEF")
+            precondition(!fm.fileExists(atPath:path.path))
+        }
+        for (status,code,hint) in [(403,"SignatureDoesNotMatch","signature"),(403,"InvalidAccessKeyId","access key ID"),
+                                  (400,"ExpiredToken","expired"),(403,"RequestTimeTooSkewed","date and time"),
+                                  (412,"PreconditionFailed","changed")] {
+            let xml = "<Error><Code>\(code)</Code><RequestId>ABCDEF0123456789</RequestId><Message>private-output</Message></Error>"
+            let response = AWSReply(status:status,data:Data(xml.utf8),region:nil,tag:nil)
+            let issue = S3RequestFailure(response,method:"DELETE",query:[:],headers:[:])
+            precondition(issue.guidance.contains(hint) && !issue.guidance.contains("s3:DeleteObject"))
+            precondition(issue.diagnostic == "DeleteObject · HTTP \(status) · \(code)\nRequest ID ABCDEF0123456789")
+        }
+        for body in ["","<Error><Code>private-output</Code></Error>",
+                     "<Error><Message><Code>AccessDenied</Code></Message></Error>",
+                     "<Error><Code>AccessDenied</Code><Code>other</Code></Error>",
+                     "<!DOCTYPE Error><Error><Code>AccessDenied</Code></Error>",
+                     "<Error><Code>AccessDenied</Code></Error>"+String(repeating:" ",count:65536)] {
+            let response = AWSReply(status:403,data:Data(body.utf8),region:nil,tag:nil,requestID:"private-output\n")
+            let issue = S3RequestFailure(response,method:"DELETE",query:[:],headers:[:])
+            precondition(issue.diagnostic == "DeleteObject · HTTP 403" && issue.guidance.contains("unknown"))
+        }
+        print("PASS S3 error codes, request IDs, redaction, unknown denial and streamed error bodies")
+    }
     static func main() throws {
         let keys = SessionKeys(access:"fixture-id",secret:"fixture-only")
         let signed = try Signing.sign("GET",base:URL(string:"https://examplebucket.s3.amazonaws.com")!,path:"/test.txt",query:[:],service:"s3",region:"us-east-1",keys:keys,body:Data(),headers:["range":"bytes=0-9"],timestamp:"20130524T000000Z")
@@ -35,6 +84,7 @@ final class RangeFixture:URLProtocol {
         let result = try p.resolve("demo",env:[:])
         precondition(result.0.access == "test" && result.1 == "us-west-2")
         let location = try Location.s3("s3://example-bucket/Team/",credentials:keys)
+        try checkDiagnostics(location)
         let probe = try S3Client(location) { req,out in
             precondition(out == nil && req.httpMethod == "GET")
             let query = URLComponents(url:req.url!,resolvingAgainstBaseURL:false)!.queryItems!
@@ -258,6 +308,27 @@ final class RangeFixture:URLProtocol {
         func reply(_ xml:String = "",_ status:Int = 200,region:String? = nil) -> AWSReply {
             AWSReply(status:status,data:Data(xml.utf8),region:region,tag:"\"etag\"")
         }
+        let namesClient = try S3Client(location) { req,_ in
+            if req.url!.query?.contains("list-type") == true {
+                if req.url!.query?.contains("prefix=raw") == true {
+                    return reply("<ListBucketResult><Contents><Key>raw/a+b%20</Key></Contents></ListBucketResult>")
+                }
+                return reply("""
+                    <ListBucketResult><EncodingType>url</EncodingType>
+                    <CommonPrefixes><Prefix>Team%2Fmy+files%2F</Prefix></CommonPrefixes>
+                    <Contents><Key>Team%2F%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE+test.txt</Key></Contents>
+                    <Contents><Key>Team%2Fa%2Bb%2520</Key></Contents></ListBucketResult>
+                    """)
+            }
+            precondition(req.url!.absoluteString.hasSuffix("/Team/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE%20test.txt"))
+            return reply()
+        }
+        let decoded = try namesClient.list("Team/")
+        let raw = try namesClient.list("raw/")
+        precondition(decoded.map(\.name) == ["my files","বাংলা test.txt","a+b%20"])
+        precondition(raw.map(\.name) == ["a+b%20"])
+        _ = try namesClient.request(key:"Team/" + decoded[1].name)
+        print("PASS S3 listing to GET with Bengali filename, spaces, literal plus and unencoded keys")
         let s3 = try S3Client(location) { req,output in
             let query = req.url!.query ?? ""
             if query.contains("GetCallerIdentity") { return reply("<Response><Account>123</Account></Response>") }

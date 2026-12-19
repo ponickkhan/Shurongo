@@ -286,14 +286,48 @@ extension Host {
 
 // Transient form input only. Passwords must never become part of Host or Location.
 struct FileLogin {
-    var server = ""
-    var username = ""
-    var port = ""
-    var usePassword = true
-    var password = ""
+    var server = "" { didSet { checkEdit(boundServer,server) } }
+    var username = "" { didSet { checkEdit(boundUser,username) } }
+    var port = "" { didSet { checkEdit(boundPort,port) } }
+    var usePassword = true {
+        didSet { if usePassword != oldValue { password = ""; remember = false } }
+    }
+    var password = "" {
+        didSet {
+            passwordCleared = false
+            if oldValue.isEmpty && !password.isEmpty { bindPassword() }
+        }
+    }
     var remember = false
     var localFolder = ""
+    private(set) var passwordCleared = false
+    private var boundServer:String?
+    private var boundUser:String?
+    private var boundPort:String?
+
+    init(server:String = "",username:String = "",port:String = "",password:String = "") {
+        self.server = server
+        self.username = username
+        self.port = port
+        self.password = password
+        if !password.isEmpty { bindPassword() }
+    }
+    // A field that was blank when the password was typed can still be filled
+    // one character at a time. Once submitted, protect the entire destination,
+    // including a blank port (the default), even after a connection test.
+    private mutating func bindPassword(submitted:Bool = false) {
+        boundServer = submitted || !server.isEmpty ? server : nil
+        boundUser = submitted || !username.isEmpty ? username : nil
+        boundPort = submitted || !port.isEmpty ? port : nil
+    }
+    private mutating func checkEdit(_ bound:String?,_ value:String) {
+        if !password.isEmpty,let bound,bound != value {
+            password = ""
+            passwordCleared = true
+        }
+    }
     mutating func load(_ location:Location) {
+        password = ""
         let host = Host(address:location.account)
         server = host.hostname
         username = host.username
@@ -305,7 +339,7 @@ struct FileLogin {
             throw Failure("Enter a password without line breaks or control characters.")
         }
     }
-    func resolve(_ location:Location) throws -> Location {
+    mutating func resolve(_ location:Location) throws -> Location {
         var host = Host()
         var address = server.trimmingCharacters(in:.whitespacesAndNewlines)
         if address.lowercased().hasPrefix("sftp://") { address = String(address.dropFirst(7)) }
@@ -313,7 +347,10 @@ struct FileLogin {
         try host.setEndpoint(address,username:username,port:port)
         if usePassword {
             guard !host.username.isEmpty else { throw Failure("Enter the SFTP username.") }
-            if !password.isEmpty { try Self.validatePassword(password) }
+            if !password.isEmpty {
+                try Self.validatePassword(password)
+                bindPassword(submitted:true)
+            }
         }
         var result = location
         result.fileLink = nil

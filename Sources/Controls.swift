@@ -337,9 +337,7 @@ struct TerminalStatus:View {
                 }.popover(isPresented:$snippets) { Snippets(session:session) }
             }
             if session.closed {
-                RowAction("Reconnect to "+session.title,"arrow.clockwise",size:25) {
-                    tabs.restart(session,focus:true)
-                }.foregroundStyle(Ink.mint)
+                ReconnectControl(session:session)
             } else if session.canEndSSH { EndSSHButton(session:session) }
         }.font(.system(size:12)).foregroundStyle(Ink.quiet)
             .padding(.horizontal,11).frame(height:34).background(Ink.bar)

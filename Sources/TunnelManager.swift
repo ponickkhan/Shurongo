@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+enum TunnelEvent:Equatable {
+    case connected, interrupted, restored, stopped, attention(TunnelIssue)
+}
+
 enum TunnelIssue:String {
     case login = "Sign in from Port forwarding"
     case trust = "Review the SSH host fingerprint"
@@ -80,10 +84,11 @@ enum TunnelIssue:String {
         }
     }
     var active:Bool { child != nil || recovering }
+    var isStopping:Bool { stopping || child?.phase == .stopping }
     var running:Bool { child?.phase == .running && !stopping }
     var needsReply:Bool { child?.needsReply == true && !background }
     var status:String {
-        if stopping || child?.phase == .stopping { return "Stopping…" }
+        if isStopping { return "Stopping…" }
         if needsReply { return "Sign in" }
         if attention != nil { return "Attention" }
         if running { return "SSH connected" }
@@ -108,6 +113,7 @@ enum TunnelIssue:String {
     private var quitting = false
     private static let delays:[Double] = [2,5,10,20,30]
     @ObservationIgnored var changed:()->Void = {}
+    @ObservationIgnored var event:(UUID,TunnelEvent)->Void = { _,_ in }
     @ObservationIgnored var saved:()->[Tunnel] = Tunnel.saved
     @ObservationIgnored var hosts:()->[Host] = Host.saved
     @ObservationIgnored var recordUse:(UUID)->Void = { id in
@@ -189,11 +195,13 @@ enum TunnelIssue:String {
         switch phase {
         case .running:
             clearCheck(entry)
+            let restored = entry.recovering
             if !entry.connected { recordUse(entry.tunnel.id) }
             entry.connected = true
             entry.attempt = 0
             entry.recovering = false
             log(entry,"SSH tunnel connected",.success)
+            event(entry.tunnel.id,restored ? .restored : .connected)
         case .stopping:
             clearCheck(entry)
         case .failed,.stopped:
@@ -202,6 +210,7 @@ enum TunnelIssue:String {
             if entry.stopping || quitting {
                 runs.removeValue(forKey:entry.tunnel.id)
                 log(entry,"Tunnel stopped",.stopped)
+                if !quitting && entry.connected { event(entry.tunnel.id,.stopped) }
             } else if let denied = entry.denied {
                 fail(entry,denied)
             } else if phase == .stopped {
@@ -211,6 +220,7 @@ enum TunnelIssue:String {
                 let reason = TunnelIssue.classify(child.message)
                 if reason == .network,entry.connected,entry.tunnel.reconnect == true {
                     if entry.attempt >= Self.delays.count { fail(entry,.exhausted); return }
+                    if !entry.recovering { event(entry.tunnel.id,.interrupted) }
                     entry.recovering = true
                     log(entry,"SSH transport lost",.failed)
                     schedule(entry)
@@ -224,6 +234,7 @@ enum TunnelIssue:String {
         entry.attention = reason
         entry.recovering = false
         log(entry,"Tunnel needs attention",.failed)
+        event(entry.tunnel.id,.attention(reason))
         changed()
     }
     private func cancelRetry(_ entry:TunnelRun) {
@@ -288,6 +299,7 @@ enum TunnelIssue:String {
         else {
             runs.removeValue(forKey:id)
             log(entry,"Tunnel stopped",.stopped)
+            if !quitting && entry.connected && entry.attention == nil { event(id,.stopped) }
         }
         changed()
     }

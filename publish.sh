@@ -50,6 +50,8 @@ def commit_files(directory,paths,message):
 require(sys.argv[1:] in ([],['--check']), 'Usage: bash publish.sh [--check]')
 tag=re.search(r'ShurongoReleaseTag</key><string>(v[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?)</string>',Path('build.sh').read_text())[1]
 version=tag[1:]
+title=Path('BETA.md').read_text().splitlines()[0].removeprefix('# ').strip()
+require(title.startswith('Shurongo ') and version in Path('BETA.md').read_text(),'Review BETA.md title and version.')
 filename=f'Shurongo-{version}-macOS-universal.zip'
 archive=Path('dist')/filename
 dmg=archive.with_suffix('.dmg')
@@ -88,6 +90,8 @@ with tempfile.TemporaryDirectory() as work:
         require(href.startswith(('https://','#')) or (pages/href).is_file(),'Missing site file '+href)
     downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"',html))
     require(downloads=={a.name for a in assets if a.suffix!='.sig'},'Check landing page download URLs.')
+    require(f'href="{site}"' in Path('README.md').read_text() and f'content="{site}"' in html,'Check the website links.')
+    require(site in get('bash','scripts/github-about.sh','--preview'),'Check the GitHub About homepage.')
     for name in ['style.css','install.js']:
         require((pages/name).read_text().strip() in html,'Refresh the inline copy of '+name)
     for anchor in re.findall(r'href="#([^"]+)"',html):
@@ -165,7 +169,7 @@ with tempfile.TemporaryDirectory() as work:
     require(git('rev-parse',tag)==commit,'Local tag mismatch.')
     run('git','push','--atomic','origin',commit+':refs/heads/main','refs/tags/'+tag)
     if sp.run(['gh','release','view',tag,'-R',repo],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
-        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title',('Shurongo Beta 9.1 for macOS' if tag=='v0.1.1-beta.9' else 'Shurongo '+version+' for macOS'),'--notes-file',tmp/'notes')
+        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title',title+' for macOS','--notes-file',tmp/'notes')
     status=json.loads(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease,assets'))
     require(status['isPrerelease'] and not status['isDraft'],'Check the prerelease status on GitHub before retrying.')
     existing={asset['name'] for asset in status['assets']}
@@ -199,6 +203,8 @@ with tempfile.TemporaryDirectory() as work:
     for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
     commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
     run('git','push','origin','HEAD:gh-pages',cwd=checkout)
+    print('Updating GitHub About, website and topics…')
+    run('bash','scripts/github-about.sh','--apply')
     # Check the actual URLs visitors receive, including both theme variants.
     from concurrent.futures import ThreadPoolExecutor
     waiting={p.name:digest(p) for p in pages.iterdir() if p.name!='.nojekyll'}

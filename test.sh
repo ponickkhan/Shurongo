@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 mkdir -p build
 export CLANG_MODULE_CACHE_PATH="$PWD/build/modules"
 clang -c Sources/PTY.c -o build/PTY-test.o
-common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,TextFile,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun,VaultKeychain}.swift)
+common=(-import-objc-header Sources/PTY.h build/PTY-test.o -parse-as-library Sources/{Storage,FolderTransfer,TextFile,SFTP,SSHIdentity,S3Access,AWS,Host,Shell,SSHRun,VaultKeychain}.swift)
 compiler=$(swiftc --version 2>&1)
 suite() {
   local output="build/$1" start=$SECONDS key
@@ -56,8 +56,10 @@ finally:
 PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
+suite signing-policy -suppress-warnings -D SIGNING_POLICY_TEST Tools/SignUpdate.swift
 suite pty-lifecycle -D TESTING "${common[@]}" Tests/PTYLifecycle.swift
-suite project-smoke -D PROJECT_TEST -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift
+suite folder-smoke -D TESTING "${common[@]}" Tests/FolderSmoke.swift
+suite project-smoke -D TESTING -D PROJECT_TEST -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift Tests/RecoverySmoke.swift
 suite search-smoke -parse-as-library Sources/SessionSearch.swift Sources/TerminalMount.swift Tests/SearchWorkspaceSmoke.swift
 if command -v node >/dev/null; then
   node Tests/SessionSearch.js

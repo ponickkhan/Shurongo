@@ -44,10 +44,58 @@ import Darwin
         waitFor { !pane.loading }
         precondition(pane.location.provider == .local && pane.previous.isEmpty)
         let server = Host(address:"fixture.invalid",port:"2222",forwarding:Forward(listen:"15432",port:"5432"),filesFolder:local.path,terminalFolder:"/tmp")
+        // Use a real local OpenSSH SFTP child, with an accelerated idle interval.
+        // No TCP, saved credentials, remote login or system idle settings.
+        do {
+            let login = try FileLink(server)
+            defer { login.run.stop() }
+            waitFor { login.run.phase == .running }
+            let cache = SFTPIdleChannel(interval:0.08)
+            login.idle = cache
+            var folder = remote
+            folder.fileLink = login
+            let first = ListingControl()
+            _ = try folder.list(control:first)
+            guard let process = cache.idleProcess,let before = cache.lastRequest else { fatalError("No idle channel") }
+            first.cancel()
+            waitFor { (cache.lastRequest ?? 0) >= before+3 }
+            precondition(cache.idleProcess === process && process.isRunning)
+            let gate = DownloadControl()
+            do {
+                let client = try SFTP(folder)
+                try client.bind(gate)
+                precondition(cache.idleProcess == nil)
+                Thread.sleep(forTimeInterval:0.2)
+                try client.checkFolder(local.path)
+                precondition(cache.idleProcess == nil)
+            }
+            gate.set(paused:false,cancel:true)
+            precondition(cache.idleProcess === process && process.isRunning)
+            _ = try folder.list()
+            precondition(cache.idleProcess === process)
+            let active = ListingControl()
+            do {
+                let client = try SFTP(folder,listing:active)
+                active.cancel()
+                withExtendedLifetime(client) { precondition(cache.idleProcess == nil) }
+            }
+            waitFor { !process.isRunning }
+            precondition(cache.idleProcess == nil)
+            _ = try folder.list()
+            guard let other = cache.idleProcess else { fatalError("Fresh subsystem unavailable") }
+            precondition(other !== process)
+            other.terminate()
+            waitFor { !other.isRunning && cache.idleProcess == nil }
+            Thread.sleep(forTimeInterval:0.2)
+            precondition(cache.idleProcess == nil)
+            cache.close()
+        }
+        print("PASS SFTP idle probes reuse one OpenSSH child, isolate cancellations and never reconnect after failure")
         try pane.browse(server)
         waitFor { !pane.loading }
         precondition(pane.error.isEmpty && pane.location.sftpPort == 2222 && pane.location.path == local.path)
         precondition(pane.rows.map(\.name) == ["local.txt"])
+        guard let paneProcess = pane.location.fileLink?.idle?.idleProcess else { fatalError("No pane channel") }
         let session = pane.location.fileLink!.run
         let socket = pane.location.fileLink!.socket
         let serialized = try JSONEncoder().encode(pane.location)
@@ -59,7 +107,9 @@ import Darwin
         pane.disconnect()
         waitFor { !pane.loading }
         precondition(pane.location.fileLink == nil && pane.location.provider == .local)
-        withExtendedLifetime(child) { precondition(session.phase == .running) }
+        waitFor { !paneProcess.isRunning }
+        withExtendedLifetime(child) { precondition(session.phase == .running && child.fileLink?.idle == nil) }
+        print("PASS closing pane ends SFTP keepalive while an editor retains the login")
         try pane.browse(server)
         let other = pane.location.fileLink!.run
         pane.disconnect()
@@ -70,7 +120,59 @@ import Darwin
         precondition(events.first?.outcome == .stopped && events.allSatisfy { !$0.target.contains(local.path) })
         print("PASS SFTP browser activity events and local path exclusion")
         print("PASS saved SSH host opens SFTP in selected folder, attached transfer retains login, disconnect cancels pending authentication")
-        let form = FileLogin(server:"fixture.invalid",username:"demo",port:"2222",password:"temporary value")
+        // Model a server ending an already listed pane. Match both an empty
+        // folder and a populated one, and refresh through a new authenticated link.
+        do {
+            let root = local.appendingPathComponent("snapshot")
+            let nested = root.appendingPathComponent("child")
+            try fm.createDirectory(at:nested,withIntermediateDirectories:true)
+            defer { try? fm.removeItem(at:root) }
+            let browser = Browser(local.path)
+            try browser.browse(server,folder:root.path)
+            waitFor { browser.ready }
+            let original = browser.location
+            let listingDate = browser.lastListing
+            let child = browser.rows.first!
+            browser.selectItems()
+            original.fileLink!.run.stop()
+            waitFor { browser.showingSnapshot && !browser.loading }
+            precondition(!browser.ready && browser.canBrowse && browser.rows == [child])
+            precondition(browser.selection == [child.id] && browser.lastListing == listingDate)
+            precondition(!browser.sessionDetail.isEmpty && !browser.sessionDetail.contains(local.path))
+            browser.refreshAfterTransfer(original,highlight:nil)
+            RunLoop.current.run(until:Date().addingTimeInterval(0.2))
+            precondition(browser.location == original && browser.showingSnapshot && !browser.loading)
+            browser.openFolder(child)
+            let fresh = browser.location.fileLink
+            browser.refresh()
+            precondition(fresh !== original.fileLink && browser.location.fileLink === fresh)
+            waitFor { browser.ready && browser.location.path == nested.path }
+            precondition(browser.rows.isEmpty && browser.lastListing != nil && browser.selection.isEmpty)
+            fresh!.run.stop()
+            waitFor { browser.showingSnapshot }
+            precondition(browser.rows.isEmpty && !browser.ready)
+            browser.history(back:true)
+            waitFor { browser.ready && browser.location.path == root.path }
+            precondition(browser.location.fileLink !== fresh && browser.rows == [child])
+            browser.location.fileLink!.run.stop()
+            waitFor { browser.showingSnapshot }
+            try fm.removeItem(at:nested)
+            try Data().write(to:nested)
+            browser.openFolder(child)
+            waitFor { browser.ready && browser.refreshNote != nil }
+            precondition(browser.location.path == root.path && !browser.rows[0].folder)
+            browser.refreshNote = nil
+            browser.location.fileLink!.run.stop()
+            waitFor { browser.showingSnapshot }
+            browser.disconnect()
+            waitFor { browser.ready }
+            precondition(browser.location.provider == .local && browser.lastListing == nil && browser.sessionDetail.isEmpty)
+        }
+        print("PASS idle listing retained, on-demand child and history login, stale folder rejection, empty folder and disconnect")
+        var form = FileLogin(server:"fixture.invalid",port:"2222")
+        form.password = "temporary value"
+        for character in "demo" { form.username.append(character) }
+        precondition(form.password == "temporary value" && !form.passwordCleared)
         let fileSite = try form.resolve(Location(provider:.sftp,path:local.path))
         try pane.browseSFTP(fileSite,name:"Test SFTP",password:form.password)
         waitFor { !pane.loading }
@@ -83,8 +185,20 @@ import Darwin
         pane.load(pane.location,reset:false)
         waitFor { !pane.loading }
         precondition(pane.ready && pane.location.fileLink?.run === authenticated)
+        let snapshot = pane.rows
+        pane.filter = "local"
+        authenticated.stop()
+        waitFor { pane.showingSnapshot }
+        pane.refresh()
+        let replacement = pane.location.fileLink!.run
+        waitFor { replacement.passwordPrompt }
+        precondition(replacement !== authenticated && pane.rows == snapshot && pane.showingSnapshot && !pane.ready)
+        replacement.reply(form.password)
+        waitFor { pane.ready }
+        precondition(pane.shown.map(\.name) == ["local.txt"] && !pane.showingSnapshot && pane.filter == "local")
+        print("PASS SFTP password reconnect keeps listing during prompt without replaying a one-time password")
         pane.disconnect()
-        waitFor { !pane.loading && authenticated.phase == .stopped }
+        waitFor { !pane.loading && replacement.phase == .stopped }
         precondition(pane.location.provider == .local && pane.location.path == local.path)
         print("PASS password-only SFTP pane login, local OpenSSH listing, session reuse and disconnect")
         let listing = ListingControl()
@@ -106,6 +220,29 @@ import Darwin
         run.stop()
         run.stop()
         waitFor { run.phase == .stopped }
+        // A first-use fingerprint challenge precedes the password prompt.
+        // Trust must not consume the password, and cancelling must never read it.
+        let firstVisit = "printf 'The authenticity of host cannot be established.\\nED25519 key fingerprint is SHA256:fixture.\\nAre you sure you want to continue connecting (yes/no/[fingerprint])? '; read answer; test \"$answer\" = yes || exit 1; "
+        let declinedTrust = try SSHRun(password:{ fatalError("Password requested before trust") },account:"qa@127.0.0.1",fixture:{ _ in
+            ["/bin/sh","-c",firstVisit+"exit 1"]
+        })
+        waitFor { declinedTrust.confirmHost }
+        precondition(declinedTrust.passwordPendingTrust && !declinedTrust.secretPrompt)
+        declinedTrust.stop()
+        waitFor { declinedTrust.phase == .stopped }
+        precondition(!declinedTrust.passwordPendingTrust)
+        var fills = 0
+        let trusted = try SSHRun(password:{ fills += 1; return "fixture only" },account:"qa@127.0.0.1",fixture:{ token in
+            ["/bin/sh","-c",firstVisit+"printf 'Warning: Permanently added the test host.\\n'; stty -echo; printf \"qa@127.0.0.1's password: \"; read value; test \"$value\" = 'fixture only' || exit 1; stty echo; printf %s "+token+"; exec /bin/sleep 20"]
+        })
+        waitFor { trusted.confirmHost }
+        precondition(trusted.passwordPendingTrust && trusted.message.contains("SHA256:fixture") && fills == 0)
+        trusted.reply("yes")
+        waitFor { trusted.phase == .running }
+        precondition(fills == 1 && !trusted.needsReply && !trusted.passwordPendingTrust && trusted.passwordIssue.isEmpty)
+        trusted.stop()
+        waitFor { trusted.phase == .stopped }
+        print("PASS SFTP trust shows the fingerprint first, cancel skips password access and trust fills exactly once")
         var fetches = 0
         var replacements:[String] = []
         let fileLogin = try SSHRun(password:{ fetches += 1; return "temporary value" },account:"demo@fixture.invalid",replace:{ replacements.append($0) },fixture:{ token in

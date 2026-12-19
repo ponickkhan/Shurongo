@@ -21,7 +21,9 @@ RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
     'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',
     'service token': rb'(?:gh[pousr]_|github_pat_|glpat-|xox[baprs]-|sk-(?:proj-)?|AIza)[A-Za-z0-9_-]{20,}',
-    'embedded login': rb'(?i)(?:https?|ssh|sftp|postgres|mysql)://[^\s/:@]+:[^\s/@]+@',
+    # A NUL terminates a compiled string. Never join a scheme literal to
+    # unrelated strings or machine code in the next part of a binary.
+    'embedded login': rb'(?i)(?:https?|ssh|sftp|postgres|mysql)://[^\x00\s/:@]+:[^\x00\s/@]+@',
     'secret assignment': rb'''(?i)\b(?:aws_secret_access_key|aws_session_token|api[_-]?key|token|password|passphrase|secret)\s*[:=]\s*["']?[A-Za-z0-9+/._=-]{24,}''',
     'bearer token': rb'(?i)Bearer [A-Za-z0-9_.+/=-]{20,}',
     'user directory': rb'/(?:Users|home)/[^\s/]+/|/(?:private/)?var/(?:folders)/[a-z0-9]{2}/',

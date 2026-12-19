@@ -1,22 +1,42 @@
 #include <util.h>
 #include <unistd.h>
 #include <signal.h>
+#include <spawn.h>
+#include <errno.h>
 #include <sys/ioctl.h>
 
-// Construct arguments and environment before fork. No Swift runtime work in the child.
+// Build the file actions before forkpty. SETEXEC keeps the controlling TTY,
+// process group and PID. The kernel closes everything except the PTY stdio.
 int start_terminal(int *master, char **args, char **env, const char *directory, int cols, int rows) {
     struct winsize size = { .ws_row = rows, .ws_col = cols };
-    // Determine the process descriptor limit before entering the forked child.
-    long limit = sysconf(_SC_OPEN_MAX);
-    if (limit < 3) return -1;
-    pid_t pid = forkpty(master, NULL, NULL, &size);
-    if (pid == 0) {
-        for (long fd = 3; fd < limit; ++fd) close((int)fd);
-        signal(SIGPIPE, SIG_DFL);
-        if (chdir(directory) != 0) _exit(126);
-        execve(args[0], args, env);
-        _exit(127);
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawnattr_init(&attr);
+    if (error) { errno = error; return -1; }
+    error = posix_spawn_file_actions_init(&actions);
+    if (error) {
+        posix_spawnattr_destroy(&attr);
+        errno = error;
+        return -1;
     }
+    error = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETEXEC | POSIX_SPAWN_CLOEXEC_DEFAULT);
+    for (int fd = STDIN_FILENO; !error && fd <= STDERR_FILENO; ++fd)
+        error = posix_spawn_file_actions_addinherit_np(&actions, fd);
+
+    pid_t pid = -1;
+    if (!error) {
+        pid = forkpty(master, NULL, NULL, &size);
+        if (pid == 0) {
+            signal(SIGPIPE, SIG_DFL);
+            if (chdir(directory) != 0) _exit(126);
+            posix_spawn(NULL, args[0], &actions, &attr, args, env);
+            _exit(127);
+        }
+        if (pid < 0) error = errno;
+    }
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attr);
+    if (error) errno = error;
     return pid;
 }
 void resize_terminal(int master, int cols, int rows) {

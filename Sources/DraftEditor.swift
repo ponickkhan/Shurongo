@@ -25,6 +25,7 @@ import UniformTypeIdentifiers
     private var ready = false
 
     static func open(_ pane:Browser,_ entry:Entry? = nil,external:Bool = false) {
+        guard pane.ready else { return }
         let editor = DraftEditor(pane,entry)
         editors[ObjectIdentifier(editor)] = editor
         editor.window.makeKeyAndOrderFront(nil)

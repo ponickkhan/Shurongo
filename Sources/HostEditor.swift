@@ -203,6 +203,22 @@ struct EndSSHButton:View {
     }
 }
 
+struct ReconnectControl:View {
+    @EnvironmentObject var tabs:Tabs
+    @ObservedObject var session:Session
+    var body:some View {
+        if let path = session.lastLoginFolder {
+            Menu {
+                Button("Reconnect normally") { tabs.restart(session,focus:true) }
+                Button("Reconnect in " + path.safeDisplay) { tabs.restart(session,focus:true,reuseFolder:true) }
+            } label: { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }
+                .menuStyle(.borderlessButton).fixedSize().help("Reconnect to "+session.title)
+        } else {
+            RowAction("Reconnect to "+session.title,"arrow.clockwise",size:24) { tabs.restart(session,focus:true) }.foregroundStyle(Ink.mint)
+        }
+    }
+}
+
 struct SessionControls:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var session:Session
@@ -214,7 +230,7 @@ struct SessionControls:View {
             Text(session.label).foregroundStyle(session.phase.color).lineLimit(1)
             Spacer(minLength:4)
             if session.closed {
-                RowAction("Reconnect to "+session.title,"arrow.clockwise",size:24) { tabs.restart(session,focus:true) }.foregroundStyle(Ink.mint)
+                ReconnectControl(session:session)
             } else if session.canEndSSH {
                 EndSSHButton(session:session)
             }
@@ -235,7 +251,6 @@ struct FileLoginForm:View {
                 labeled("Port","22",$login.port).frame(width:86)
             }
             ChoiceStrip("Authentication",$login.usePassword,[true,false]) { $0 ? "Password" : "SSH key or agent" }
-                .onChange(of:login.usePassword) { _,_ in login.password = ""; login.remember = false }
             HStack(alignment:.top,spacing:12) {
                 labeled("Username",login.usePassword ? "Server account" : "Default SSH user",$login.username)
                 if login.usePassword {
@@ -247,6 +262,10 @@ struct FileLoginForm:View {
                 }
             }
             if login.usePassword {
+                if login.passwordCleared {
+                    Text("The destination changed. Enter the password for this account.")
+                        .font(.callout).foregroundStyle(Ink.warning)
+                }
                 if saving {
                     Toggle("Remember password in macOS Keychain",isOn:$login.remember)
                     if copying && login.password.isEmpty {
@@ -258,7 +277,8 @@ struct FileLoginForm:View {
                         Text("The password will only be used for Save & Connect.").font(.callout).foregroundStyle(Ink.quiet)
                     }
                 } else {
-                    Text("Your password is used for this connection only.").font(.callout).foregroundStyle(Ink.quiet)
+                    Text("One-time login. To remember your password, save an SFTP connection in Connections and enable Remember password.")
+                        .font(.callout).foregroundStyle(Ink.quiet)
                 }
             } else {
                 IdentityPicker(selected:$location.identityID)
@@ -280,7 +300,6 @@ struct FileLoginForm:View {
                 }
             }
         }.padding(14).surface()
-        .onChange(of:[login.server,login.port,login.username]) { _,_ in login.password = "" }
     }
     private func caption(_ title:String) -> some View {
         Text(title).font(.system(size:13,weight:.medium)).foregroundStyle(Ink.quiet)
