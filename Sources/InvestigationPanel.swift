@@ -56,167 +56,228 @@ struct AgentsPage: View {
         return row
     }
 
+    private var recent: [InvestigationRecord] {
+        Array(model.records.lazy.filter { $0.project == item.id && $0.client == client.title }.prefix(3))
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:18) {
-            HStack(spacing:10) {
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Agents").pageTitle().accessibilityAddTraits(.isHeader)
-                    Text(item.name).foregroundStyle(Ink.quiet).lineLimit(1)
-                }
+        VStack(alignment:.leading,spacing:0) {
+            header
+            HStack(spacing:12) {
+                AgentTabs(selection:$client).disabled(model.busy)
                 Spacer()
-                Button { history = true } label: {
-                    Label("Run history",systemImage:"clock.arrow.circlepath")
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint).padding(.trailing,8)
-                Button { tabs.openAgentLog() } label: {
-                    Label("Audit trail",systemImage:"list.bullet.rectangle")
-                }.buttonStyle(ActionStyle(primary:false)).help("Open this project in Activity log")
-            }
-            ScrollView {
-                VStack(alignment:.leading,spacing:22) {
-                    HStack {
-                        Picker("Agent",selection:$client) {
-                            ForEach(InvestigationClient.Kind.allCases,id:\.rawValue) { kind in
-                                Text(kind.title).tag(kind)
-                            }
-                        }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
-                            .disabled(model.busy).help("Choose an agent to run or configure")
-                        Button { tabs.showMCPSettings = true } label: {
-                            HStack(spacing:8) {
-                                MCPIndicator(status:model.mcpStatus(item.id,client))
-                                Image(systemName:"slider.horizontal.3").foregroundStyle(Ink.mint)
-                            }.padding(.horizontal,10).frame(height:30).surface(8,color:Ink.field)
-                        }.buttonStyle(.plain).help("MCP settings for this project")
-                            .accessibilityLabel("MCP settings · " + client.title + " · " + model.mcpStatus(item.id,client).rawValue)
-                            .accessibilityIdentifier("agents.mcpSettings")
-                        Spacer()
-                        Label("Disposable SSH lab",systemImage:"lock.shield")
-                            .font(.callout).foregroundStyle(Ink.quiet)
-                    }
-                    if !enabled {
-                        HStack {
-                            Text("MCP is off for \(client.title) in this project. Your rules are saved.")
-                            Spacer()
-                            Button("MCP settings…") { tabs.showMCPSettings = true }.buttonStyle(.plain).foregroundStyle(Ink.mint)
-                        }.font(.callout).foregroundStyle(Ink.quiet)
-                    }
-                    if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
-                    VStack(alignment:.leading,spacing:11) {
-                        HStack {
-                            Text("Operations").font(.headline)
-                            Spacer()
-                            Text("5 min per run · Saved connections excluded")
-                                .font(.callout).foregroundStyle(Ink.quiet)
+                Label("Disposable SSH lab",systemImage:"lock.shield")
+                Rectangle().fill(Ink.line).frame(width:1,height:13)
+                Label("5 min limit",systemImage:"timer")
+            }.font(.callout).foregroundStyle(Ink.quiet)
+                .background(alignment:.bottom) { Rectangle().fill(Ink.line).frame(height:1) }
+                .padding(.top,14)
+            GeometryReader { area in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:16) {
+                        if !enabled {
+                            HStack {
+                                Text("MCP is off for \(client.title). Your project rules are saved.")
+                                Spacer()
+                                Button("MCP settings…") { tabs.showMCPSettings = true }
+                                    .buttonStyle(.plain).foregroundStyle(Ink.mint)
+                            }.font(.callout).foregroundStyle(Ink.quiet)
                         }
-                        VStack(spacing:0) {
-                            ForEach(AgentOperation.allCases,id:\.self) { operation in
-                                if operation != .health { DirectoryDivider() }
-                                operationRow(operation)
-                            }
-                        }.directoryPanel()
-                    }
-                    permissions
-                }.padding(.vertical,4)
-            }.scrollBounceBehavior(.basedOnSize)
-        }.pageInsets().frame(maxWidth:1040).frame(maxWidth:.infinity).background(Ink.canvas)
+                        if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
+                        HStack(alignment:.top,spacing:area.size.width < 820 ? 22 : 34) {
+                            VStack(alignment:.leading,spacing:0) {
+                                Text("Operations").font(.system(size:17,weight:.semibold)).frame(height:30)
+                                    .accessibilityAddTraits(.isHeader)
+                                ForEach(AgentOperation.allCases,id:\.self) { operation in
+                                    operationRow(operation)
+                                    Rectangle().fill(Ink.line).frame(height:1)
+                                }
+                                recentRuns.padding(.top,25)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                            VStack(alignment:.leading,spacing:15) {
+                                permissions
+                                HStack(alignment:.top,spacing:8) {
+                                    Image(systemName:"lock").foregroundStyle(Ink.quiet)
+                                    Text("Saved connections stay private. Filtered lab results may go to the AI provider.")
+                                        .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+                                }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
+                            }.frame(width:min(350,max(278,area.size.width*0.355)))
+                        }
+                    }.padding(.top,24).padding(.bottom,20).padding(.horizontal,2)
+                }.scrollBounceBehavior(.basedOnSize)
+            }
+        }.padding(.horizontal,30).padding(.top,26).frame(maxWidth:1100)
+            .frame(maxWidth:.infinity).background(Ink.canvas)
         #if OLONGHON_DIALOG_TEST
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("test.openHistory"))) { _ in history = true }
         #endif
         .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
     }
 
-    private func operationRow(_ operation:AgentOperation) -> some View {
-        let plan = InvestigationPlan(policy,includeAsk:true,operation:operation)
-        let active = running && model.plan?.operation == operation
-        return VStack(alignment:.leading,spacing:13) {
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:12) {
-                    operationTitle(plan).fixedSize()
-                    Spacer(minLength:0)
-                    controls(plan,active:active).fixedSize()
+    private var header: some View {
+        HStack(spacing:12) {
+            Text("Agents").pageTitle().accessibilityAddTraits(.isHeader)
+            Rectangle().fill(Ink.line).frame(width:1,height:19)
+            Text(item.name).font(.system(size:14)).foregroundStyle(Ink.quiet).lineLimit(1)
+            Spacer(minLength:0)
+            Button { tabs.openAgentLog() } label: {
+                Label("Audit trail",systemImage:"list.bullet.rectangle")
+            }.buttonStyle(AgentButtonStyle(quiet:true)).help("Open this project in Activity log")
+            Button { tabs.showMCPSettings = true } label: {
+                HStack(spacing:9) {
+                    MCPIndicator(status:model.mcpStatus(item.id,client))
+                    Rectangle().fill(Ink.line).frame(width:1,height:14)
+                    Image(systemName:"slider.horizontal.3")
                 }
-                VStack(alignment:.leading,spacing:12) {
-                    operationTitle(plan)
-                    controls(plan,active:active)
+            }.buttonStyle(AgentButtonStyle()).help("MCP settings for this project")
+                .accessibilityLabel("MCP settings · " + client.title + " · " + model.mcpStatus(item.id,client).rawValue)
+                .accessibilityIdentifier("agents.mcpSettings")
+        }
+    }
+
+    private var recentRuns: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("Recent runs").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { history = true } label: {
+                    HStack(spacing:5) {
+                        Text("Run history")
+                        Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold))
+                    }
+                }.buttonStyle(AgentButtonStyle(quiet:true))
+            }
+            if recent.isEmpty {
+                HStack(spacing:12) {
+                    Image(systemName:"clock.arrow.circlepath").font(.system(size:20))
+                    Text("No runs yet for \(client.title).").font(.system(size:13))
+                }.foregroundStyle(Ink.quiet).frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.vertical,16)
+            } else {
+                ForEach(recent) { row in
+                    Button {
+                        if row.operation != nil { tabs.openAgentLog(run:row.id) }
+                        else { history = true }
+                    } label: {
+                        HStack(spacing:9) {
+                            Image(systemName:row.icon).foregroundStyle(row.tint).frame(width:17)
+                            Text(row.operation?.rawValue ?? AgentOperation.investigation.rawValue)
+                                .fontWeight(.medium).lineLimit(1)
+                            Spacer(minLength:3)
+                            Text(row.outcome).foregroundStyle(row.tint)
+                            Group {
+                                if Calendar.current.isDateInToday(row.date) { Text(row.date,style:.time) }
+                                else { Text(row.date,format:.dateTime.month(.abbreviated).day()) }
+                            }.monospacedDigit().foregroundStyle(Ink.quiet)
+                                .frame(width:66,alignment:.trailing).lineLimit(1)
+                        }.font(.system(size:12)).padding(.vertical,7).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(row.operation == nil ? "Run history" : "View run in Activity log")
                 }
             }
+        }
+    }
+
+    private func operationRow(_ operation: AgentOperation) -> some View {
+        let plan = InvestigationPlan(policy,includeAsk:true,operation:operation)
+        let active = running && model.plan?.operation == operation
+        return VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:13) {
+                operationIcon(operation)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(operation.rawValue).font(.system(size:15,weight:.semibold))
+                    Text(detail(plan)).font(.system(size:13)).lineSpacing(2)
+                        .foregroundStyle(plan.sources.isEmpty ? Ink.warning : Ink.quiet)
+                        .fixedSize(horizontal:false,vertical:true)
+                    if active { Text(model.state).font(.callout).foregroundStyle(Ink.mint) }
+                }
+                Spacer(minLength:0)
+                controls(plan,active:active).fixedSize()
+            }.frame(minHeight:50)
             if let result, result.operation == operation {
                 VStack(alignment:.leading,spacing:10) {
                     InvestigationResult(row:result,answer:model.answer)
                     Button { tabs.openAgentLog(run:result.id) } label: {
                         Label("View run in Activity log",systemImage:"arrow.up.right")
                     }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.mint)
-                }.padding(13).background(Ink.field,in:RoundedRectangle(cornerRadius:9))
+                }.padding(14).frame(maxWidth:.infinity,alignment:.leading).surface(10,color:Ink.panel)
             }
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
+        }.padding(.vertical,17)
     }
 
-    private func operationTitle(_ plan:InvestigationPlan) -> some View {
-        let health = plan.operation == .health
-        let restart = plan.operation == .recovery
-        return HStack(spacing:13) {
-            Image(systemName:restart ? "arrow.clockwise.circle" : health ? "waveform.path.ecg" : "text.magnifyingglass")
-                .font(.system(size:17,weight:.medium)).foregroundStyle(Ink.mint)
-                .frame(width:37,height:37).background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
-            VStack(alignment:.leading,spacing:5) {
-                Text(plan.operation.rawValue).font(.system(size:15,weight:.semibold))
-                Text(plan.sources.isEmpty ? (restart ? "Requires worker health and restart access" : "Blocked by project permissions") :
-                        restart ? "One restart if offline · Verify with two probes" :
-                        health ? "App and worker status only" :
-                        "Find the cause of the failed nightly job")
-                    .font(.callout).foregroundStyle(plan.sources.isEmpty ? Ink.warning : Ink.quiet)
-            }
+    private func detail(_ plan: InvestigationPlan) -> String {
+        if plan.sources.isEmpty {
+            return plan.operation == .recovery ? "Requires health and restart access" : "Blocked by project permissions"
         }
+        switch plan.operation {
+        case .health: return "Check the app and worker status."
+        case .investigation: return "Trace the failed nightly job."
+        case .recovery: return "Restart only if offline. Verify with two checks."
+        }
+    }
+
+    private func operationIcon(_ operation: AgentOperation) -> some View {
+        let name: String
+        let tint: Color
+        switch operation {
+        case .health: name = "waveform.path.ecg"; tint = Ink.live
+        case .investigation: name = "doc.text.magnifyingglass"; tint = Ink.mint
+        case .recovery: name = "arrow.clockwise"; tint = Ink.warning
+        }
+        return Image(systemName:name).font(.system(size:21,weight:.medium))
+            .foregroundStyle(tint).frame(width:34,height:36).accessibilityHidden(true)
     }
 
     @ViewBuilder private func controls(_ plan:InvestigationPlan,active:Bool) -> some View {
         if active {
-            HStack { ProgressView().controlSize(.small); Text(model.state).font(.callout) }
+            ProgressView().controlSize(.small)
         } else {
             let restart = plan.operation == .recovery
             let needsApproval = restart ? !plan.extra.isEmpty : plan.allowed.isEmpty
             let mixed = !plan.extra.isEmpty && !needsApproval
-            HStack(spacing:9) {
-                if mixed {
-                    Button("Ask for \(plan.extra.count) more…") {
-                        model.start(client,in:tabs,includeAsk:true,operation:plan.operation)
-                    }.buttonStyle(ActionStyle(primary:false)).help("Include " + plan.extra.map(\.title).joined(separator:", "))
-                }
+            let blocked = plan.sources.isEmpty
+            VStack(alignment:.trailing,spacing:8) {
                 Button {
                     model.start(client,in:tabs,includeAsk:needsApproval,operation:plan.operation)
                 } label: {
-                    Label(plan.sources.isEmpty ? "Blocked" :
-                            restart ? (needsApproval ? "Review restart…" : "Restart once") : needsApproval ? "Review access…" : mixed ? "Run allowed only" : "Run",
-                          systemImage:needsApproval ? "lock" : restart ? "arrow.clockwise" : "play.fill")
-                }.buttonStyle(ActionStyle()).disabled(plan.sources.isEmpty)
+                    HStack(spacing:6) {
+                        if blocked { Image(systemName:"lock") }
+                        else if !needsApproval { Image(systemName:restart ? "arrow.clockwise" : "play.fill").font(.system(size:10)) }
+                        Text(blocked ? "Blocked" : needsApproval ? "Review…" : restart ? "Restart once" : mixed ? "Run allowed only" : "Run")
+                    }.frame(minWidth:64)
+                }.buttonStyle(AgentButtonStyle()).disabled(blocked)
                     .accessibilityIdentifier("agent.start." + plan.operation.rawValue)
-                    .help(plan.sources.isEmpty ? "Change a permission below" : restart ? "Checks worker health, starts one replacement if offline and verifies it. No job replay." :
-                            "Use " + (needsApproval ? plan.extra : plan.allowed).map(\.title).joined(separator:", "))
+                    .accessibilityLabel((blocked ? "Blocked " : needsApproval ? "Review " : mixed ? "Run allowed only " : "Run ") + plan.operation.rawValue)
+                    .help(blocked ? "Change project permissions" : restart ? "Starts a replacement only if offline. No job replay." :
+                        "Use " + (needsApproval ? plan.extra : plan.allowed).map(\.title).joined(separator:", "))
+                if mixed {
+                    Button("Ask for \(plan.extra.count) more…") {
+                        model.start(client,in:tabs,includeAsk:true,operation:plan.operation)
+                    }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.mint)
+                        .help("Include " + plan.extra.map(\.title).joined(separator:", "))
+                }
             }.disabled(!enabled || model.busy || journal.warning != nil)
         }
     }
 
     private var permissions: some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:8) {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:9) {
                 OlonghonMark()
-                Text("Project permissions").font(.headline)
-                Text("·  " + client.title).foregroundStyle(Ink.quiet)
+                Text("Permissions").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Reset to Ask") {
-                    model.setPolicy(.init(),project:item.id,client:client)
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint).disabled(model.busy || policy == .init() || journal.warning != nil)
+                Button("Reset") { model.setPolicy(.init(),project:item.id,client:client) }
+                    .font(.callout).buttonStyle(.plain).foregroundStyle(Ink.mint)
+                    .help("Reset to Ask for \(client.title)").accessibilityLabel("Reset to Ask")
+                    .disabled(model.busy || policy == .init() || journal.warning != nil)
+            }.padding(.bottom,15)
+            Rectangle().fill(Ink.line).frame(height:1)
+            ForEach(DiagnosticSource.allCases,id:\.self) { source in
+                permission(source).padding(.top,15)
             }
-            VStack(spacing:0) {
-                ForEach(DiagnosticSource.allCases,id:\.self) { source in
-                    if source != .health { DirectoryDivider() }
-                    permission(source)
-                }
-            }.directoryPanel()
-            Text("Allow skips the prompt. Ask requires approval for one run. Block prevents access.")
-                .font(.callout).foregroundStyle(Ink.quiet)
-            Text("Olonghon saves rules on this Mac. Filtered results may go to the AI provider. Saved connections stay private.")
-                .font(.callout).foregroundStyle(Ink.quiet)
-        }
+            Rectangle().fill(Ink.line).frame(height:1).padding(.vertical,16)
+            Text("Olonghon enforces these rules for \(client.title). Allow skips approval. Ask prompts once per run.")
+                .font(.callout).lineSpacing(2).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+        }.padding(18).surface(14,color:Ink.panel)
     }
 
     private func permission(_ source: DiagnosticSource) -> some View {
@@ -225,35 +286,26 @@ struct AgentsPage: View {
             updated[source] = value
             model.setPolicy(updated,project:item.id,client:client)
         })
-        let read = running && model.reads.contains(source.rawValue)
+        let read = running && (model.reads.contains(source.rawValue) || (source == .health && model.reads.contains("worker.preflight")))
         let excluded = running && model.plan?.sources.contains(source) == false
-        return HStack(spacing:13) {
-            Image(systemName:read ? "checkmark" : source.icon)
-                .font(.system(size:15,weight:.medium)).foregroundStyle(read ? Ink.live : Ink.mint)
-                .frame(width:33,height:33).background(Ink.field,in:RoundedRectangle(cornerRadius:8))
-            VStack(alignment:.leading,spacing:4) {
-                Text(source.title).font(.headline)
-                Text(read ? "Read locally" : excluded ? "Excluded from this run" : source.detail).font(.callout).foregroundStyle(Ink.quiet)
-            }
-            Spacer(minLength:4)
-            Picker(source.title,selection:rule) {
-                ForEach(InvestigationRule.allCases,id:\.self) { option in Text(option.rawValue).tag(option) }
-            }.labelsHidden().pickerStyle(.segmented).frame(width:224).controlSize(.large)
-                .disabled(model.busy || journal.warning != nil).accessibilityLabel("\(client.title) · \(source.title)")
+        return VStack(alignment:.leading,spacing:7) {
+            HStack(spacing:6) {
+                Text(source.title).font(.system(size:13,weight:.medium))
+                if source == .restart && !excluded {
+                    Text("Can’t be undone").foregroundStyle(Ink.warning).font(.caption)
+                }
+                Spacer()
+                if read { Label("Read",systemImage:"checkmark").foregroundStyle(Ink.live).font(.callout) }
+                else if excluded { Text("Excluded").font(.callout).foregroundStyle(Ink.quiet) }
+            }.help(source.detail)
+            AgentRulePicker(title:"\(client.title) · \(source.title)",rule:rule)
+                .disabled(model.busy || journal.warning != nil)
                 .accessibilityIdentifier("permission." + source.rawValue)
-        }.padding(.horizontal,16).padding(.vertical,13)
+        }
     }
 }
 
 private extension DiagnosticSource {
-    var icon: String {
-        switch self {
-        case .health: return "waveform.path.ecg"
-        case .log: return "text.alignleft"
-        case .jobs: return "clock.arrow.circlepath"
-        case .restart: return "arrow.clockwise.circle"
-        }
-    }
     var detail: String {
         switch self {
         case .health: return "App status and worker availability"
@@ -274,6 +326,7 @@ private extension InvestigationRecord {
         switch outcome {
         case "Completed": return "checkmark.circle.fill"
         case "Revoked", "Cancelled": return "stop.circle"
+        case "MCP off": return "power"
         case "Blocked","Denied": return "lock.fill"
         default: return "exclamationmark.triangle"
         }
@@ -315,11 +368,10 @@ private struct InvestigationResult: View {
         VStack(alignment:.leading,spacing:7) {
             HStack(spacing:7) {
                 Image(systemName:row.icon).foregroundStyle(row.tint)
-                Text(row.client).fontWeight(.semibold)
-                Text(row.outcome).foregroundStyle(row.tint)
-                if let mode = row.mode { Text("· " + mode).foregroundStyle(Ink.quiet) }
+                Text(row.outcome).foregroundStyle(row.tint).fontWeight(.semibold)
+                if let mode = row.mode { Text(mode).foregroundStyle(Ink.quiet) }
                 Spacer()
-                if row.confirmedClosed { Text("Access closed").foregroundStyle(Ink.quiet) }
+                if row.confirmedClosed { Image(systemName:"lock").foregroundStyle(Ink.quiet).help("Access closed").accessibilityLabel("Access closed") }
                 Text(row.date,style:.time).foregroundStyle(Ink.quiet)
             }.font(.callout)
             if let requested = row.requested, row.outcome == "Completed", row.operation != .recovery {
@@ -350,23 +402,30 @@ private struct PermissionRow: View {
     @ObservedObject private var model = WorkspaceInvestigation.shared
     var body: some View {
         HStack(spacing:12) {
-            OlonghonMark()
-            VStack(alignment:.leading,spacing:4) {
-                HStack(spacing:7) {
+            if let kind = InvestigationClient.Kind.allCases.first(where:{ $0.title == model.clientName }) {
+                ClientMark(kind:kind,size:25)
+            }
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:9) {
                     Text(model.clientName).fontWeight(.semibold)
                     MCPIndicator(status:model.runStatus)
-                    Text(model.state).foregroundStyle(model.expires == nil ? Ink.quiet : Ink.live)
                 }
-                if let end = model.expires, model.canStop {
-                    HStack(spacing:5) {
-                        Text(model.plan?.operation == .recovery ? "Local lab · Recovery ·" : "Local lab · \(model.reads.count) of \(model.plan?.sources.count ?? 0) reads ·")
-                        Text(timerInterval:Date.now...max(Date.now,end),countsDown:true)
-                            .monospacedDigit().frame(width:28,alignment:.leading)
-                        Text("remaining")
-                    }.font(.callout).foregroundStyle(Ink.quiet)
-                }
+                Text(model.plan?.operation.rawValue ?? model.state).font(.callout).foregroundStyle(Ink.quiet)
             }
             Spacer(minLength:5)
+            if let end = model.expires, model.canStop {
+                if model.plan?.operation != .recovery {
+                    Text("\(model.reads.count) of \(model.plan?.sources.count ?? 0) reads")
+                        .monospacedDigit().foregroundStyle(Ink.quiet).font(.callout)
+                } else {
+                    Text(model.state).font(.callout).foregroundStyle(Ink.quiet)
+                }
+                HStack(spacing:5) {
+                    Image(systemName:"timer")
+                    Text(timerInterval:Date.now...max(Date.now,end),countsDown:true)
+                        .monospacedDigit().frame(width:34,alignment:.leading)
+                }.font(.callout).foregroundStyle(Ink.quiet).accessibilityLabel("Time remaining")
+            }
             if model.canStop {
                 StopInvestigation(approved:model.expires != nil).frame(width:136,height:30)
             }
@@ -409,7 +468,6 @@ private struct InvestigationHistory: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:12) {
-                OlonghonMark()
                 VStack(alignment:.leading,spacing:3) {
                     Text("Run history").font(.title2.bold())
                     Text(project.name).foregroundStyle(Ink.quiet).lineLimit(1)
@@ -437,7 +495,7 @@ private struct InvestigationHistory: View {
             }
             Text("Shurongo keeps the last 100 sessions across projects. History excludes answers and log contents.")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-        }.padding(22).frame(width:680,height:490).background(Ink.canvas).foregroundStyle(Ink.white)
+        }.padding(22).frame(width:724,height:490).background(Ink.canvas).foregroundStyle(Ink.white)
     }
 
     private func entry(_ row:InvestigationRecord) -> some View {
@@ -451,6 +509,9 @@ private struct InvestigationHistory: View {
                         .font(.caption.bold()).frame(width:12).foregroundStyle(Ink.quiet)
                     Text(row.date,format:.dateTime.hour().minute().second())
                         .monospacedDigit().foregroundStyle(Ink.quiet).frame(width:92,alignment:.leading)
+                    if let kind = InvestigationClient.Kind.allCases.first(where:{ $0.title == row.client }) {
+                        ClientMark(kind:kind,size:20)
+                    }
                     VStack(alignment:.leading,spacing:3) {
                         Text(row.client).fontWeight(.medium)
                         Text(row.operation?.rawValue ?? "Investigate nightly sync").font(.caption).foregroundStyle(Ink.quiet)

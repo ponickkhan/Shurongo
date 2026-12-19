@@ -4,7 +4,7 @@ Open a saved project and choose **Agents** from the sidebar, Overview or Command
 
 ## MCP settings
 
-Open **Agents** and click the **MCP** indicator beside the client picker. You can also use **Shurongo → Project MCP Settings…** or search for **MCP settings** with ⌘K in a saved project.
+Open **Agents** and click the **MCP** indicator at the top right. You can also use **Shurongo → Project MCP Settings…** or search for **MCP settings** with ⌘K in a saved project.
 
 - Each switch applies to one client in this project on this Mac. Both start enabled for on-demand use. Turning a switch on never starts the client or changes the project’s Allow, Ask and Block rules.
 - **Check installation** checks for the local executable and verifies its signature without launching it. It cannot check the provider login. Sign in separately through the client.
@@ -13,13 +13,13 @@ Open **Agents** and click the **MCP** indicator beside the client picker. You ca
 
 ## Try three operations
 
-1. Select **Claude Code** or **Codex**. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
+1. Select the **Claude Code** or **Codex** tab. The permissions on the right and the three most recent runs on the left follow that selection. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
 2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**.
 3. Run **Check worker health**. It reads app and worker status without a prompt. This operation cannot read logs or job history even when the project allows them.
 4. For **Investigate nightly sync**, choose **Run allowed only** to use only health. Choose **Ask for 1 more…** to include the log. **Allow once** applies only to this new run. **Deny** cancels the request before any read. Neither decision changes the rules. Blocked sources stay out of the available tools.
-5. Leave **Restart worker** on **Ask** and choose **Review restart…** under **Restart failed worker**. Approve **Restart once** or deny. **Worker health** and **Restart worker** must both be available. Blocking either disables recovery. If both are set to **Allow**, choose **Restart once** to run without another prompt. Existing diagnostic preferences never enable silent restarts.
-6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** for the current project and agent.
-7. Open **Run history** for a summary of recent operations. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
+5. Leave **Restart worker** on **Ask** and choose **Review…** next to **Restart failed worker**. Approve **Restart once** or deny. **Worker health** and **Restart worker** must both be available. Blocking either disables recovery. If both are set to **Allow**, choose **Restart once** to run without another prompt. Existing diagnostic preferences never enable silent restarts.
+6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset** to restore Ask for the current project and agent.
+7. Click a recent run to see its events in Activity log. Open **Run history** for the project’s operations across both clients. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
 
 ## How agents connect
 

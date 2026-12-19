@@ -350,7 +350,7 @@ struct SiteRail:View {
                     } else {
                         link("Overview","rectangle.grid.2x2",to:"Project details")
                         #if OLONGHON_WORKSPACE
-                        link("Agents","person.2")
+                        link("Agents","cpu")
                         #endif
                     }
                     if let terminal {

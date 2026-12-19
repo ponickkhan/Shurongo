@@ -44,10 +44,10 @@ struct CommandPalette:View {
                 tabs.editingProject = tabs.projectStore.find(tabs.projectID)
             })
             #if OLONGHON_WORKSPACE
-            commands.append(Command("person.2","Agents","Operations, Olonghon permissions and audit trail") {
+            commands.append(Command("cpu","Agents","Operations, Olonghon permissions and audit trail") {
                 tabs.selected = "Agents"
             })
-            commands.append(Command("cable.connector.horizontal","MCP settings","Project access for Claude Code and Codex") {
+            commands.append(Command("slider.horizontal.3","MCP settings","Project access for Claude Code and Codex") {
                 tabs.showMCPSettings = true
             })
             #endif

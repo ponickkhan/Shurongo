@@ -167,7 +167,18 @@ struct WorkspacePicker:View {
             HStack(spacing:8) {
                 Image(systemName:tabs.projectID == nil ? "house" : "square.stack.3d.up")
                     .font(.system(size:15,weight:.medium)).foregroundStyle(Ink.mint)
-                Text(tabs.workspaceTitle).font(.system(size:14,weight:.semibold)).lineLimit(1).truncationMode(.middle)
+                ViewThatFits(in:.horizontal) {
+                    Text(tabs.workspaceTitle).font(.system(size:14,weight:.semibold)).fixedSize()
+                    if let split = tabs.workspaceTitle.range(of:" · ") {
+                        VStack(alignment:.leading,spacing:0) {
+                            Text(String(tabs.workspaceTitle[..<split.lowerBound])).font(.system(size:13,weight:.semibold))
+                            Text(String(tabs.workspaceTitle[split.upperBound...])).font(.system(size:11)).foregroundStyle(Ink.quiet)
+                        }.lineLimit(1)
+                    } else {
+                        Text(tabs.workspaceTitle).font(.system(size:12,weight:.medium))
+                            .lineLimit(2).multilineTextAlignment(.leading).truncationMode(.middle)
+                    }
+                }
                 Spacer(minLength:0)
                 Image(systemName:"chevron.up.chevron.down").font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet)
             }.foregroundStyle(Ink.white)

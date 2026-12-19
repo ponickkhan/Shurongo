@@ -251,7 +251,7 @@ import AppKit
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.65) {
                                 capture("mcp-off")
                                 WorkspaceInvestigation.shared.setMCP(true,project:WorkspaceInvestigation.sampleID,client:.claude)
-                                exit(0)
+                                captureCompactLayout(tabs)
                             }
                         }
                     }
@@ -259,6 +259,26 @@ import AppKit
                 return
             }
             WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation)
+        }
+    }
+    static func captureCompactLayout(_ tabs:Tabs) {
+        // Only the separate UI test bundle uses these temporary settings.
+        let appearance = Appearance.shared
+        let previous = appearance.mode, oldLight = appearance.lightTheme
+        let size = tabs.window?.frame.size
+        tabs.window?.setContentSize(NSSize(width:1000,height:640))
+        appearance.select(.clean)
+        UserDefaults.standard.set(InvestigationClient.Kind.codex.rawValue,forKey:"olonghon.preferredClient")
+        let id = WorkspaceInvestigation.sampleID
+        let saved = InvestigationPolicy.load(id,.codex)
+        WorkspaceInvestigation.shared.setPolicy(.init(health:.allow,log:.ask,jobs:.block,restart:.block),project:id,client:.codex)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
+            capture("compact-light")
+            if let size, let window = tabs.window { window.setFrame(NSRect(origin:window.frame.origin,size:size),display:true) }
+            appearance.select(oldLight)
+            appearance.setMode(previous)
+            WorkspaceInvestigation.shared.setPolicy(saved,project:id,client:.codex)
+            exit(0)
         }
     }
     static func captureSettings(_ name: String) {

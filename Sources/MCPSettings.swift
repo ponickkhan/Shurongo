@@ -30,10 +30,16 @@ enum MCPStatus: String {
 
 struct MCPIndicator: View {
     let status: MCPStatus
+    var showName = true
     var body: some View {
         HStack(spacing:6) {
-            Circle().fill(status.color).frame(width:7,height:7)
-            Text("MCP · " + status.rawValue).font(.callout.weight(.medium))
+            if status == .idle || status == .off {
+                Image(systemName:status == .off ? "power" : "circle").font(.system(size:10,weight:.semibold)).foregroundStyle(Ink.quiet)
+            } else {
+                Circle().fill(status.color).frame(width:7,height:7)
+            }
+            if showName { Text("MCP").font(.system(size:13,weight:.semibold)) }
+            Text(status.rawValue).font(.system(size:12,weight:.medium)).foregroundStyle(status.color)
         }.fixedSize().accessibilityElement(children:.combine)
     }
 }
@@ -50,19 +56,10 @@ struct MCPSettings: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
-            HStack(spacing:12) {
-                Image(systemName:"cable.connector.horizontal").font(.title2)
-                    .frame(width:40,height:40).foregroundStyle(Ink.mint)
-                    .background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
-                VStack(alignment:.leading,spacing:4) {
-                    Text("MCP settings").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(project.name).foregroundStyle(Ink.quiet).lineLimit(1)
-                }
-                Spacer()
-                Label("On demand",systemImage:"lock").font(.callout).foregroundStyle(Ink.quiet)
+            VStack(alignment:.leading,spacing:6) {
+                Text("MCP settings").font(.system(size:21,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Text(project.name).font(.system(size:13)).foregroundStyle(Ink.quiet).lineLimit(1)
             }
-            Text("Choose which clients can connect to this project. Shurongo opens MCP only for a run in Agents. External chats can’t connect.")
-                .fixedSize(horizontal:false,vertical:true)
             VStack(spacing:0) {
                 clientRow(.claude)
                 DirectoryDivider()
@@ -92,19 +89,19 @@ struct MCPSettings: View {
                     }
                 }.padding(14).directoryPanel()
             }
-            VStack(alignment:.leading,spacing:6) {
-                Label("Project permissions still apply",systemImage:"lock.shield").font(.headline)
-                Text("Switching off a client ends its access and keeps your rules. It can’t undo a restart already sent.")
-                Text("Sign in through each client on this Mac. Only the disposable lab is available. Filtered results may go to the AI provider.")
-            }.foregroundStyle(Ink.quiet).font(.callout).fixedSize(horizontal:false,vertical:true)
+            VStack(alignment:.leading,spacing:14) {
+                note("bolt.horizontal.circle", "On demand", "Sign in on this Mac. Only runs started in Agents can connect to the disposable lab. Filtered results may go to the provider.")
+                note("shield.lefthalf.filled", "Project permissions", "Turning off a client stops its access and keeps your rules. It can’t undo a restart already sent.")
+            }
+            Rectangle().fill(Ink.line).frame(height:1)
             HStack {
                 Button { refresh += 1 } label: {
-                    Label("Check installation",systemImage:"arrow.clockwise")
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint).disabled(checks.isEmpty)
+                    Label(checks.isEmpty ? "Checking…" : "Check installation",systemImage:"arrow.clockwise")
+                }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(checks.isEmpty)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
             }
-        }.padding(23).frame(width:520).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
+        }.padding(24).frame(width:530).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
             .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
             .task(id:refresh) {
                 checks = [:]
@@ -122,6 +119,18 @@ struct MCPSettings: View {
             }
     }
 
+    private func note(_ icon:String, _ title:String, _ text:String) -> some View {
+        HStack(alignment:.top,spacing:11) {
+            Image(systemName:icon).font(.system(size:15,weight:.medium)).frame(width:22,height:18)
+                .foregroundStyle(Ink.quiet).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.system(size:13,weight:.semibold))
+                Text(text).font(.system(size:12)).lineSpacing(2)
+                    .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+
     private func clientRow(_ kind: InvestigationClient.Kind) -> some View {
         let enabled = Binding(get:{ ProjectMCP.enabled(project.id,kind) },set:{
             model.setMCP($0,project:project.id,client:kind)
@@ -129,16 +138,17 @@ struct MCPSettings: View {
         let state = model.mcpStatus(project.id,kind)
         let unavailable = checks[kind] != nil && checks[kind] != .verified
         let status = state == .idle && unavailable ? MCPStatus.unavailable : state
-        return HStack(spacing:16) {
+        return HStack(spacing:14) {
+            ClientMark(kind:kind,size:29)
             VStack(alignment:.leading,spacing:4) {
-                Text(kind.title).font(.headline)
+                Text(kind.title).font(.system(size:15,weight:.semibold))
                 Text(checks[kind]?.rawValue ?? "Checking installation…")
                     .font(.callout).foregroundStyle(unavailable ? Ink.warning : Ink.quiet)
             }
             Spacer()
-            MCPIndicator(status:status)
+            MCPIndicator(status:status,showName:false)
             Toggle("Enable MCP for " + kind.title,isOn:enabled)
-                .labelsHidden().toggleStyle(.switch).accessibilityIdentifier("mcp." + kind.rawValue)
+                .toggleStyle(AgentSwitchStyle()).accessibilityIdentifier("mcp." + kind.rawValue)
                 .disabled(journal.warning != nil && !enabled.wrappedValue)
         }.padding(.horizontal,16).padding(.vertical,14)
     }

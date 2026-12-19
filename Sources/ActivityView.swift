@@ -101,7 +101,7 @@ struct ActivityView:View {
                 if area == .agents { area = nil; run = nil; project = nil }
                 else { area = .agents }
             } label: {
-                Label("Agents",systemImage:"person.2").padding(.horizontal,9).frame(height:30)
+                Label("Agents",systemImage:"cpu").padding(.horizontal,9).frame(height:30)
                     .foregroundStyle(area == .agents ? Ink.mint : Ink.quiet)
                     .background(area == .agents ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
             }.buttonStyle(SidebarStyle()).accessibilityAddTraits(area == .agents ? .isSelected : [])
@@ -249,7 +249,7 @@ private struct ActivityRow:View {
         case .hosts: return "rectangle.connected.to.line.below"
         case .keys: return "key"
         #if OLONGHON_WORKSPACE
-        case .agents: return "person.2"
+        case .agents: return "cpu"
         #endif
         }
     }
