@@ -23,6 +23,7 @@ Sources/AgentAudit.swift
 Sources/AgentDesign.swift
 Sources/AgentDiscovery.swift
 Sources/AgentDocker.swift
+Sources/AgentDockerDiagnostic.swift
 Sources/AgentQueries.swift
 Sources/AgentResourceView.swift
 Sources/AgentResources.swift

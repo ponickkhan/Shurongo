@@ -85,7 +85,9 @@ const fixtureDocker = dockerCLI + " ps -a --no-trunc --format '" + fixtureFormat
 
 const inspectFormat = "{{.Id}}|{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{.HostConfig.AutoRemove}}|{{with index .State \"Health\"}}{{.Status}}{{else}}none{{end}}"
 
-// In lifecycle tests this is the entire SSH command set. Neither an ID nor
+const isolationFormat = "|{{.HostConfig.Privileged}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{.HostConfig.NetworkMode}}|{{if index .HostConfig \"CapAdd\"}}extra{{else}}none{{end}}"
+
+// In Docker tests this is the entire SSH command set. Neither an ID nor
 // a filter from the request is ever forwarded to the test Docker engine.
 func dockerFixture(name, id string) func(ssh.Channel, *ssh.Request, string) bool {
 	return func(ch ssh.Channel, req *ssh.Request, command string) bool {
@@ -97,6 +99,18 @@ func dockerFixture(name, id string) func(ssh.Channel, *ssh.Request, string) bool
 		case dockerCLI + " container inspect --format '" + inspectFormat + "' " + id:
 			args = []string{"container", "inspect", "--format", inspectFormat, id}
 			receipt = "inspect"
+		case dockerCLI + " container inspect --format '" + inspectFormat + isolationFormat + "' " + id:
+			args = []string{"container", "inspect", "--format", inspectFormat + isolationFormat, id}
+			receipt = "inspect"
+		case dockerCLI + " logs --since 15m --tail 20 " + id + " 2>&1":
+			args = []string{"logs", "--since", "15m", "--tail", "20", id}
+			receipt = "docker.logs"
+		case dockerCLI + " exec --user 65534:65534 --workdir / " + id + " '/usr/bin/id' '-u'":
+			args = []string{"exec", "--user", "65534:65534", "--workdir", "/", id, "/usr/bin/id", "-u"}
+			receipt = "docker.id"
+		case dockerCLI + " exec --user 65534:65534 --workdir / " + id + " '/bin/df' '-h' '/'":
+			args = []string{"exec", "--user", "65534:65534", "--workdir", "/", id, "/bin/df", "-h", "/"}
+			receipt = "docker.df"
 		case dockerCLI + " start " + id, dockerCLI + " stop " + id, dockerCLI + " restart " + id:
 			verb := strings.TrimSuffix(strings.TrimPrefix(command, dockerCLI+" "), " "+id)
 			args = []string{verb, id}
@@ -110,7 +124,11 @@ func dockerFixture(name, id string) func(ssh.Channel, *ssh.Request, string) bool
 		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 		defer cancel()
 		invoke := func(args ...string) ([]byte, error) {
-			return exec.CommandContext(ctx, "docker", append([]string{"--context", "desktop-linux"}, args...)...).Output()
+			proc := exec.CommandContext(ctx, "docker", append([]string{"--context", "desktop-linux"}, args...)...)
+			if args[0] == "logs" {
+				return proc.CombinedOutput()
+			}
+			return proc.Output()
 		}
 		if receipt != "inspect" {
 			identity, err := invoke("container", "inspect", "--format", "{{.Id}}|{{.Name}}|{{.HostConfig.NetworkMode}}", id)

@@ -125,7 +125,8 @@ private struct InvestigationAudit: Decodable {
                 guard journal.append(env.rawValue+" · SQL scope changed",change) else { return }
             }
             for env in SessionEnvironment.allCases where before.changes(env) != after.changes(env) {
-                let mode = after.changes(env).managesContainers ? " · Automatic discovery · Docker changes enabled" : after.changes(env).automatic ? " · Automatic discovery · Docker read only" : ""
+                let settings = after.changes(env)
+                let mode = settings.automatic ? " · Automatic discovery"+(settings.managesContainers ? " · Docker changes" : "")+(settings.containerLogs == true ? " · Docker logs" : "")+(settings.containerExec == true ? " · Docker commands" : "") : ""
                 guard journal.append(env.rawValue+" · Environment policy · "+after.changes(env).profile.rawValue+mode,change) else { return }
             }
             if before.routes != after.routes {
@@ -415,12 +416,12 @@ private struct InvestigationAudit: Decodable {
               plan.policy[tool].rawValue == event.Mode, plan.policy[tool] != .block else { return false }
         let name = event.Name
         switch event.Phase {
-        case "unavailable","unverified":
+        case "unavailable","unverified","withheld":
             guard pendingTool == name || dispatchedTool == name else { return false }
             pendingTool = nil
             dispatchedTool = nil
-            if event.Phase == "unverified" { workflowFailed = true }
-            log((event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
+            if event.Phase == "unverified" || event.Phase == "withheld" { workflowFailed = true }
+            log((event.Phase == "withheld" ? "Docker diagnostic failed or output withheld · " : event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
             return false
         case "request":
             guard pendingTool == nil, dispatchedTool == nil, requestedTools.count < 24, let args = event.Arguments else { return false }

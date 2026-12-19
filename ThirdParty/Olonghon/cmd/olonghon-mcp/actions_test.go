@@ -131,6 +131,39 @@ func TestDockerEnvelopes(t *testing.T) {
 	}
 }
 
+func TestDockerDiagnosticEnvelopes(t *testing.T) {
+	rules := map[string]flow.Rule{
+		"shurongo.development_0123456789.docker_logs": {Mode: "Allow", Digest: "logs"},
+		"shurongo.development_0123456789.docker_exec": {Mode: "Ask", Digest: "exec"},
+		"shurongo.production_0123456789.docker_exec":  {Mode: "Block", Digest: "prod"},
+	}
+	for _, test := range []struct{ extra, mode string }{
+		{`"action":"docker_logs"`, "Allow"},
+		{`"action":"docker_logs","tail":"50"`, "Allow"},
+		{`"action":"docker_logs","tail":"01"`, ""},
+		{`"action":"docker_logs","tail":"51"`, ""},
+		{`"action":"docker_logs","tail":"-1"`, ""},
+		{`"action":"docker_logs","command":"id"`, ""},
+		{`"action":"docker_logs","follow":"true"`, ""},
+		{`"action":"docker_exec","command":"id -u"`, "Ask"},
+		{`"action":"docker_exec","command":"id","user":"root"`, ""},
+		{`"action":"docker_exec","command":"id","tail":"2"`, ""},
+		{`"action":"docker_exec","command":" "`, ""},
+		{`"action":"docker_exec"`, ""},
+	} {
+		input := `{"target":"development_0123456789","container":"web","ref":"abc123456789",` + test.extra + "}"
+		event, ok := actionRule([]byte(input), rules)
+		if ok != (test.mode != "") || event.Mode != test.mode {
+			t.Fatal(test.extra)
+		}
+		for _, pair := range [][2]string{{"development", "production"}, {"abc123456789", "bad"}, {"web", "--flag"}} {
+			if _, ok = actionRule([]byte(strings.Replace(input, pair[0], pair[1], 1)), rules); ok {
+				t.Fatal(pair)
+			}
+		}
+	}
+}
+
 func TestReadEnvelopes(t *testing.T) {
 	rules := map[string]flow.Rule{
 		"shurongo.development_0123456789.postgres_catalog":  {Mode: "Allow", Digest: "dev"},

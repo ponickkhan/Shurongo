@@ -55,11 +55,15 @@ struct DockerSession {
 
     mutating func take(_ binding:ResourceBinding,_ input:String)throws ->DockerTarget {
         let args = try JSONDecoder().decode([String:String].self,from:Data(input.utf8))
-        guard binding.action.dockerChange,args.count == 4,args["action"] == binding.action.rawValue,
+        let action = binding.action
+        let extra = action == .docker_exec ? "command" : action == .docker_logs ? "tail" : nil
+        guard action.usesContainer,args.count == 4 + (extra.flatMap { args[$0] } == nil ? 0 : 1),
+              args["action"] == action.rawValue,
               let ref = args["ref"],let row = targets.removeValue(forKey:ref),
               !uncertain.contains(row.id),row.expires > ProcessInfo.processInfo.systemUptime,row.alias == binding.target.alias,
               args["target"] == row.alias,args["container"] == row.name,
-              binding.action == .docker_start ? ["created","exited"].contains(row.state) : row.state == "running"
+              action == .docker_start ? ["created","exited"].contains(row.state) :
+                action == .docker_logs ? ["running","exited"].contains(row.state) : row.state == "running"
         else { throw LabError.invalid }
         return row
     }
@@ -72,15 +76,19 @@ struct DockerSnapshot {
     let finished:String
     let health:String
 
-    init(_ data:Data,target:DockerTarget)throws {
+    init(_ data:Data,target:DockerTarget,action:ResourceAction = .docker_restart)throws {
         let fields = String(decoding:data,as:UTF8.self).trimmingCharacters(in:.newlines)
             .split(separator:"|",omittingEmptySubsequences:false).map(String.init)
         let stamp = #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z\z"#
-        guard fields.count == 7,fields[0] == target.id,fields[1] == "/"+target.name,
+        if action == .docker_exec {
+            guard fields.count == 12,fields[7] == "false",fields[8] != "host",fields[9] != "host",
+                  fields[10] != "host",fields[11] == "none" else { throw LabError.service }
+        } else if fields.count != 7 { throw LabError.service }
+        guard fields[0] == target.id,fields[1] == "/"+target.name,
               ["created","running","exited"].contains(fields[2]),
               fields[3].range(of:stamp,options:.regularExpression) != nil,
               fields[4].range(of:stamp,options:.regularExpression) != nil,
-              fields[5] == "false",["none","healthy","unhealthy","starting"].contains(fields[6])
+              fields[5] == "false" || (action.dockerDiagnostic && fields[5] == "true"),["none","healthy","unhealthy","starting"].contains(fields[6])
         else { throw LabError.service }
         state = fields[2]; started = fields[3]; finished = fields[4]; health = fields[6]
     }
@@ -99,9 +107,11 @@ struct DockerSnapshot {
 
 extension ResourceBinding {
     func inspectDocker(_ row:DockerTarget,gate:SessionGate,current:()->Bool)throws ->DockerSnapshot {
-        guard action.dockerChange,row.alias == target.alias,DockerTarget.validID(row.id) else { throw LabError.invalid }
-        let cmd = AgentDiscovery.dockerCLI+" container inspect --format '"+DockerSnapshot.format+"' "+row.id
-        return try DockerSnapshot(runSSH(cmd,input:nil,limit:512,gate:gate,current:current),target:row)
+        guard action.usesContainer,row.alias == target.alias,DockerTarget.validID(row.id) else { throw LabError.invalid }
+        let isolation = "|{{.HostConfig.Privileged}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{.HostConfig.NetworkMode}}|{{if index .HostConfig \"CapAdd\"}}extra{{else}}none{{end}}"
+        let format = DockerSnapshot.format + (action == .docker_exec ? isolation : "")
+        let cmd = AgentDiscovery.dockerCLI+" container inspect --format '"+format+"' "+row.id
+        return try DockerSnapshot(runSSH(cmd,input:nil,limit:512,gate:gate,current:current),target:row,action:action)
     }
 
     func changeDocker(_ row:DockerTarget,before:DockerSnapshot,gate:SessionGate,current:()->Bool)throws ->String {

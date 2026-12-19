@@ -218,6 +218,7 @@ extension InvestigationLab {
                   gate.live, try client.revalidate() else { throw LabError.invalid }
             var value:String?
             var plan:AgentPlan?
+            var diagnostic:DockerDiagnostic?
             if let binding = bindings[event.Name] {
                 guard current(binding),let args = event.Arguments else { throw LabError.invalid }
                 guard let profile = expectedPolicy.resources else { throw LabError.invalid }
@@ -227,11 +228,20 @@ extension InvestigationLab {
                     _ = try binding.offset(args)
                     guard profile.changes(env).automatic else { throw LabError.invalid }
                     event.actionLabel = "Discover "+binding.action.label
-                } else if binding.action.dockerChange {
+                } else if binding.action.usesContainer {
                     if event.Phase == "request" {
                         pendingDocker = try? dockerSession.take(binding,args)
                     }
-                    if let row = pendingDocker {
+                    if let row = pendingDocker,binding.action.dockerDiagnostic {
+                        diagnostic = try? DockerDiagnostic(binding.action,args)
+                        if let diagnostic {
+                            event.dockerDetails = diagnostic.details(binding,row)
+                            event.actionLabel = diagnostic.label
+                            decision = OlonghonPolicy.diagnostic(diagnostic,policy:profile,env:env)
+                        } else {
+                            decision = RiskDecision(.block,"Unsupported container diagnostic")
+                        }
+                    } else if let row = pendingDocker {
                         event.dockerDetails = row.details(binding)
                         decision = RiskDecision(profile[env,binding.action],"Docker lifecycle")
                     } else {
@@ -255,7 +265,7 @@ extension InvestigationLab {
                         var denial = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"rejected",Arguments:nil,Bytes:nil)
                         denial.riskReason = decision.reason
                         _ = decide(denial)
-                        try send(Reply(ID:id,Approved:false,Value:binding.action.dynamic && plan == nil ? "unsupported" : "policy"))
+                        try send(Reply(ID:id,Approved:false,Value:(binding.action.dynamic && plan == nil) || (binding.action.dockerDiagnostic && pendingDocker != nil && diagnostic == nil) ? "unsupported" : "policy"))
                         id += 1
                         continue
                     }
@@ -272,7 +282,7 @@ extension InvestigationLab {
             // This runs only after a matching, approved request. Validate the live
             // target without handing any preflight data to the client.
             func unavailable(_ reason:String)throws {
-                let refusal = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:reason == "unverified" ? "unverified" : "unavailable",Arguments:nil,Bytes:nil)
+                let refusal = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:["unverified","withheld"].contains(reason) ? reason : "unavailable",Arguments:nil,Bytes:nil)
                 _ = decide(refusal)
                 pending = nil
                 try send(Reply(ID:id,Approved:false,Value:reason))
@@ -287,7 +297,7 @@ extension InvestigationLab {
                 }
             }
             var before:DockerSnapshot?
-            if event.Phase == "dispatch",let binding = bindings[event.Name],binding.action.dockerChange {
+            if event.Phase == "dispatch",let binding = bindings[event.Name],binding.action.usesContainer {
                 guard let row = pendingDocker,row.expires > ProcessInfo.processInfo.systemUptime,
                       let state = try? binding.inspectDocker(row,gate:gate,current:{ current(binding) }),
                       state.state == row.state else {
@@ -303,12 +313,19 @@ extension InvestigationLab {
                 case "dispatch":
                     guard let profile = expectedPolicy.resources else { throw LabError.invalid }
                     do {
-                        if binding.action.dockerChange {
+                        if binding.action.dockerDiagnostic {
+                            guard let row = pendingDocker,let before,let diagnostic else { throw LabError.invalid }
+                            value = try binding.diagnoseDocker(row,plan:diagnostic,before:before,gate:gate) { current(binding) }
+                        } else if binding.action.dockerChange {
                             guard let row = pendingDocker,let before else { throw LabError.invalid }
                             value = try binding.changeDocker(row,before:before,gate:gate) { current(binding) }
                         } else {
                             value = try binding.execute(args,plan:plan,policy:profile,docker:&dockerSession,gate:gate) { current(binding) }
                         }
+                    } catch where binding.action.dockerDiagnostic {
+                        if binding.action == .docker_exec,let pendingDocker { dockerSession.withhold(pendingDocker) }
+                        try unavailable("withheld")
+                        continue
                     } catch where binding.action.dockerChange {
                         if let pendingDocker { dockerSession.withhold(pendingDocker) }
                         try unavailable("unverified")

@@ -16,13 +16,27 @@ struct ChangePolicy:Codable,Equatable {
     // Absent on previously saved policies, which keep their manual scope.
     var discover:Bool?
     var containerChanges:Bool?
+    var containerLogs:Bool?
+    var containerExec:Bool?
+    func enables(_ action:ResourceAction)->Bool {
+        guard automatic else { return false }
+        switch action {
+        case .docker_logs: return containerLogs == true
+        case .docker_exec: return containerExec == true
+        default: return action.dockerChange && managesContainers
+        }
+    }
     var managesContainers:Bool { automatic && containerChanges == true }
     var automatic:Bool { discover == true && profile != .off }
 
     var normalized:ChangePolicy {
         var value = self
         if automatic { value.fields = ""; value.services = ""; value.automaticStart = false }
-        if !automatic { value.containerChanges = nil }
+        if !automatic {
+            value.containerChanges = nil
+            value.containerLogs = nil
+            value.containerExec = nil
+        }
         return value
     }
     static func names(_ source:String)->[String] {
@@ -113,17 +127,29 @@ enum OlonghonPolicy {
     // never opt into lifecycle operations on upgrade.
     static func docker(_ action:ResourceAction,policy:ResourcePolicy,env:SessionEnvironment)->InvestigationRule {
         let settings = policy.changes(env)
-        guard action.dockerChange,settings.managesContainers,settings.valid(env) else { return .block }
+        guard settings.enables(action),settings.valid(env) else { return .block }
         let listing = policy[env,.docker_containers]
         let override = policy.overrides[ResourcePolicy.key(env,action)]
-        if listing == .block || override == .block { return .block }
-        guard listing == .allow,override != .ask,[.development,.local].contains(env) else { return .ask }
+        let terminal = action == .docker_exec ? policy[env,.terminal] : .allow
+        if listing == .block || override == .block || terminal == .block { return .block }
+        guard listing == .allow,terminal == .allow,override != .ask,[.development,.local].contains(env) else { return .ask }
         switch settings.profile {
         case .autonomous: return .allow
-        case .balanced: return action == .docker_start ? .allow : .ask
+        case .balanced: return action == .docker_start || action.dockerDiagnostic ? .allow : .ask
         case .custom: return override == .allow ? .allow : .ask
         case .protected,.off: return .ask
         }
+    }
+
+    static func diagnostic(_ plan:DockerDiagnostic,policy:ResourcePolicy,env:SessionEnvironment)->RiskDecision {
+        var mode = policy[env,plan.action]
+        if let parent = plan.inherits {
+            let inherited = policy[env,parent]
+            if inherited == .block { return RiskDecision(.block,parent.label+" is blocked") }
+            if inherited == .ask && mode == .allow { mode = .ask }
+        }
+        if plan.sensitive && mode == .allow { mode = .ask }
+        return RiskDecision(mode,plan.reason)
     }
 
     static func recovery(_ unit:String,policy:ResourcePolicy,env:SessionEnvironment)->RiskDecision {

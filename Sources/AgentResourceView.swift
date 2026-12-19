@@ -100,7 +100,7 @@ struct AgentResourceView:View {
                         Text(mode.rawValue).frame(width:AgentRulePicker.columnWidth)
                     }
                 }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:26)
-                ForEach(ResourceAction.allCases.filter { $0.dockerChange ? profile.changes(env).managesContainers : !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
+                ForEach(ResourceAction.allCases.filter { $0.usesContainer ? profile.changes(env).enables($0) : !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
                     Rectangle().fill(Ink.line).frame(height:1)
                     HStack(spacing:0) {
                         Text(action.label).font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
@@ -110,7 +110,7 @@ struct AgentResourceView:View {
                             next[env,action] = mode
                             save(next)
                         }),permits:{ mode in
-                            if !action.dockerChange { return true }
+                            if !action.usesContainer { return true }
                             var next = profile
                             next[env,action] = mode
                             return next[env,action] == mode
@@ -214,6 +214,19 @@ private struct ChangePolicySheet:View {
         _changeDraft = State(initialValue:saved)
     }
 
+    private func dockerSwitch(_ label:String,_ field:WritableKeyPath<ChangePolicy,Bool?>,_ action:ResourceAction,_ limits:ChangePolicy)->some View {
+        var next = profile
+        next.setChanges(limits,environment:env)
+        return HStack {
+            Text(label)
+            Spacer()
+            if limits.enables(action) && action.dockerDiagnostic {
+                Text(next[env,action].rawValue).foregroundStyle(Ink.quiet)
+            }
+            Toggle(label,isOn:Binding(get:{ changeDraft[keyPath:field] == true },set:{ changeDraft[keyPath:field] = $0 }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+    }
     private func dockerSummary(_ limits:ChangePolicy)->String {
         var next = profile
         next.setChanges(limits,environment:env)
@@ -222,7 +235,7 @@ private struct ChangePolicySheet:View {
     var body:some View {
         let limits = changeDraft.normalized
         let choices = ChangeProfile.allCases.filter { $0 != .autonomous || [.local,.development].contains(env) }
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:12) {
             HStack {
                 Text("Environment policy").font(.title2.bold())
                 Spacer()
@@ -245,14 +258,15 @@ private struct ChangePolicySheet:View {
                     VStack(alignment:.leading,spacing:10) {
                         Label("PostgreSQL · "+profile.scope(env).database+" / "+profile.scope(env).schema,systemImage:"cylinder")
                         Label("Loaded Linux services",systemImage:"gearshape.2")
-                        Toggle(isOn:Binding(get:{ changeDraft.containerChanges == true },set:{ changeDraft.containerChanges = $0 })) {
-                            Label("Allow container changes",systemImage:"shippingbox")
-                        }.toggleStyle(.switch).controlSize(.small)
+                        Divider()
+                        dockerSwitch("Read container logs",\.containerLogs,.docker_logs,limits)
+                        dockerSwitch("Run diagnostic commands",\.containerExec,.docker_exec,limits)
+                        dockerSwitch("Allow container changes",\.containerChanges,.docker_start,limits)
                         if limits.managesContainers {
                             Text(dockerSummary(limits)).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                         }
                     }.font(.callout.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(12).directoryPanel()
-                    Text(env == .production ? "SQL and terminal requests default to Ask. Service and Docker listings default to Allow." : "Routine reads run without asking. Only columns with individual write grants qualify for changes.")
+                    Text(limits.containerExec == true || limits.containerLogs == true ? "Larger log requests and sensitive commands require approval. Only enable commands on trusted images. Logs may contain private data." : env == .production ? "SQL and terminal requests default to Ask. Service and Docker listings default to Allow." : "Routine reads run without asking. Only columns with individual write grants qualify for changes.")
                         .fixedSize(horizontal:false,vertical:true)
                     Text("Host metadata and authorized results go to "+client.title+". Individual rules still apply. Use a restricted account.")
                         .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)

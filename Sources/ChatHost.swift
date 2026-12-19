@@ -96,11 +96,11 @@ import AppKit
         }
         let name = event.Name
         switch event.Phase {
-        case "unavailable","unverified":
+        case "unavailable","unverified","withheld":
             guard pending == name || sent == name else { return false }
             pending = nil
             sent = nil
-            log((event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
+            log((event.Phase == "withheld" ? "Docker diagnostic failed or output withheld · " : event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
             return false
         case "request":
             guard pending == nil, sent == nil, let args = event.Arguments else { stop("Invalid request");return false }

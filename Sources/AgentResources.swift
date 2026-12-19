@@ -7,13 +7,15 @@ import Darwin
 // using a constrained language but cannot choose a policy or connection.
 enum ResourceAction:String,CaseIterable {
     case sql, terminal, postgres_catalog, linux_services, docker_containers
-    case docker_start, docker_stop, docker_restart
+    case docker_start, docker_stop, docker_restart, docker_logs, docker_exec
     case uptime, disk, service_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
         case .postgres_catalog: return "PostgreSQL catalog"
         case .linux_services: return "Linux services"
         case .docker_containers: return "Docker containers"
+        case .docker_logs: return "Container logs"
+        case .docker_exec: return "Container commands"
         case .docker_start: return "Start container"
         case .docker_stop: return "Stop container"
         case .docker_restart: return "Restart container"
@@ -27,13 +29,15 @@ enum ResourceAction:String,CaseIterable {
         case .restart_failed: return "Restart failed service"
         }
     }
+    var dockerDiagnostic:Bool { self == .docker_logs || self == .docker_exec }
+    var usesContainer:Bool { dockerChange || dockerDiagnostic }
     var dockerChange:Bool { [.docker_start,.docker_stop,.docker_restart].contains(self) }
     var inventory:Bool { [.postgres_catalog,.linux_services,.docker_containers].contains(self) }
     var dynamic:Bool { self == .sql || self == .terminal }
     var service:Bool { [.service_status,.error_count,.restart_failed].contains(self) }
     func baseline(_ environment:SessionEnvironment)->InvestigationRule {
         switch self {
-        case .postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart: return .block
+        case .postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart,.docker_logs,.docker_exec: return .block
         case .sql,.terminal: return environment == .production ? .block : .ask
         case .restart_failed: return environment == .production ? .block : .ask
         case .database_activity: return [.production,.staging].contains(environment) ? .ask : .allow
@@ -81,7 +85,7 @@ struct ResourcePolicy:Codable,Equatable {
             let settings = changes(environment)
             let active = settings.automatic && settings.valid(environment)
             let override = overrides[Self.key(environment,action)]
-            if action.dockerChange {
+            if action.usesContainer {
                 return OlonghonPolicy.docker(action,policy:self,env:environment)
             }
             if action.inventory {
@@ -169,7 +173,7 @@ struct ResourceBinding:Equatable {
     var name:String { "shurongo."+target.alias+"."+action.rawValue }
     var tool:ProjectTool {
         let hash = SHA256.hash(data:Data(("v1."+name+"."+target.route).utf8)).map { String(format:"%02x",$0) }.joined()
-        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:!action.dynamic && !action.dockerChange && action != .restart_failed,resource:self)
+        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:!action.dynamic && !action.dockerChange && action != .docker_exec && action != .restart_failed,resource:self)
     }
     func dynamicPlan(_ arguments:String,scope:QueryScope)throws ->AgentPlan {
         let args = try JSONDecoder().decode([String:String].self,from:Data(arguments.utf8))
@@ -219,7 +223,7 @@ struct ResourceBinding:Equatable {
         let unit = try service(arguments)+".service"
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
-        case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart: throw LabError.invalid
+        case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart,.docker_logs,.docker_exec: throw LabError.invalid
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
         case .service_status: return system+" show -p ActiveState --value "+unit
@@ -325,7 +329,7 @@ struct ResourceBinding:Equatable {
             let start = try offset(arguments)
             let rows = try discover(action,scope:policy.scope(target.env),gate:gate,current:current)
             if action == .docker_containers {
-                let enabled = ResourceAction.allCases.contains { $0.dockerChange && policy[target.env,$0] != .block }
+                let enabled = ResourceAction.allCases.contains { $0.usesContainer && policy[target.env,$0] != .block }
                 return try docker.page(rows,alias:target.alias,offset:start,enabled:enabled)
             }
             return try AgentDiscovery.page(rows,offset:start)

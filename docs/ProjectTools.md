@@ -57,6 +57,26 @@ Only use a restricted account with an approved schema. Discovery omits common se
 
 Discovery responses contain up to 24 entries and 4 KiB per page. To continue, pass the returned `nextOffset` as `offset` on the same action. Each page is a new live snapshot. Inventories over 2,048 source rows or 512 KiB are withheld. Narrow the scope if needed.
 
+### Read logs and diagnose a container
+
+In **Agents → Action permissions**, choose the linked client and the environment. Open **Environment policy** and choose **Discover automatically**. Enable **Read container logs**, **Run diagnostic commands**, or both, then save and reconnect the chat. Each permission starts off, including for users with existing Docker access. Leave **Allow container changes** off if you only need diagnostics.
+
+Ask “Use Shurongo to show recent worker logs on development” or “Check disk usage inside the running api container with df -h /”. The agent calls `docker_containers` first for each request and copies the exact name and one-use reference from that host. As with lifecycle controls, each reference expires after two minutes.
+
+| Request | Balanced or Autonomous in development and local | Staging and production |
+| --- | --- | --- |
+| Recent logs, up to 20 lines | Allow | Ask |
+| 21–50 lines, process list, disk, hostname or working directory | Ask | Ask |
+| Other supported diagnostic commands | Allow | Ask |
+| Unsupported commands or flags, shells, pipes, file changes, environment dumps | Block | Block |
+
+Protected always asks for supported requests. Custom starts at Ask and can allow routine diagnostics in local or development. Individual rules can tighten permissions. Blocking Docker listing blocks both actions. Commands also respect Terminal, Disk and Host uptime rules where applicable. These settings apply to all enabled hosts in the environment for that agent.
+
+- **Logs** (`docker_logs`) include stdout and stderr from the last 15 minutes for running or exited containers. The optional `tail` is a string from `"1"` to `"50"` and defaults to `"20"`. There is no live follow mode.
+- **Commands** (`docker_exec`) require a running container. Supply one `command` such as `id -u`, `uname -s`, `df -h /` or `ps -eo pid,comm`. Other supported programs include `whoami`, `pwd`, `hostname`, `arch`, `nproc`, `uptime`, `date` and `free`. Shurongo validates arguments, uses a fixed executable path and requests UID and GID 65534 with working directory `/`. No shell, stdin, interactive session, user override or fallback to root. An image missing the requested utility may fail the diagnostic.
+- **Boundaries** include rejecting exec on privileged containers, containers with added capabilities or host PID, IPC or network modes. Only enable commands on trusted images. Programs and their environment come from the container. Non-root execution does not make an untrusted image safe or isolate its network and mounts.
+- **Results** require successful completion and matching container identity, state and process timestamps before and after. Requests time out, raw reads above 32 KiB are withheld and returned output is capped at 4 KiB. Filtering removes lines with common secret patterns and withholds invalid text. It cannot guarantee removal of private data. Returned text goes to the chosen provider. Activity records the decision, dispatch and outcome without the log contents, full command, name or ID.
+
 ### Control discovered Docker containers
 
 Docker changes start disabled, including on existing projects. Open **Agents → Action permissions → Environment policy** for the linked agent and environment. Choose **Discover automatically**, enable **Allow container changes**, check the three decisions, save and reconnect the chat. Repeat for another agent only if you want to use it. Keep this off on hosts where starting any existing container could run an untrusted workload with privileges or access to sensitive data.
@@ -71,7 +91,7 @@ Try asking “Use Shurongo to restart the running api container on development a
 | Protected, staging or production | Ask | Ask | Ask |
 | Off, manual scope or container changes disabled | Block | Block | Block |
 
-**Individual rules** can require approval or block each action. Blocking the Docker listing blocks all three. Setting the listing to Ask also requires approval for changes. These permissions cover every eligible container visible to the selected SSH account on the enabled hosts. They do not include creating, deleting, running commands inside a container or changing configuration.
+**Individual rules** can require approval or block each action. Blocking the Docker listing blocks all three. Setting the listing to Ask also requires approval for changes. These permissions cover every eligible container visible to the selected SSH account on the enabled hosts. Lifecycle permissions do not include creating, deleting or changing configuration. Commands require their own permission.
 
 Shurongo checks the saved route, full ID, exact name and expected state again after approval. Start requires a created or exited container. Stop and restart require a running container. Containers configured to remove themselves on exit are excluded. A stop can interrupt work and Docker can forcibly terminate processes after the configured grace period.
 
@@ -171,3 +191,5 @@ For changes, use the same command with `--risk` in place of `--dynamic`. Both cl
 Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --discovery` for automatic scope. This uses only the test bundle, three disposable loopback SSH endpoints and an isolated PostgreSQL 17 container. The fixture restricts Docker listing to that container. Its systemd listing is synthetic and its worker is a temporary process. Both signed-in clients must identify live inventory, complete approved actions and lose write access after the database grant is revoked. The test compares SSH receipts with independent database reads and checks that names stay out of the journal.
 
 Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --docker` to test lifecycle changes. This uses the same signed clients, cached image and local Docker Desktop context as the discovery test. The loopback SSH fixtures accept fixed commands for their own offline containers. Tests compare SSH receipts and Activity with direct Docker inspections, including a refused start, an unhealthy workload and a replacement during approval. The test build automates the native dialog. The regular app requires a person to approve Ask requests.
+
+Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --diagnostics` to exercise Docker diagnostics with signed Claude Code and Codex sessions. This uses three disposable containers without networking, with read-only root filesystems and dropped capabilities. The test uses synthetic log markers on both streams and a fake token. It checks the effective user, environment decisions, independent SSH receipts, workload timestamps and audit privacy. As in the other live tests, the test bundle clicks approval controls automatically.

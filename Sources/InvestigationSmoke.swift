@@ -5,7 +5,7 @@ import AppKit
 // only the bundled disposable service, using isolated CLI config folders.
 extension ChatHost {
     // Only synthetic loopback targets can be used by the dialog test build.
-    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false,risk:Bool = false,discovery:Bool = false,docker:Bool = false)throws {
+    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false,risk:Bool = false,discovery:Bool = false,docker:Bool = false,diagnostics:Bool = false)throws {
         let id = WorkspaceInvestigation.sampleID
         guard var project = ProjectStore.shared.find(id),ports.count == 3,
               ports.allSatisfy({ (1024...65535).contains($0) }) else { throw LabError.invalid }
@@ -25,12 +25,13 @@ extension ChatHost {
             policy.resources?[.development,.terminal] = .allow
             policy.resources?[.development,.disk] = .block
         }
-        if discovery || docker {
+        if discovery || docker || diagnostics {
             for env in SessionEnvironment.allCases {
-                policy.resources?.setChanges(ChangePolicy(profile:.balanced,discover:true,containerChanges:docker),environment:env)
+                policy.resources?.setChanges(ChangePolicy(profile:.balanced,discover:true,containerChanges:docker,containerLogs:diagnostics,containerExec:diagnostics),environment:env)
             }
         }
         if docker { policy.resources?[.production,.docker_stop] = .block }
+        if diagnostics { policy.resources?[.production,.docker_exec] = .block }
         if risk {
             for env in SessionEnvironment.allCases {
                 policy.resources?[env,.sql] = .allow
@@ -61,8 +62,8 @@ extension ChatHost {
               root.lastPathComponent.hasPrefix("chat-test."),
               let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
               provider.Checksum.isEmpty else { throw LabError.invalid }
-        if action == "resources" || action == "dynamic" || action == "risk" || action == "discovery" || action == "docker" {
-            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic",risk:action == "risk",discovery:action == "discovery",docker:action == "docker")
+        if action == "resources" || action == "dynamic" || action == "risk" || action == "discovery" || action == "docker" || action == "diagnostics" {
+            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic",risk:action == "risk",discovery:action == "discovery",docker:action == "docker",diagnostics:action == "diagnostics")
             return
         }
         if action == "remove" || action == "register" { try clearResources() }
@@ -204,7 +205,7 @@ extension ChatHost {
         rules[.development,.restart_failed] = .allow
         policy.resources = rules
         precondition(policy[restart.tool] == .allow && rules[.production,.restart_failed] == .block)
-        for action in ResourceAction.allCases where !action.dynamic && !action.inventory && !action.dockerChange {
+        for action in ResourceAction.allCases where !action.dynamic && !action.inventory && !action.usesContainer {
             let b = ResourceBinding(target:target,action:action)
             var args = ["target":target.alias,"action":action.rawValue]
             if action.service { args["service"] = "sync" }
@@ -230,6 +231,7 @@ extension ChatHost {
         try verifyChangePolicy()
         try verifyDiscovery(target)
         try verifyDocker(target)
+        try verifyDockerDiagnostics(target)
         print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
     }
     static func verifyRules() {
@@ -545,7 +547,7 @@ extension ChatHost {
         model.setMCP(true,project:id,client:.codex)
         await settle()
         print("PASS setup, each single agent, pause, both, removal and saved rules")
-        try! ChatHost.testResources(output,ports:[44011,44012,44013],discovery:true,docker:true)
+        try! ChatHost.testResources(output,ports:[44011,44012,44013],discovery:true,docker:true,diagnostics:true)
         await ProjectDiscovery.shared.refresh(id)
         await settle()
         capture("action-permissions")
