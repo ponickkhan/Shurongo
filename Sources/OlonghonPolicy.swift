@@ -13,7 +13,15 @@ struct ChangePolicy:Codable,Equatable {
     var services = ""
     var automaticRows = 0
     var automaticStart = false
+    // Absent on previously saved policies, which keep their manual scope.
+    var discover:Bool?
+    var automatic:Bool { discover == true && profile != .off }
 
+    var normalized:ChangePolicy {
+        var value = self
+        if automatic { value.fields = ""; value.services = ""; value.automaticStart = false }
+        return value
+    }
     static func names(_ source:String)->[String] {
         source.isEmpty ? [] : source.split(separator:",",omittingEmptySubsequences:false).map {
             String($0).trimmingCharacters(in:.whitespaces)
@@ -25,7 +33,8 @@ struct ChangePolicy:Codable,Equatable {
         guard profile != .off else { return true }
         guard profile != .autonomous || [.local,.development].contains(env),
               (0...10).contains(automaticRows), fields.utf8.count <= 512, services.utf8.count <= 512,
-              !columns.isEmpty || !units.isEmpty else { return false }
+              automatic || !columns.isEmpty || !units.isEmpty else { return false }
+        if automatic { return fields.isEmpty && services.isEmpty }
         return columns.allSatisfy {
             let parts = $0.split(separator:".",omittingEmptySubsequences:false)
             return parts.count == 2 && parts[1] != "id" && parts.allSatisfy { QueryScope.identifier(String($0)) }
@@ -49,7 +58,7 @@ struct ChangePolicy:Codable,Equatable {
         }
     }
     func adjustments(_ policy:ResourcePolicy,env:SessionEnvironment)->[ResourceAction] {
-        guard profile != .off else { return [] }
+        guard profile != .off,!automatic else { return [] }
         var actions:[ResourceAction] = []
         if !columns.isEmpty { actions.append(.sql) }
         if !units.isEmpty {
@@ -62,10 +71,10 @@ struct ChangePolicy:Codable,Equatable {
         if profile == .off { return "SQL writes and service changes from the terminal are blocked." }
         if env == .production { return "Ask before a single-row update or service change. Block inserts and batches." }
         var parts:[String] = []
-        if threshold(env) > 0 && !columns.isEmpty {
+        if threshold(env) > 0 && (automatic || !columns.isEmpty) {
             parts.append("updates with an expected value (up to \(threshold(env)) per call)")
         }
-        if canStart(env) && !units.isEmpty { parts.append("service starts") }
+        if canStart(env) && (!units.isEmpty || (automatic && profile == .autonomous)) { parts.append("service starts") }
         return parts.isEmpty ? "Ask before every supported change." : "Allow "+parts.joined(separator:" and ")+" without asking. Review other changes."
     }
 }
@@ -99,9 +108,9 @@ struct RiskDecision {
 enum OlonghonPolicy {
     static func recovery(_ unit:String,policy:ResourcePolicy,env:SessionEnvironment)->RiskDecision {
         let limits = policy.changes(env)
-        guard limits.valid(env),limits.units.contains(unit),policy[env,.restart_failed] != .block,
+        guard limits.valid(env),(limits.automatic || limits.units.contains(unit)),policy[env,.restart_failed] != .block,
               policy[env,.service_status] != .block else { return RiskDecision(.block,"Service outside recovery policy") }
-        let silent = limits.canStart(env) && policy[env,.restart_failed] == .allow && policy[env,.service_status] == .allow
+        let silent = (!limits.automatic || limits.profile == .autonomous) && limits.canStart(env) && policy[env,.restart_failed] == .allow && policy[env,.service_status] == .allow
         return RiskDecision(silent ? .allow : .ask,"Start failed service")
     }
     static func evaluate(_ plan:AgentPlan, policy:ResourcePolicy, env:SessionEnvironment)->RiskDecision {
@@ -124,8 +133,11 @@ enum OlonghonPolicy {
         case .write(let write):
             guard changes.profile != .off, changes.valid(env),
                   write.scope == policy.scope(env),
-                  write.fields.allSatisfy({ changes.columns.contains(write.table+"."+$0) }) else {
+                  (changes.automatic || write.fields.allSatisfy({ changes.columns.contains(write.table+"."+$0) })) else {
                 return RiskDecision(.block,"Outside the writable columns")
+            }
+            if changes.automatic && (AgentDiscovery.sensitive(write.table) || write.fields.contains(where:AgentDiscovery.sensitive)) {
+                return RiskDecision(.block,"Restricted identifier")
             }
             if env == .production && (write.insert || write.count > 1) {
                 return RiskDecision(.block,"Production prohibits inserts and batches")
@@ -138,12 +150,12 @@ enum OlonghonPolicy {
             let detail = changes.threshold(env) == 0 ? "review required" : "automatic limit \(changes.threshold(env))"
             return apply(sql,automatic,"Guarded update · "+rows+" · "+detail)
         case .service(let operation):
-            guard changes.profile != .off, changes.valid(env),changes.units.contains(operation.unit) else {
+            guard changes.profile != .off, changes.valid(env),(changes.automatic || changes.units.contains(operation.unit)) else {
                 return RiskDecision(.block,"Outside the permitted services")
             }
             let recovery = policy[env,.restart_failed], status = policy[env,.service_status]
             if recovery == .block || status == .block { return RiskDecision(.block,"Service access is blocked") }
-            let silent = changes.canStart(env) && operation.verb == "start" && recovery == .allow && status == .allow
+            let silent = (!changes.automatic || changes.profile == .autonomous) && changes.canStart(env) && operation.verb == "start" && recovery == .allow && status == .allow
             return apply(terminal,silent,"Service "+operation.verb+(silent ? " · within automatic limits" : " · review required"))
         }
     }

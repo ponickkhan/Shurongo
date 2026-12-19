@@ -104,14 +104,23 @@ func TestEnvironmentDispatch(t *testing.T) {
 
 func TestReadEnvelopes(t *testing.T) {
 	rules := map[string]flow.Rule{
-		"shurongo.development_0123456789.sql":      {Mode: "Ask", Digest: "dev"},
-		"shurongo.development_0123456789.terminal": {Mode: "Allow", Digest: "dev"},
-		"shurongo.production_0123456789.sql":       {Mode: "Block", Digest: "prod"},
+		"shurongo.development_0123456789.postgres_catalog":  {Mode: "Allow", Digest: "dev"},
+		"shurongo.development_0123456789.linux_services":    {Mode: "Allow", Digest: "dev"},
+		"shurongo.development_0123456789.docker_containers": {Mode: "Allow", Digest: "dev"},
+		"shurongo.development_0123456789.sql":               {Mode: "Ask", Digest: "dev"},
+		"shurongo.development_0123456789.terminal":          {Mode: "Allow", Digest: "dev"},
+		"shurongo.production_0123456789.sql":                {Mode: "Block", Digest: "prod"},
 	}
 	for _, test := range []struct {
 		input   string
 		allowed bool
 	}{
+		{`{"target":"development_0123456789","action":"postgres_catalog"}`, true},
+		{`{"target":"development_0123456789","action":"linux_services","offset":"24"}`, true},
+		{`{"target":"development_0123456789","action":"docker_containers"}`, true},
+		{`{"target":"development_0123456789","action":"docker_containers","command":"docker ps"}`, false},
+		{`{"target":"development_0123456789","action":"postgres_catalog","schema":"other"}`, false},
+		{`{"target":"development_0123456789","action":"linux_services","offset":"-1"}`, false},
 		{`{"target":"development_0123456789","action":"sql","query":"select count(*) from jobs"}`, true},
 		{`{"target":"development_0123456789","action":"terminal","command":"free -m"}`, true},
 		{`{"target":"production_0123456789","action":"sql","query":"select * from jobs"}`, false},

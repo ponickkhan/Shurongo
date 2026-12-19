@@ -125,7 +125,8 @@ private struct InvestigationAudit: Decodable {
                 guard journal.append(env.rawValue+" · SQL scope changed",change) else { return }
             }
             for env in SessionEnvironment.allCases where before.changes(env) != after.changes(env) {
-                guard journal.append(env.rawValue+" · Change policy · "+after.changes(env).profile.rawValue,change) else { return }
+                let mode = after.changes(env).automatic ? " · Automatic discovery" : ""
+                guard journal.append(env.rawValue+" · Environment policy · "+after.changes(env).profile.rawValue+mode,change) else { return }
             }
             if before.routes != after.routes {
                 guard journal.append("Project SSH access · "+String(after.routes.count)+" hosts",change) else { return }
@@ -414,6 +415,12 @@ private struct InvestigationAudit: Decodable {
               plan.policy[tool].rawValue == event.Mode, plan.policy[tool] != .block else { return false }
         let name = event.Name
         switch event.Phase {
+        case "unavailable":
+            guard pendingTool == name || dispatchedTool == name else { return false }
+            pendingTool = nil
+            dispatchedTool = nil
+            log("Live inventory unavailable or outside scope · "+name,.stopped)
+            return false
         case "request":
             guard pendingTool == nil, dispatchedTool == nil, requestedTools.count < 24, let args = event.Arguments else { return false }
             requestedTools.append(name)

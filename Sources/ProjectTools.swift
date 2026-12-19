@@ -220,7 +220,11 @@ extension InvestigationLab {
                 guard let profile = expectedPolicy.resources else { throw LabError.invalid }
                 let env = binding.target.env
                 var decision:RiskDecision?
-                if binding.action.dynamic {
+                if binding.action.inventory {
+                    _ = try binding.offset(args)
+                    guard profile.changes(env).automatic else { throw LabError.invalid }
+                    event.actionLabel = "Discover "+binding.action.label
+                } else if binding.action.dynamic {
                     plan = try? binding.dynamicPlan(args,scope:profile.scope(env))
                     decision = plan.map { OlonghonPolicy.evaluate($0,policy:profile,env:env) }
                         ?? RiskDecision(.block,"Unsupported syntax")
@@ -252,12 +256,35 @@ extension InvestigationLab {
                 default: throw LabError.invalid
                 }
             }
+            // This runs only after a matching, approved request. Validate the live
+            // target without handing any preflight data to the client.
+            func unavailable(_ reason:String)throws {
+                let refusal = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"unavailable",Arguments:nil,Bytes:nil)
+                _ = decide(refusal)
+                pending = nil
+                try send(Reply(ID:id,Approved:false,Value:reason))
+                id += 1
+            }
+            if event.Phase == "dispatch",let binding = bindings[event.Name],let args = event.Arguments,
+               let profile = expectedPolicy.resources,profile.changes(binding.target.env).automatic,
+               plan?.changes == true || binding.action == .restart_failed {
+                guard (try? binding.available(plan,args:args,policy:profile,gate:gate,current:{ current(binding) })) == true else {
+                    try unavailable("scope")
+                    continue
+                }
+            }
             let allowed = decide(event)
             if allowed,let binding = bindings[event.Name],let args = event.Arguments {
                 switch event.Phase {
                 case "request": pending = (event.Name,args)
                 case "dispatch":
-                    value = try binding.execute(args,plan:plan,gate:gate) { current(binding) }
+                    guard let profile = expectedPolicy.resources else { throw LabError.invalid }
+                    do {
+                        value = try binding.execute(args,plan:plan,policy:profile,gate:gate) { current(binding) }
+                    } catch where binding.action.inventory {
+                        try unavailable("inventory")
+                        continue
+                    }
                 case "result": pending = nil
                 default: throw LabError.invalid
                 }

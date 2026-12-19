@@ -6,10 +6,13 @@ import Darwin
 // The saved host determines the environment. The model can request an action
 // using a constrained language but cannot choose a policy or connection.
 enum ResourceAction:String,CaseIterable {
-    case sql, terminal
+    case sql, terminal, postgres_catalog, linux_services, docker_containers
     case uptime, disk, service_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
+        case .postgres_catalog: return "PostgreSQL catalog"
+        case .linux_services: return "Linux services"
+        case .docker_containers: return "Docker containers"
         case .sql: return "SQL"
         case .terminal: return "Terminal"
         case .uptime: return "Host uptime"
@@ -20,10 +23,12 @@ enum ResourceAction:String,CaseIterable {
         case .restart_failed: return "Restart failed service"
         }
     }
+    var inventory:Bool { [.postgres_catalog,.linux_services,.docker_containers].contains(self) }
     var dynamic:Bool { self == .sql || self == .terminal }
     var service:Bool { [.service_status,.error_count,.restart_failed].contains(self) }
     func baseline(_ environment:SessionEnvironment)->InvestigationRule {
         switch self {
+        case .postgres_catalog,.linux_services,.docker_containers: return .block
         case .sql,.terminal: return environment == .production ? .block : .ask
         case .restart_failed: return environment == .production ? .block : .ask
         case .database_activity: return [.production,.staging].contains(environment) ? .ask : .allow
@@ -67,8 +72,28 @@ struct ResourcePolicy:Codable,Equatable {
         environment.rawValue+"."+action.rawValue
     }
     subscript(environment:SessionEnvironment,action:ResourceAction)->InvestigationRule {
-        get { overrides[Self.key(environment,action)] ?? action.baseline(environment) }
-        set { overrides[Self.key(environment,action)] = newValue == action.baseline(environment) ? nil : newValue }
+        get {
+            let settings = changes(environment)
+            let active = settings.automatic && settings.valid(environment)
+            let override = overrides[Self.key(environment,action)]
+            if action.inventory {
+                guard active else { return .block }
+                if action == .postgres_catalog { return self[environment,.sql] }
+                if action == .linux_services { return self[environment,.service_status] }
+                return override ?? .allow
+            }
+            if let override { return override }
+            if active && (action.dynamic || action == .restart_failed) {
+                return environment == .production ? .ask : .allow
+            }
+            return action.baseline(environment)
+        }
+        // Preserve an explicit block or request for review across profile changes.
+        set { overrides[Self.key(environment,action)] = newValue }
+    }
+    mutating func reset(_ env:SessionEnvironment) {
+        setChanges(ChangePolicy(),environment:env)
+        for action in ResourceAction.allCases { overrides[Self.key(env,action)] = nil }
     }
 }
 
@@ -163,6 +188,12 @@ struct ResourceBinding:Equatable {
         return unit
     }
     func details(_ arguments:String,policy:ResourcePolicy?)->String? {
+        if action.inventory {
+            guard let policy,(try? offset(arguments)) != nil else { return nil }
+            let scope = policy.scope(target.env)
+            let subject = action == .postgres_catalog ? scope.database+" / "+scope.schema : action.label
+            return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.address)\n\n\(subject)\n\nShare names and status or column metadata with the AI provider. No row data, log text or environment variables."
+        }
         if action.dynamic {
             guard let policy, let plan = try? dynamicPlan(arguments,scope:policy.scope(target.env)) else { return nil }
             let decision = OlonghonPolicy.evaluate(plan,policy:policy,env:target.env)
@@ -180,7 +211,7 @@ struct ResourceBinding:Equatable {
         let unit = try service(arguments)+".service"
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
-        case .sql,.terminal: throw LabError.invalid
+        case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers: throw LabError.invalid
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
         case .service_status: return system+" show -p ActiveState --value "+unit
@@ -223,7 +254,7 @@ struct ResourceBinding:Equatable {
 
     // Called off the main actor after authorization. Use an explicit identity,
     // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
-    func execute(_ arguments:String,plan:AgentPlan?,gate:SessionGate,current:()->Bool)throws ->String {
+    func runSSH(_ remote:String,input payload:String?,limit:Int,gate:SessionGate,current:()->Bool)throws ->Data {
         let host = target.host
         try checkHost(host.address)
         let path:String
@@ -243,10 +274,8 @@ struct ResourceBinding:Equatable {
         args += ["-oGlobalKnownHostsFile=/dev/null","-oUserKnownHostsFile=\""+known+"\""]
         #endif
         args += try SSHIdentity.fileOptions(path)
-        guard action.dynamic == (plan != nil) else { throw LabError.invalid }
-        let remote = try plan?.remote ?? command(arguments)
         process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,remote]
-        if let sql = plan?.input {
+        if let sql = payload {
             let input = Pipe()
             guard sql.utf8.count < 4096 else { throw LabError.invalid }
             try input.fileHandleForWriting.write(contentsOf:Data(sql.utf8))
@@ -262,8 +291,7 @@ struct ResourceBinding:Equatable {
         try gate.dispatch(process)
         defer { if process.isRunning { process.terminate() } }
         let deadline = ProcessInfo.processInfo.systemUptime + 10
-        let limit = action.dynamic ? 4096 : 64
-        var bytes = Data(), buffer = [UInt8](repeating:0,count:limit+1)
+        var bytes = Data(), buffer = [UInt8](repeating:0,count:min(16384,limit+1))
         var eof = false
         while !eof || process.isRunning {
             guard gate.live, ProcessInfo.processInfo.systemUptime <= deadline else { throw LabError.service }
@@ -280,6 +308,18 @@ struct ResourceBinding:Equatable {
             usleep(20_000)
         }
         guard process.terminationStatus == 0, current() else { throw LabError.service }
+        return bytes
+    }
+
+    func execute(_ arguments:String,plan:AgentPlan?,policy:ResourcePolicy,gate:SessionGate,current:()->Bool)throws ->String {
+        guard action.dynamic == (plan != nil) else { throw LabError.invalid }
+        if action.inventory {
+            let start = try offset(arguments)
+            let rows = try discover(action,scope:policy.scope(target.env),gate:gate,current:current)
+            return try AgentDiscovery.page(rows,offset:start)
+        }
+        let remote = try plan?.remote ?? command(arguments)
+        let bytes = try runSSH(remote,input:plan?.input,limit:action.dynamic ? 4096 : 64,gate:gate,current:current)
         if let receipt = try plan?.verified(bytes) { return receipt }
         return try filtered(bytes)
     }

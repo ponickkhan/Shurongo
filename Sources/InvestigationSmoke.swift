@@ -5,7 +5,7 @@ import AppKit
 // only the bundled disposable service, using isolated CLI config folders.
 extension ChatHost {
     // Only synthetic loopback targets can be used by the dialog test build.
-    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false,risk:Bool = false)throws {
+    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false,risk:Bool = false,discovery:Bool = false)throws {
         let id = WorkspaceInvestigation.sampleID
         guard var project = ProjectStore.shared.find(id),ports.count == 3,
               ports.allSatisfy({ (1024...65535).contains($0) }) else { throw LabError.invalid }
@@ -24,6 +24,11 @@ extension ChatHost {
             policy.resources?[.development,.sql] = .allow
             policy.resources?[.development,.terminal] = .allow
             policy.resources?[.development,.disk] = .block
+        }
+        if discovery {
+            for env in SessionEnvironment.allCases {
+                policy.resources?.setChanges(ChangePolicy(profile:.balanced,discover:true),environment:env)
+            }
         }
         if risk {
             for env in SessionEnvironment.allCases {
@@ -55,8 +60,8 @@ extension ChatHost {
               root.lastPathComponent.hasPrefix("chat-test."),
               let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
               provider.Checksum.isEmpty else { throw LabError.invalid }
-        if action == "resources" || action == "dynamic" || action == "risk" {
-            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic",risk:action == "risk")
+        if action == "resources" || action == "dynamic" || action == "risk" || action == "discovery" {
+            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic",risk:action == "risk",discovery:action == "discovery")
             return
         }
         if action == "remove" || action == "register" { try clearResources() }
@@ -198,7 +203,7 @@ extension ChatHost {
         rules[.development,.restart_failed] = .allow
         policy.resources = rules
         precondition(policy[restart.tool] == .allow && rules[.production,.restart_failed] == .block)
-        for action in ResourceAction.allCases where !action.dynamic {
+        for action in ResourceAction.allCases where !action.dynamic && !action.inventory {
             let b = ResourceBinding(target:target,action:action)
             var args = ["target":target.alias,"action":action.rawValue]
             if action.service { args["service"] = "sync" }
@@ -222,6 +227,7 @@ extension ChatHost {
         precondition((try? terminal.filtered(Data([27,91,65]))) == nil)
         try verifyDynamicReads()
         try verifyChangePolicy()
+        try verifyDiscovery(target)
         print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
     }
     static func verifyRules() {
@@ -537,7 +543,7 @@ extension ChatHost {
         model.setMCP(true,project:id,client:.codex)
         await settle()
         print("PASS setup, each single agent, pause, both, removal and saved rules")
-        try! ChatHost.testResources(output,ports:[44011,44012,44013],risk:true)
+        try! ChatHost.testResources(output,ports:[44011,44012,44013],discovery:true)
         await ProjectDiscovery.shared.refresh(id)
         await settle()
         capture("action-permissions")

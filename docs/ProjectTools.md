@@ -7,7 +7,7 @@ Open a saved project and select **Agents**. Select **Use Claude Code** or **Use 
 1. In Connections, save the SSH host with its actual address, login, key and environment. Add that saved connection as an SSH terminal in the project. The SSH account must already have the permissions needed for the selected actions. Use a dedicated, limited account.
 2. Open **Agents → Action permissions**. Select an environment, review its hosts and defaults, and choose **Enable access…**. This enables the displayed routes for your chosen agent. Other agents, projects and environments remain separate. No external tool server is required.
 3. Ask “Check uptime and disk usage on the production hosts.” In a linked chat, reconnect MCP after changing access. When there are several hosts, use the alias shown under the host’s name to select a specific one. The agent sees aliases and allowed actions, never a connection address or key from this adapter.
-4. To pause an environment, select **Turn off**. To change a rule, choose **Allow**, **Ask** or **Block** on its row. **Restore defaults** resets the selected environment's rules. Check **Activity log → Agents** for decisions and dispatches.
+4. To pause an environment, select **Turn off**. To change a rule, open **Individual rules** and choose **Allow**, **Ask** or **Block** on its row. **Restore defaults** resets the selected environment's rules. Check **Activity log → Agents** for decisions and dispatches.
 
 | Action | Local or development | Staging | Production |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Open a saved project and select **Agents**. Select **Use Claude Code** or **Use 
 | SQL reads and terminal diagnostics | Ask | Ask | Block |
 | Recover a failed service | Ask | Ask | Block |
 
-These are defaults after enabling access. With the change policy off, **Allow** for failed-service recovery applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
+These are defaults before selecting an automatic profile. With the change policy off, **Allow** for failed-service recovery applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
 
 ### Ask a question without adding another tool
 
@@ -39,21 +39,39 @@ ps -eo pid,comm,pcpu --sort=-pcpu | head -n 6
 - Terminal accepts up to 384 ASCII bytes. Start with `uname`, `arch`, `nproc`, `free`, `date`, `uptime`, `df`, `ps -eo` with selected columns, or `systemctl is-active NAME.service`. Combine with up to four filters using pipes. Supported filters include `head -n N`, `tail -n N`, `sort`, `uniq`, `wc -l`, `grep -F WORD` and `cut -c RANGE`. Only selected options are accepted. The host needs the corresponding programs under `/usr/bin` and Bash for pipelines. No script execution, redirects, substitutions, file inputs or process argument listings.
 - Results go to the selected AI provider. Data is not automatically masked. The limits of 25 SQL rows and 4 KiB of output per call do not limit the cumulative amount shared over multiple calls. Oversized output is withheld. Activity records decisions and dispatches without recording the SQL scope, command, query or result text. The chat provider may retain the conversation.
 
+### Choose one environment policy
+
+1. Open **Agents → Action permissions**. Choose an environment, review the saved hosts, and enable access for the chosen agent.
+2. Open **Environment policy**, select **Balanced** or another profile, keep **Discover automatically** selected, and save. Confirm the database and schema under **SQL scope…** before using PostgreSQL. Shurongo defaults to `postgres` and `agent_read`. Existing manual policies keep their saved lists.
+3. Reconnect the linked client after changing permissions. Ask “Use Shurongo to discover the jobs columns, find failed Linux services and list running containers on development.” Resource changes alone do not require a reconnect. Check **Activity log → Agents** for decisions, dispatches and result sizes.
+
+The client can request current metadata through the same `project_action` tool it uses for actions. Discovery runs over the selected SSH connection on demand. Opening a project never scans your network. There is no persistent resource cache. Names and status go to the selected AI provider. Treat them as untrusted data.
+
+| Chat action | What the adapter returns | Boundary |
+| --- | --- | --- |
+| `postgres_catalog` | Readable columns, types, primary key flags and eligible column grants | The chosen database and schema only. Follows the SQL rule. |
+| `linux_services` | Names and states of loaded systemd services, including inactive units | Follows Service status. No descriptions, logs or environment variables. |
+| `docker_containers` | Container names, image references, state, health and attached network names | Read-only list. No inspection of credentials, environment, labels or mounts. Has its own Docker containers rule. |
+
+Only use a restricted account with an approved schema. Discovery omits common sensitive column names as a precaution. This filter cannot identify all sensitive data or restrict a separate SQL read. Database grants determine what the SSH login can read. A narrow database account matters even in development. Docker listing expects `/usr/bin/docker` and access to the local Unix socket. Do not grant general Docker or root access just to enable discovery. Missing clients, inaccessible sockets and failed metadata checks do not grant permissions.
+
+Discovery responses contain up to 24 entries and 4 KiB per page. To continue, pass the returned `nextOffset` as `offset` on the same action. Each page is a new live snapshot. Inventories over 2,048 source rows or 512 KiB are withheld. Narrow the scope if needed.
+
 ### Let Olonghon decide when to ask
 
-**Change policy starts Off**, including on upgrade. An old Allow for SQL or Terminal grants no new write access. The separate **Restart failed service** action retains its own permission when the change policy is off.
+Automatic discovery starts off. Saving an automatic profile enables routine reads in local, development and staging. Production defaults to Ask for SQL and Terminal and allows service and Docker listings. Previously saved individual rules take priority. Expand **Individual rules** to tighten access. **Ask** requires a dialog. **Block** prevents the corresponding action. Service changes also respect **Restart failed service** and **Service status**.
 
-1. Under **Agents → Action permissions**, choose the project environment. Check the hosts, agent and SQL scope. Choose the value beside **Change policy**.
-2. Choose a profile. List writable columns such as `jobs.state, jobs.queue` and service names such as `sync, scheduler`. An empty list permits no changes of that kind. Save. The same boundaries apply to every enabled host in this environment for the selected agent.
-3. Choose **Allow** for SQL or Terminal if you want Olonghon to decide when to prompt. The optional switch in the editor changes only the listed Ask rules to Allow and leaves blocked actions alone. **Ask** always requires a dialog, and **Block** always wins. Service changes also respect **Restart failed service** and **Service status**. Check these rules before enabling silent starts. A change profile also limits the older failed-service recovery action to the selected units.
-4. Reconnect the linked client when rules change. Ask “Use Shurongo to move job 42 from held to ready only if it's still held.” For a service, try “Use Shurongo to start sync.service on development and check that it is active.” Check **Activity log → Agents** for the decision and dispatch.
+Before a change the host checks the live catalog again, even if the agent never requested a listing. The database role must have column-specific write privileges. Table-wide grants do not qualify. The adapter also checks the table and role restrictions below. It refuses an absent column, missing grant or unloaded unit. A service listing is evidence that the unit is loaded. Only the operating system can authorize the actual operation.
 
-| Profile | Local and development | Staging | Production |
+For a fixed scope, switch to **Selected columns and services** and enter pairs such as `jobs.state, jobs.queue` and units such as `sync, scheduler`. Empty lists grant no changes of that kind. Selected scope uses the saved lists and the existing per-action permissions. When the policy is Off, the separate failed-service action retains its own rule.
+
+| Profile with automatic discovery | Local and development | Staging | Production |
 | --- | --- | --- | --- |
-| Protected | Ask for every change | Ask | Ask for a single update or service change |
-| Balanced | Automatic guarded update of one ID or service start | Ask | Same production limits |
-| Autonomous | Automatic guarded updates up to 10 IDs or service starts | Unavailable | Unavailable |
-| Custom | Choose 0–10 automatic IDs and automatic starts | Same controls | Same production limits |
+| Protected | Ask for every change | Ask | Ask for one update or service change |
+| Balanced | Automatic guarded update of one ID. Ask for service starts. | Ask | Same production limits |
+| Autonomous | Automatic guarded updates of up to ten IDs or service starts | Unavailable | Unavailable |
+| Custom | Choose 0–10 automatic IDs. Ask for service starts. | Same controls | Same production limits |
+
 
 These are maximum permissions. Other supported changes require approval. Production blocks inserts and multi-ID updates. Thresholds apply to each statement independently. They do not impose a cumulative limit across calls, chats or clients. Use Protected where repeated small updates would be unsafe. Restoring defaults turns changes off. Changing the database or schema clears the change policy and resets SQL Allow to Ask.
 
@@ -69,7 +87,7 @@ Send one statement per call. Use up to six approved fields, literal values, and 
 
 Use a dedicated, non-owner PostgreSQL login without superuser or row-security bypass privileges. Grant only required reads and column-specific writes. Use reviewed ordinary tables with a single integer primary key named `id`, no rules or triggers, and trusted types, policies, constraints and defaults. Some foreign keys install triggers that make a table ineligible. The application checks the table, exact affected count and resulting field values inside the same transaction. A mismatch aborts the statement and transaction. Success requires a receipt after commit. If the connection drops, inspect the database before another attempt. There is no automatic retry or guarantee of exactly-once delivery.
 
-On Linux, `systemctl start sync.service`, `systemctl restart sync.service` and `systemctl reload sync.service` use the selected unit names only. Only starts may run automatically. The SSH account must already have the appropriate noninteractive access. A successful command requires a subsequent active-state check. This cannot establish application health. Shell scripts, redirects and unrecognized commands remain unavailable even after approval.
+On Linux, `systemctl start sync.service`, `systemctl restart sync.service` and `systemctl reload sync.service` use the discovered or manually selected units only. Only starts may run automatically. The SSH account must already have the appropriate noninteractive access. A successful command requires a subsequent active-state check. This cannot establish application health. Shell scripts, redirects and unrecognized commands remain unavailable even after approval.
 
 Only requests routed through Shurongo are covered. The signed client supplies the request, and the saved connection determines its environment. The native Olonghon policy evaluates the compiled action before dispatch. Approval is tied to that request, destination and active policy. Results can reach your AI provider. Audit entries omit raw queries, command arguments, writable field names, service lists and row values.
 
@@ -127,3 +145,5 @@ Run `scripts/workspace-test.sh "$(scripts/workspace-build.sh test)" tools` for s
 For SQL and terminal reads, run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --dynamic`. This requires both signed-in clients, Docker Desktop and a cached `public.ecr.aws/docker/library/postgres:17-alpine` image. The temporary SSH endpoints accept exact compiled fixture requests and run equivalent Linux commands and SQL against synthetic data in a container with no network. The test checks development Allow, staging approval and refusal, production Block, a blocked disk pipeline, SSH receipts, journal privacy and cleanup. The fixture does not test the authentication configuration or installed programs of a real saved host.
 
 For changes, use the same command with `--risk` in place of `--dynamic`. Both clients use separate synthetic job IDs. A limited editor updates real records in an offline database. The test-only SSH server matches the exact compiled SQL, then runs it as the editor. It maps the approved systemctl command to a temporary worker process with two liveness probes. It does not run real systemd. The test compares the journal, independent SSH receipts and query results. It checks automatic development changes, staging approvals, refused restarts and rejected production batches. Approval button clicks are automated only in this isolated test build.
+
+Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --discovery` for automatic scope. This uses only the test bundle, three disposable loopback SSH endpoints and an isolated PostgreSQL 17 container. The fixture restricts Docker listing to that container. Its systemd listing is synthetic and its worker is a temporary process. Both signed-in clients must identify live inventory, complete approved actions and lose write access after the database grant is revoked. The test compares SSH receipts with independent database reads and checks that names stay out of the journal.

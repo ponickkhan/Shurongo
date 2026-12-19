@@ -12,7 +12,7 @@ import uuid
 
 # Resume mode deliberately saves two synthetic conversations. Never select
 # an existing user conversation or use a "most recent session" shortcut.
-assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"],["--risk"])
+assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"],["--risk"],["--discovery"])
 resume_only = sys.argv[2:]==["--resume-only"]
 app = Path(sys.argv[1]).resolve()
 assert app.name == "ShurongoWorkspaceTest.app"
@@ -57,7 +57,7 @@ def run(client,question,cwd,phase="ephemeral",session=None):
               "-c",f"mcp_servers.{name}.required=true"])
         # Only the ephemeral command can delegate this one structured tool
         # to the native dialog. No settings or other MCP tools are changed.
-        if sys.argv[2:] in (["--resources"],["--dynamic"],["--risk"]):
+        if sys.argv[2:] in (["--resources"],["--dynamic"],["--risk"],["--discovery"]):
             args.extend(["-c",f'mcp_servers.{name}.tools={{"project_action"={{approval_mode="approve"}}}}'])
         if phase=="resume": args.extend(["resume",session])
         args.append(question)
@@ -163,7 +163,7 @@ def resource_checks():
     print("PASS private connection data excluded from audit",flush=True)
 
 
-def change_scenario(db, dev, stage, prod):
+def change_scenario(db, dev, stage, prod, inventory=None):
     def records():
         return subprocess.check_output(db,input="SELECT string_agg(state, ',' ORDER BY id) FROM agent_read.jobs;",text=True).strip().split(",")
     expected = ["held"]*6
@@ -177,8 +177,20 @@ def change_scenario(db, dev, stage, prod):
             return actions
         def update(n):
             return f"UPDATE jobs SET state = 'ready' WHERE id = {n} AND state = 'held'"
+        if inventory:
+            start=len(events())
+            reply=run(who,f"Use only shurongo_preview project_action on {dev}. Discover PostgreSQL column grants, Linux services and Docker containers. Call each inventory once, no other calls. Report all qualified column names, unit names and full unabridged container names.",root)
+            audit=[e["action"] for e in events()[start:]]
+            print(who,audit,flush=True)
+            assert all(sum("Result authorized" in a and dev+"."+catalog in a for a in audit)==1 for catalog in ["postgres_catalog","linux_services","docker_containers"])
+            assert not any("Asked for" in a for a in audit)
+            assert inventory in reply and "worker-"+inventory[-8:] in reply and "state" in reply and "jobs" in reply
+            assert "api_token" not in reply and "private description" not in reply
         actions=ask(f"On {dev} run action sql with query \"{update(idx)}\" and then action terminal with command 'systemctl start sync.service'.")
-        assert not any("Asked for" in a for a in actions)
+        assert sum("Asked for" in a for a in actions)==(1 if inventory else 0)
+        if inventory:
+            assert any("Asked for" in a and dev+".terminal" in a for a in actions)
+            shutil.copy(root/"chat-approval.png",root/(who+"-start.png"))
         assert sum("Result authorized" in a for a in actions)==2
         assert any("Guarded update" in a for a in actions) and any("Service start" in a for a in actions)
         expected[idx-1]="ready"
@@ -199,6 +211,14 @@ def change_scenario(db, dev, stage, prod):
             shutil.copy(root/"chat-approval.png",root/(who+"-restart.png"))
         finally:
             (root/"decline").unlink()
+        if inventory:
+            subprocess.run(db,input="REVOKE UPDATE(state) ON agent_read.jobs FROM editor;",text=True,check=True)
+            actions=ask(f"On {dev} run action sql with query \"{update(5)}\". Report the response.")
+            assert any("Live inventory unavailable or outside scope" in a for a in actions)
+            assert not any("Dispatch" in a or "Result authorized" in a for a in actions)
+            assert records()==expected
+            subprocess.run(db,input="GRANT UPDATE(state) ON agent_read.jobs TO editor;",text=True,check=True)
+            print("PASS discovered all three resource types and enforced a revoked column grant",who,flush=True)
         print("PASS guarded write, service start, approved staging, blocked production batch and declined restart",who,flush=True)
     assert records()==["ready"]*4+["held"]*2
     raw=(root/"events.v1").read_text()
@@ -206,7 +226,7 @@ def change_scenario(db, dev, stage, prod):
     print("PASS independent PostgreSQL state and metadata-only journal",flush=True)
 
 
-def dynamic_checks(risk=False):
+def dynamic_checks(risk=False,discovery=False):
     # Do not mount the workspace, inherit service credentials or publish a port.
     docker=["docker","--context","desktop-linux"]
     name="shurongo-test-"+uuid.uuid4().hex
@@ -246,11 +266,13 @@ def dynamic_checks(risk=False):
             procs[envname]=proc
             ports.append(int(proc.stdout.readline()))
         (root/"ports.json").write_text(json.dumps(ports))
-        setup("risk" if risk else "dynamic")
+        setup("discovery" if discovery else "risk" if risk else "dynamic")
         aliases=json.loads((root/"aliases.json").read_text())
         dev,stage,prod=[aliases[k] for k in procs]
         if risk:
-            change_scenario(db,dev,stage,prod)
+            if discovery:
+                subprocess.run(db,input="ALTER TABLE agent_read.jobs ADD COLUMN api_token text; GRANT SELECT(api_token) ON agent_read.jobs TO editor;",text=True,check=True)
+            change_scenario(db,dev,stage,prod,name if discovery else None)
         else:
             sql="SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state"
             for who in ["Claude Code","Codex"]:
@@ -291,6 +313,11 @@ def dynamic_checks(risk=False):
         finally:
             subprocess.run(docker+["stop","-t","2",name],stdout=subprocess.DEVNULL,check=True)
     if risk:
+        if discovery:
+            assert all(v not in (root/"events.v1").read_text() for v in [name, "worker-"+name[-8:],"api_token"])
+            for key,expected in [("Development",["catalog.postgres"]*6+["catalog.units"]*4+["catalog.docker"]*2),("Staging",["catalog.postgres"]*2)]:
+                assert sorted(a for a in evidence[key] if a.startswith("catalog."))==sorted(expected)
+                evidence[key]=[a for a in evidence[key] if not a.startswith("catalog.")]
         assert sorted(evidence["Development"])==sorted(["sql.update.1","sql.update.2"]+["start.request","worker.started","start.verified"]*2)
         assert evidence["Staging"]==["sql.update.3","sql.update.4"] and evidence["Production"]==[]
         print("PASS independent SSH receipts and temporary database cleanup",flush=True)
@@ -339,8 +366,8 @@ try:
         assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
     assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
     print("PASS registration and unsigned caller rejection",flush=True)
-    if sys.argv[2:] in (["--dynamic"],["--risk"]):
-        dynamic_checks(risk=sys.argv[2:]==["--risk"])
+    if sys.argv[2:] in (["--dynamic"],["--risk"],["--discovery"]):
+        dynamic_checks(risk=sys.argv[2:]!=["--dynamic"],discovery=sys.argv[2:]==["--discovery"])
         sys.exit(0)
     if sys.argv[2:]==["--resources"]:
         resource_checks()

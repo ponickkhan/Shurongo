@@ -9,6 +9,7 @@ struct AgentResourceView:View {
     @ObservedObject private var model = WorkspaceInvestigation.shared
     @ObservedObject private var journal = AgentAudit.shared
     @State private var selected:SessionEnvironment?
+    @State private var showRules = false
     @State private var confirm = false
     @State private var editing = false
     @State private var managing = false
@@ -76,16 +77,21 @@ struct AgentResourceView:View {
             }
             HStack(spacing:8) {
                 Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.quiet)
-                Text("Change policy").font(.callout.weight(.medium))
+                Text("Environment policy").font(.callout.weight(.medium))
                 Spacer()
                 Button(profile.changes(env).profile.rawValue+"…") {
                     managing = true
                 }.buttonStyle(AgentButtonStyle(quiet:true))
             }
+            if profile.changes(env).automatic {
+                Label("Live discovery",systemImage:"antenna.radiowaves.left.and.right").font(.callout.weight(.medium))
+                Text("PostgreSQL · Linux services · Docker\nRefreshed on demand for each host.").font(.callout).foregroundStyle(Ink.quiet)
+            }
             Text(profile.changes(env).summary(env))
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             Text("Query rows and command output are shared with "+client.title+".")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            DisclosureGroup("Individual rules",isExpanded:$showRules) {
             VStack(spacing:0) {
                 HStack(spacing:0) {
                     Text("Action")
@@ -94,7 +100,7 @@ struct AgentResourceView:View {
                         Text(mode.rawValue).frame(width:AgentRulePicker.columnWidth)
                     }
                 }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:26)
-                ForEach(ResourceAction.allCases,id:\.self) { action in
+                ForEach(ResourceAction.allCases.filter { !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
                     Rectangle().fill(Ink.line).frame(height:1)
                     HStack(spacing:0) {
                         Text(action.label).font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
@@ -107,14 +113,14 @@ struct AgentResourceView:View {
                     }.frame(minHeight:41)
                 }
             }
+            }
             if profile[env,.restart_failed] == .allow && profile.changes(env).profile == .off {
                 Text("Allow can restart any failed systemd service accessible to the SSH account without asking.")
                     .font(.callout).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true)
             }
             Button("Restore defaults") {
                 var next = profile
-                next.setChanges(ChangePolicy(),environment:env)
-                for action in ResourceAction.allCases { next[env,action] = action.baseline(env) }
+                next.reset(env)
                 save(next)
             }.buttonStyle(AgentButtonStyle(quiet:true))
         }
@@ -172,7 +178,7 @@ struct AgentResourceView:View {
             Text("""
             \(endpoints)
 
-            Change policy · \(changes.profile.rawValue)
+            Environment policy · \(changes.profile.rawValue)
             \(changes.summary(env))
 
             Allow rules · \(rules)
@@ -198,15 +204,17 @@ private struct ChangePolicySheet:View {
         self.client = client
         self.profile = profile
         self.save = save
-        _changeDraft = State(initialValue:profile.changes(env))
+        var saved = profile.changes(env)
+        if saved.profile == .off { saved.discover = true }
+        _changeDraft = State(initialValue:saved)
     }
 
     var body:some View {
-        let limits = changeDraft
+        let limits = changeDraft.normalized
         let choices = ChangeProfile.allCases.filter { $0 != .autonomous || [.local,.development].contains(env) }
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text("Change policy").font(.title2.bold())
+                Text("Environment policy").font(.title2.bold())
                 Spacer()
                 Text(env.rawValue+" · "+client.title).foregroundStyle(Ink.quiet)
             }
@@ -217,8 +225,23 @@ private struct ChangePolicySheet:View {
             if limits.profile != .off {
                 if limits.profile == .custom && env != .production {
                     Stepper("Automatic guarded updates · \(limits.automaticRows) rows",value:$changeDraft.automaticRows,in:0...10)
-                    Toggle("Permit automatic service starts",isOn:$changeDraft.automaticStart)
+                    if !limits.automatic { Toggle("Permit automatic service starts",isOn:$changeDraft.automaticStart) }
                 }
+                Picker("Scope",selection:Binding(get:{ changeDraft.discover == true },set:{ changeDraft.discover = $0 })) {
+                    Text("Discover automatically").tag(true)
+                    Text("Selected columns and services").tag(false)
+                }
+                if limits.automatic {
+                    VStack(alignment:.leading,spacing:10) {
+                        Label("PostgreSQL · "+profile.scope(env).database+" / "+profile.scope(env).schema,systemImage:"cylinder")
+                        Label("Loaded Linux services",systemImage:"gearshape.2")
+                        Label("Docker containers · read only",systemImage:"shippingbox")
+                    }.font(.callout.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(12).directoryPanel()
+                    Text(env == .production ? "SQL and terminal requests default to Ask. Service and Docker listings default to Allow." : "Routine reads run without asking. Only columns with individual write grants qualify for changes.")
+                        .fixedSize(horizontal:false,vertical:true)
+                    Text("Host metadata and authorized results go to "+client.title+". Individual rules still apply. Use a restricted account.")
+                        .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                } else {
                 VStack(alignment:.leading,spacing:6) {
                     Text("Writable columns").fontWeight(.medium)
                     TextField("jobs.state, jobs.queue",text:$changeDraft.fields)
@@ -237,6 +260,7 @@ private struct ChangePolicySheet:View {
                     Text("Routine reads can go to "+client.title+" without a prompt. The change limits above still apply.")
                         .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 }
+                }
                 if !limits.valid(env) {
                     Text("Enter valid columns or service names. Empty lists grant no access.").foregroundStyle(Ink.warning)
                 }
@@ -248,7 +272,7 @@ private struct ChangePolicySheet:View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save policy") {
-                    save(limits,applyDefaults)
+                    save(limits,applyDefaults && !limits.automatic)
                     dismiss()
                 }.keyboardShortcut(.defaultAction).disabled(!limits.valid(env))
             }
