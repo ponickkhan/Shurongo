@@ -91,6 +91,7 @@ struct AgentRulePicker: View {
     static let columnWidth: CGFloat = 46
     let title: String
     @Binding var rule: InvestigationRule
+    var permits:(InvestigationRule)->Bool = { _ in true }
     @Environment(\.isEnabled) private var enabled
     @State private var hover: InvestigationRule?
 
@@ -106,7 +107,7 @@ struct AgentRulePicker: View {
         HStack(spacing:0) {
             ForEach(InvestigationRule.allCases,id:\.self) { option in
                 let chosen = rule == option
-                let over = hover == option && enabled
+                let over = hover == option && enabled && permits(option)
                 Button { rule = option } label: {
                     ZStack {
                         if over { Circle().fill(Ink.subtle).frame(width:29,height:29) }
@@ -122,7 +123,9 @@ struct AgentRulePicker: View {
                 }.buttonStyle(.plain).onHover { hover = $0 ? option : nil }
                     .accessibilityLabel(title + ", " + option.rawValue)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
-                    .help(title + " · " + hint(option))
+                    .disabled(!permits(option))
+                    .opacity(permits(option) ? 1 : 0.35)
+                    .help(permits(option) ? title + " · " + hint(option) : "Restricted by the environment policy or Docker listing rule")
             }
         }.accessibilityElement(children:.contain).accessibilityLabel(title)
     }

@@ -96,11 +96,11 @@ import AppKit
         }
         let name = event.Name
         switch event.Phase {
-        case "unavailable":
+        case "unavailable","unverified":
             guard pending == name || sent == name else { return false }
             pending = nil
             sent = nil
-            log("Live inventory unavailable or outside scope · "+name,.stopped)
+            log((event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
             return false
         case "request":
             guard pending == nil, sent == nil, let args = event.Arguments else { stop("Invalid request");return false }
@@ -108,7 +108,7 @@ import AppKit
             if asks {
                 let resource = inventory?.tools.first(where:{ $0.Name == name })?.resource
                 guard args.utf8.count <= (resource?.action.dynamic == true ? 2048 : 512), log("Asked for " + name) else { return false }
-                let details = resource?.details(args,policy:policy.resources) ?? "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
+                let details = event.dockerDetails ?? resource?.details(args,policy:policy.resources) ?? "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
                 asking = true
                 NSApp.setActivationPolicy(.accessory)
                 let ok = InvestigationApproval.present(client,project:project,folder:URL(fileURLWithPath:link.folder),
@@ -125,7 +125,7 @@ import AppKit
             sent = name
         case "result":
             guard sent == name,let bytes = event.Bytes,(1...16384).contains(bytes),
-                  log("Result authorized · " + name,.success,bytes:bytes),valid() else { stop("Delivery blocked");return false }
+                  log((event.dockerDetails == nil ? "Result authorized · " : "Docker outcome verified · ") + name,.success,bytes:bytes),valid() else { stop("Delivery blocked");return false }
             sent = nil
         default:
             pending = nil

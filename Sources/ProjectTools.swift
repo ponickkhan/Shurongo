@@ -137,6 +137,7 @@ struct WorkflowEvent:Decodable {
     var requiresApproval = false
     var riskReason = ""
     var actionLabel:String?
+    var dockerDetails:String?
     var auditSuffix:String { riskReason.isEmpty ? "" : " · "+riskReason }
     var rejectionLabel:String {
         Name == "project_action" ? "Blocked unavailable action or invalid input" : "Blocked unavailable action or invalid input · "+Name+auditSuffix
@@ -178,6 +179,8 @@ extension InvestigationLab {
         let initialLink = transport == nil ? ChatLink.current(client.kind) : nil
         let expectedPolicy = InvestigationPolicy.load(inventory.project,client.kind)
         var pending:(String,String)?
+        var dockerSession = DockerSession()
+        var pendingDocker:DockerTarget?
         func current(_ binding:ResourceBinding)->Bool {
             let defaults = UserDefaults.standard
             guard defaults.synchronize(),gate.live,(try? client.revalidate()) == true,
@@ -224,6 +227,16 @@ extension InvestigationLab {
                     _ = try binding.offset(args)
                     guard profile.changes(env).automatic else { throw LabError.invalid }
                     event.actionLabel = "Discover "+binding.action.label
+                } else if binding.action.dockerChange {
+                    if event.Phase == "request" {
+                        pendingDocker = try? dockerSession.take(binding,args)
+                    }
+                    if let row = pendingDocker {
+                        event.dockerDetails = row.details(binding)
+                        decision = RiskDecision(profile[env,binding.action],"Docker lifecycle")
+                    } else {
+                        decision = RiskDecision(.block,"Fresh Docker discovery required")
+                    }
                 } else if binding.action.dynamic {
                     plan = try? binding.dynamicPlan(args,scope:profile.scope(env))
                     decision = plan.map { OlonghonPolicy.evaluate($0,policy:profile,env:env) }
@@ -259,7 +272,7 @@ extension InvestigationLab {
             // This runs only after a matching, approved request. Validate the live
             // target without handing any preflight data to the client.
             func unavailable(_ reason:String)throws {
-                let refusal = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"unavailable",Arguments:nil,Bytes:nil)
+                let refusal = WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:reason == "unverified" ? "unverified" : "unavailable",Arguments:nil,Bytes:nil)
                 _ = decide(refusal)
                 pending = nil
                 try send(Reply(ID:id,Approved:false,Value:reason))
@@ -273,6 +286,16 @@ extension InvestigationLab {
                     continue
                 }
             }
+            var before:DockerSnapshot?
+            if event.Phase == "dispatch",let binding = bindings[event.Name],binding.action.dockerChange {
+                guard let row = pendingDocker,row.expires > ProcessInfo.processInfo.systemUptime,
+                      let state = try? binding.inspectDocker(row,gate:gate,current:{ current(binding) }),
+                      state.state == row.state else {
+                    try unavailable("scope")
+                    continue
+                }
+                before = state
+            }
             let allowed = decide(event)
             if allowed,let binding = bindings[event.Name],let args = event.Arguments {
                 switch event.Phase {
@@ -280,12 +303,21 @@ extension InvestigationLab {
                 case "dispatch":
                     guard let profile = expectedPolicy.resources else { throw LabError.invalid }
                     do {
-                        value = try binding.execute(args,plan:plan,policy:profile,gate:gate) { current(binding) }
+                        if binding.action.dockerChange {
+                            guard let row = pendingDocker,let before else { throw LabError.invalid }
+                            value = try binding.changeDocker(row,before:before,gate:gate) { current(binding) }
+                        } else {
+                            value = try binding.execute(args,plan:plan,policy:profile,docker:&dockerSession,gate:gate) { current(binding) }
+                        }
+                    } catch where binding.action.dockerChange {
+                        if let pendingDocker { dockerSession.withhold(pendingDocker) }
+                        try unavailable("unverified")
+                        continue
                     } catch where binding.action.inventory {
                         try unavailable("inventory")
                         continue
                     }
-                case "result": pending = nil
+                case "result": pending = nil; pendingDocker = nil
                 default: throw LabError.invalid
                 }
             } else { pending = nil }

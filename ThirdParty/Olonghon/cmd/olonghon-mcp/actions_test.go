@@ -12,10 +12,12 @@ import (
 func TestEnvironmentDispatch(t *testing.T) {
 	ctx := context.Background()
 	rules := map[string]flow.Rule{
-		"shurongo.development_0123456789.restart_failed": {Mode: "Ask", Digest: "dev"},
-		"shurongo.development_0123456789.terminal":       {Mode: "Allow", Digest: "dev"},
-		"shurongo.development_0123456789.sql":            {Mode: "Ask", Digest: "dev"},
-		"shurongo.production_0123456789.uptime":          {Mode: "Allow", Digest: "prod"},
+		"shurongo.development_0123456789.docker_stop":      {Mode: "Ask", Digest: "dev"},
+		"shurongo.production_0123456789.docker_containers": {Mode: "Allow", Digest: "prod"},
+		"shurongo.development_0123456789.restart_failed":   {Mode: "Ask", Digest: "dev"},
+		"shurongo.development_0123456789.terminal":         {Mode: "Allow", Digest: "dev"},
+		"shurongo.development_0123456789.sql":              {Mode: "Ask", Digest: "dev"},
+		"shurongo.production_0123456789.uptime":            {Mode: "Allow", Digest: "prod"},
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	events := make(chan string, 20)
@@ -85,6 +87,14 @@ func TestEnvironmentDispatch(t *testing.T) {
 	call(sql, true, "request")
 	approve <- true
 	call(sql, false, "request", "dispatch", "result")
+	// A production listing plus a development change does not allow a production change.
+	docker := map[string]string{"action": "docker_stop", "container": "web", "ref": "123456abcdef", "target": "production_0123456789"}
+	call(docker, true, "rejected")
+	docker["target"] = "development_0123456789"
+	approve <- false
+	call(docker, true, "request")
+	approve <- true
+	call(docker, false, "request", "dispatch", "result")
 	// Both values exist in the schema, but this pair must never dispatch.
 	args := map[string]string{"action": "restart_failed", "target": "production_0123456789", "service": "sync"}
 	call(args, true, "rejected")
@@ -100,6 +110,25 @@ func TestEnvironmentDispatch(t *testing.T) {
 	approve <- true
 	call(args, false, "request", "dispatch", "result")
 	call(map[string]string{"action": "uptime", "target": "production_0123456789"}, false, "request", "dispatch", "result")
+}
+
+func TestDockerEnvelopes(t *testing.T) {
+	rules := map[string]flow.Rule{}
+	for _, verb := range []string{"start", "restart", "stop"} {
+		rules["shurongo.development_0123456789.docker_"+verb] = flow.Rule{Mode: "Ask", Digest: "dev"}
+		valid := `{"target":"development_0123456789","action":"docker_` + verb + `","container":"web-1","ref":"abc123456789"}`
+		if e, ok := actionRule([]byte(valid), rules); !ok || e.Mode != "Ask" {
+			t.Fatal("lost approval")
+		}
+		for _, pair := range [][2]string{
+			{"development", "production"}, {"web-1", "--help"}, {"web-1", "a;b"}, {"abc123456789", "abc"},
+			{"ref", "id"}, {"container", "service"}, {"}", `,"command":"docker stop other"}`},
+		} {
+			if _, ok := actionRule([]byte(strings.Replace(valid, pair[0], pair[1], 1)), rules); ok {
+				t.Fatalf("accepted %v", pair)
+			}
+		}
+	}
 }
 
 func TestReadEnvelopes(t *testing.T) {

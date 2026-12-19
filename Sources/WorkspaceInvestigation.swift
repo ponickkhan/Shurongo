@@ -125,7 +125,7 @@ private struct InvestigationAudit: Decodable {
                 guard journal.append(env.rawValue+" · SQL scope changed",change) else { return }
             }
             for env in SessionEnvironment.allCases where before.changes(env) != after.changes(env) {
-                let mode = after.changes(env).automatic ? " · Automatic discovery" : ""
+                let mode = after.changes(env).managesContainers ? " · Automatic discovery · Docker changes enabled" : after.changes(env).automatic ? " · Automatic discovery · Docker read only" : ""
                 guard journal.append(env.rawValue+" · Environment policy · "+after.changes(env).profile.rawValue+mode,change) else { return }
             }
             if before.routes != after.routes {
@@ -415,11 +415,12 @@ private struct InvestigationAudit: Decodable {
               plan.policy[tool].rawValue == event.Mode, plan.policy[tool] != .block else { return false }
         let name = event.Name
         switch event.Phase {
-        case "unavailable":
+        case "unavailable","unverified":
             guard pendingTool == name || dispatchedTool == name else { return false }
             pendingTool = nil
             dispatchedTool = nil
-            log("Live inventory unavailable or outside scope · "+name,.stopped)
+            if event.Phase == "unverified" { workflowFailed = true }
+            log((event.Phase == "unverified" ? "Docker outcome unverified · " : "Live inventory unavailable or outside scope · ")+name,.stopped)
             return false
         case "request":
             guard pendingTool == nil, dispatchedTool == nil, requestedTools.count < 24, let args = event.Arguments else { return false }
@@ -435,7 +436,7 @@ private struct InvestigationAudit: Decodable {
                 connection = .approval
                 state = "Awaiting approval"
                 guard log("Asked for " + name) else { return false }
-                let details = tool.resource?.details(args,policy:plan.policy.resources) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
+                let details = event.dockerDetails ?? tool.resource?.details(args,policy:plan.policy.resources) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
                 guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:event.actionLabel ?? tool.resource?.action.label) else {
                     declined = true
                     log("Approval declined or expired",.stopped)
@@ -457,7 +458,7 @@ private struct InvestigationAudit: Decodable {
             return true
         case "result":
             guard dispatchedTool == name, let bytes = event.Bytes, (1...16384).contains(bytes),
-                  log("Result authorized · " + name,.success,bytes:bytes) else { return false }
+                  log((event.dockerDetails == nil ? "Result authorized · " : "Docker outcome verified · ") + name,.success,bytes:bytes) else { return false }
             dispatchedTool = nil
             workflowBytes += bytes
             reads.append(name)

@@ -5,8 +5,9 @@ import Foundation
 // locally. Only a position in the filtered output can be supplied by MCP.
 enum AgentDiscovery {
     static let services = "/usr/bin/env LC_ALL=C /usr/bin/systemctl --no-pager --no-ask-password list-units --type=service --all --no-legend --plain --full"
-    static let dockerFormat = #"{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Networks}}"#
-    static let docker = "/usr/bin/env -i LC_ALL=C /usr/bin/docker --host unix:///var/run/docker.sock ps -a --format '"+dockerFormat+"'"
+    static let dockerFormat = #"{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Networks}}\t{{.ID}}"#
+    static let dockerCLI = "/usr/bin/env -i LC_ALL=C /usr/bin/docker --host unix:///var/run/docker.sock"
+    static let docker = dockerCLI+" ps -a --no-trunc --format '"+dockerFormat+"'"
     static func catalog(_ scope:QueryScope)throws ->String {
         guard scope.valid else { throw LabError.invalid }
         // Use the same socket, login and schema as the eventual query. No
@@ -83,11 +84,11 @@ enum AgentDiscovery {
                 row = ["service":unit,"state":parts[2],"substate":parts[3]]
             case .docker_containers:
                 let parts = line.split(separator:"\t",omittingEmptySubsequences:false).map(String.init)
-                guard parts.count == 5,safe(parts[0]),safe(parts[2]) else { throw LabError.invalid }
+                guard parts.count == 6,DockerTarget.validName(parts[0]),safe(parts[2]),DockerTarget.validID(parts[5]) else { throw LabError.invalid }
                 let networks = parts[4].split(separator:",").map(String.init).filter(safe)
                 let health = ["healthy","unhealthy","health: starting"].first { parts[3].contains("("+$0+")") }
                 key = parts[0]
-                row = ["container":key,"image":safe(parts[1]) ? parts[1] : "unavailable",
+                row = ["container":key,"internalID":parts[5],"image":safe(parts[1]) ? parts[1] : "unavailable",
                        "state":parts[2],"health":health ?? "unknown","networks":String(networks.joined(separator:",").prefix(180))]
             default: throw LabError.invalid
             }
@@ -97,7 +98,7 @@ enum AgentDiscovery {
         return rows
     }
     static func page(_ rows:[Row],offset:Int)throws ->String {
-        guard offset >= 0,offset <= rows.count else { throw LabError.invalid }
+        guard rows.allSatisfy({ $0["internalID"] == nil }),offset >= 0,offset <= rows.count else { throw LabError.invalid }
         var count = min(24,rows.count-offset)
         while count > 0 || offset == rows.count {
             var result:[String:Any] = ["items":Array(rows[offset..<(offset+count)]),"total":rows.count]
@@ -179,9 +180,9 @@ func verifyDiscovery(_ target:ResourceHost)throws {
     precondition(policy[env,.sql] == .ask && policy[env,.linux_services] == .block)
     let rows = try AgentDiscovery.rows(.linux_services,Data("sync.service loaded active running Private description\nold.service not-found inactive dead Hidden".utf8))
     precondition(rows.count == 1 && rows[0]["service"] == "sync")
-    let containers = try AgentDiscovery.rows(.docker_containers,Data("web\tapp:1\trunning\tUp 1 second (healthy)\tdefault".utf8))
+    let containers = try AgentDiscovery.rows(.docker_containers,Data("web\tapp:1\trunning\tUp 1 second (healthy)\tdefault\t\(String(repeating:"a",count:64))".utf8))
     precondition(containers.first?["health"] == "healthy")
-    let page = try AgentDiscovery.page(Array(repeating:containers[0],count:35),offset:0)
+    let page = try AgentDiscovery.page(Array(repeating:rows[0],count:35),offset:0)
     precondition(page.contains("nextOffset") && page.utf8.count <= 4096)
     precondition((try? AgentDiscovery.page(rows,offset:3)) == nil)
     precondition((try? AgentDiscovery.rows(.linux_services,Data("bad response".utf8))) == nil)

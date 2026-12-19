@@ -7,12 +7,16 @@ import Darwin
 // using a constrained language but cannot choose a policy or connection.
 enum ResourceAction:String,CaseIterable {
     case sql, terminal, postgres_catalog, linux_services, docker_containers
+    case docker_start, docker_stop, docker_restart
     case uptime, disk, service_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
         case .postgres_catalog: return "PostgreSQL catalog"
         case .linux_services: return "Linux services"
         case .docker_containers: return "Docker containers"
+        case .docker_start: return "Start container"
+        case .docker_stop: return "Stop container"
+        case .docker_restart: return "Restart container"
         case .sql: return "SQL"
         case .terminal: return "Terminal"
         case .uptime: return "Host uptime"
@@ -23,12 +27,13 @@ enum ResourceAction:String,CaseIterable {
         case .restart_failed: return "Restart failed service"
         }
     }
+    var dockerChange:Bool { [.docker_start,.docker_stop,.docker_restart].contains(self) }
     var inventory:Bool { [.postgres_catalog,.linux_services,.docker_containers].contains(self) }
     var dynamic:Bool { self == .sql || self == .terminal }
     var service:Bool { [.service_status,.error_count,.restart_failed].contains(self) }
     func baseline(_ environment:SessionEnvironment)->InvestigationRule {
         switch self {
-        case .postgres_catalog,.linux_services,.docker_containers: return .block
+        case .postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart: return .block
         case .sql,.terminal: return environment == .production ? .block : .ask
         case .restart_failed: return environment == .production ? .block : .ask
         case .database_activity: return [.production,.staging].contains(environment) ? .ask : .allow
@@ -76,6 +81,9 @@ struct ResourcePolicy:Codable,Equatable {
             let settings = changes(environment)
             let active = settings.automatic && settings.valid(environment)
             let override = overrides[Self.key(environment,action)]
+            if action.dockerChange {
+                return OlonghonPolicy.docker(action,policy:self,env:environment)
+            }
             if action.inventory {
                 guard active else { return .block }
                 if action == .postgres_catalog { return self[environment,.sql] }
@@ -161,7 +169,7 @@ struct ResourceBinding:Equatable {
     var name:String { "shurongo."+target.alias+"."+action.rawValue }
     var tool:ProjectTool {
         let hash = SHA256.hash(data:Data(("v1."+name+"."+target.route).utf8)).map { String(format:"%02x",$0) }.joined()
-        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:!action.dynamic && action != .restart_failed,resource:self)
+        return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:!action.dynamic && !action.dockerChange && action != .restart_failed,resource:self)
     }
     func dynamicPlan(_ arguments:String,scope:QueryScope)throws ->AgentPlan {
         let args = try JSONDecoder().decode([String:String].self,from:Data(arguments.utf8))
@@ -211,7 +219,7 @@ struct ResourceBinding:Equatable {
         let unit = try service(arguments)+".service"
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
-        case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers: throw LabError.invalid
+        case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart: throw LabError.invalid
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
         case .service_status: return system+" show -p ActiveState --value "+unit
@@ -254,7 +262,7 @@ struct ResourceBinding:Equatable {
 
     // Called off the main actor after authorization. Use an explicit identity,
     // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
-    func runSSH(_ remote:String,input payload:String?,limit:Int,gate:SessionGate,current:()->Bool)throws ->Data {
+    func runSSH(_ remote:String,input payload:String?,limit:Int,timeout:TimeInterval = 10,gate:SessionGate,current:()->Bool)throws ->Data {
         let host = target.host
         try checkHost(host.address)
         let path:String
@@ -290,7 +298,7 @@ struct ResourceBinding:Equatable {
         guard fcntl(fd,F_SETFL,O_NONBLOCK) != -1, current() else { throw LabError.invalid }
         try gate.dispatch(process)
         defer { if process.isRunning { process.terminate() } }
-        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var bytes = Data(), buffer = [UInt8](repeating:0,count:min(16384,limit+1))
         var eof = false
         while !eof || process.isRunning {
@@ -311,11 +319,15 @@ struct ResourceBinding:Equatable {
         return bytes
     }
 
-    func execute(_ arguments:String,plan:AgentPlan?,policy:ResourcePolicy,gate:SessionGate,current:()->Bool)throws ->String {
+    func execute(_ arguments:String,plan:AgentPlan?,policy:ResourcePolicy,docker:inout DockerSession,gate:SessionGate,current:()->Bool)throws ->String {
         guard action.dynamic == (plan != nil) else { throw LabError.invalid }
         if action.inventory {
             let start = try offset(arguments)
             let rows = try discover(action,scope:policy.scope(target.env),gate:gate,current:current)
+            if action == .docker_containers {
+                let enabled = ResourceAction.allCases.contains { $0.dockerChange && policy[target.env,$0] != .block }
+                return try docker.page(rows,alias:target.alias,offset:start,enabled:enabled)
+            }
             return try AgentDiscovery.page(rows,offset:start)
         }
         let remote = try plan?.remote ?? command(arguments)

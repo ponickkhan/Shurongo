@@ -85,7 +85,7 @@ struct AgentResourceView:View {
             }
             if profile.changes(env).automatic {
                 Label("Live discovery",systemImage:"antenna.radiowaves.left.and.right").font(.callout.weight(.medium))
-                Text("PostgreSQL · Linux services · Docker\nRefreshed on demand for each host.").font(.callout).foregroundStyle(Ink.quiet)
+                Text(profile.changes(env).managesContainers ? "PostgreSQL · Linux services · Docker\nContainer controls enabled" : "PostgreSQL · Linux services · Docker\nRefreshed on demand for each host.").font(.callout).foregroundStyle(Ink.quiet)
             }
             Text(profile.changes(env).summary(env))
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
@@ -100,7 +100,7 @@ struct AgentResourceView:View {
                         Text(mode.rawValue).frame(width:AgentRulePicker.columnWidth)
                     }
                 }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:26)
-                ForEach(ResourceAction.allCases.filter { !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
+                ForEach(ResourceAction.allCases.filter { $0.dockerChange ? profile.changes(env).managesContainers : !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
                     Rectangle().fill(Ink.line).frame(height:1)
                     HStack(spacing:0) {
                         Text(action.label).font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
@@ -109,7 +109,12 @@ struct AgentResourceView:View {
                             var next = profile
                             next[env,action] = mode
                             save(next)
-                        }))
+                        }),permits:{ mode in
+                            if !action.dockerChange { return true }
+                            var next = profile
+                            next[env,action] = mode
+                            return next[env,action] == mode
+                        })
                     }.frame(minHeight:41)
                 }
             }
@@ -209,6 +214,11 @@ private struct ChangePolicySheet:View {
         _changeDraft = State(initialValue:saved)
     }
 
+    private func dockerSummary(_ limits:ChangePolicy)->String {
+        var next = profile
+        next.setChanges(limits,environment:env)
+        return "Start · "+next[env,.docker_start].rawValue+"     Stop · "+next[env,.docker_stop].rawValue+"     Restart · "+next[env,.docker_restart].rawValue
+    }
     var body:some View {
         let limits = changeDraft.normalized
         let choices = ChangeProfile.allCases.filter { $0 != .autonomous || [.local,.development].contains(env) }
@@ -235,7 +245,12 @@ private struct ChangePolicySheet:View {
                     VStack(alignment:.leading,spacing:10) {
                         Label("PostgreSQL · "+profile.scope(env).database+" / "+profile.scope(env).schema,systemImage:"cylinder")
                         Label("Loaded Linux services",systemImage:"gearshape.2")
-                        Label("Docker containers · read only",systemImage:"shippingbox")
+                        Toggle(isOn:Binding(get:{ changeDraft.containerChanges == true },set:{ changeDraft.containerChanges = $0 })) {
+                            Label("Allow container changes",systemImage:"shippingbox")
+                        }.toggleStyle(.switch).controlSize(.small)
+                        if limits.managesContainers {
+                            Text(dockerSummary(limits)).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                        }
                     }.font(.callout.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(12).directoryPanel()
                     Text(env == .production ? "SQL and terminal requests default to Ask. Service and Docker listings default to Allow." : "Routine reads run without asking. Only columns with individual write grants qualify for changes.")
                         .fixedSize(horizontal:false,vertical:true)

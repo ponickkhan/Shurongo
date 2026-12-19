@@ -79,12 +79,65 @@ SELECT row_to_json(cols) FROM cols;
 ROLLBACK;
 `
 const fixtureUnits = "/usr/bin/env LC_ALL=C /usr/bin/systemctl --no-pager --no-ask-password list-units --type=service --all --no-legend --plain --full"
-const fixtureFormat = `{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Networks}}`
-const fixtureDocker = "/usr/bin/env -i LC_ALL=C /usr/bin/docker --host unix:///var/run/docker.sock ps -a --format '" + fixtureFormat + "'"
+const fixtureFormat = `{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Networks}}\t{{.ID}}`
+const dockerCLI = "/usr/bin/env -i LC_ALL=C /usr/bin/docker --host unix:///var/run/docker.sock"
+const fixtureDocker = dockerCLI + " ps -a --no-trunc --format '" + fixtureFormat + "'"
+
+const inspectFormat = "{{.Id}}|{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{.HostConfig.AutoRemove}}|{{with index .State \"Health\"}}{{.Status}}{{else}}none{{end}}"
+
+// In lifecycle tests this is the entire SSH command set. Neither an ID nor
+// a filter from the request is ever forwarded to the test Docker engine.
+func dockerFixture(name, id string) func(ssh.Channel, *ssh.Request, string) bool {
+	return func(ch ssh.Channel, req *ssh.Request, command string) bool {
+		var args []string
+		receipt := "catalog.docker"
+		switch command {
+		case fixtureDocker:
+			args = []string{"ps", "-a", "--no-trunc", "--filter", "id=" + id, "--format", fixtureFormat}
+		case dockerCLI + " container inspect --format '" + inspectFormat + "' " + id:
+			args = []string{"container", "inspect", "--format", inspectFormat, id}
+			receipt = "inspect"
+		case dockerCLI + " start " + id, dockerCLI + " stop " + id, dockerCLI + " restart " + id:
+			verb := strings.TrimSuffix(strings.TrimPrefix(command, dockerCLI+" "), " "+id)
+			args = []string{verb, id}
+			receipt = "docker." + verb
+		default:
+			return false
+		}
+		if req.Reply(true, nil) != nil {
+			return true
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+		defer cancel()
+		invoke := func(args ...string) ([]byte, error) {
+			return exec.CommandContext(ctx, "docker", append([]string{"--context", "desktop-linux"}, args...)...).Output()
+		}
+		if receipt != "inspect" {
+			identity, err := invoke("container", "inspect", "--format", "{{.Id}}|{{.Name}}|{{.HostConfig.NetworkMode}}", id)
+			if err != nil || string(identity) != id+"|/"+name+"|none\n" {
+				return true
+			}
+		}
+		fmt.Println(receipt)
+		out, err := invoke(args...)
+		if err == nil {
+			if _, err = ch.Write(out); err == nil {
+				ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{0}))
+			}
+		}
+		return true
+	}
+}
 
 func init() {
 	container := os.Getenv("SHURONGO_TEST_DATABASE")
 	if !regexp.MustCompile("^shurongo-test-[0-9a-f]{32}$").MatchString(container) {
+		return
+	}
+	if id := os.Getenv("SHURONGO_DOCKER_FIXTURE"); id != "" {
+		if regexp.MustCompile("^[0-9a-f]{64}$").MatchString(id) {
+			dynamicRequest = dockerFixture(container, id)
+		}
 		return
 	}
 	dynamicRequest = func(ch ssh.Channel, req *ssh.Request, command string) bool {
@@ -125,7 +178,7 @@ func init() {
 		var input string
 		if command == fixtureDocker {
 			fmt.Println("catalog.docker")
-			args = []string{"--context", "desktop-linux", "ps", "-a", "--filter", "name=^/" + container + "$", "--format", fixtureFormat}
+			args = []string{"--context", "desktop-linux", "ps", "-a", "--no-trunc", "--filter", "name=^/" + container + "$", "--format", fixtureFormat}
 		} else if command == fixtureWriteCommand {
 			data, err := io.ReadAll(io.LimitReader(ch, 4096))
 			for id := 1; id <= 4; id++ {

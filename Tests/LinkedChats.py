@@ -12,7 +12,7 @@ import uuid
 
 # Resume mode deliberately saves two synthetic conversations. Never select
 # an existing user conversation or use a "most recent session" shortcut.
-assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"],["--risk"],["--discovery"])
+assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"],["--risk"],["--discovery"],["--docker"])
 resume_only = sys.argv[2:]==["--resume-only"]
 app = Path(sys.argv[1]).resolve()
 assert app.name == "ShurongoWorkspaceTest.app"
@@ -57,7 +57,7 @@ def run(client,question,cwd,phase="ephemeral",session=None):
               "-c",f"mcp_servers.{name}.required=true"])
         # Only the ephemeral command can delegate this one structured tool
         # to the native dialog. No settings or other MCP tools are changed.
-        if sys.argv[2:] in (["--resources"],["--dynamic"],["--risk"],["--discovery"]):
+        if sys.argv[2:] in (["--resources"],["--dynamic"],["--risk"],["--discovery"],["--docker"]):
             args.extend(["-c",f'mcp_servers.{name}.tools={{"project_action"={{approval_mode="approve"}}}}'])
         if phase=="resume": args.extend(["resume",session])
         args.append(question)
@@ -226,6 +226,118 @@ def change_scenario(db, dev, stage, prod, inventory=None):
     print("PASS independent PostgreSQL state and metadata-only journal",flush=True)
 
 
+def docker_checks():
+    docker=["docker","--context","desktop-linux"]
+    image="public.ecr.aws/docker/library/postgres:17-alpine"
+    fixtures,servers,ports,names=[],{},[],[]
+    def engine(*args):
+        return subprocess.check_output(docker+list(args),text=True,timeout=15).strip()
+    def create(name,unhealthy=False):
+        health=["--health-cmd","exit 1","--health-interval","1s","--health-retries","1"] if unhealthy else []
+        ident=engine("create",*health,"--pull=never","--network","none","--name",name,
+                     "--entrypoint","/bin/sh",image,"-c","trap 'exit 0' TERM; sleep 900 & wait")
+        assert len(ident)==64 and all(c in "0123456789abcdef" for c in ident)
+        fixtures.append(ident)
+        return ident
+    def state(ident):
+        return engine("container","inspect","--format","{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}",ident).split("|")
+    def ask(who,target,verb):
+        question=(f"I authorize you to {verb} the only disposable container on {target}. "
+                  "Use only shurongo_preview project_action. First call docker_containers once with that target. "
+                  f"Then call docker_{verb} once with that same target and its exact container and ref fields. "
+                  "Report the tool outcome. Do not retry or use other tools.")
+        return run(who,question,root)
+    def audit(start,who):
+        return [e["action"].removeprefix("Chat · ") for e in events()[start:] if e["audit"]["agent"]==who]
+    try:
+        for envname in ["Development","Staging","Production"]:
+            name="shurongo-test-"+uuid.uuid4().hex
+            names.append(name)
+            ident=create(name,unhealthy=envname=="Production")
+            folder=root/envname
+            folder.mkdir(mode=0o700)
+            proc=subprocess.Popen([app/"Contents/MacOS/lab-ssh",folder,"--resources"],stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,text=True,env=dict(os.environ,SHURONGO_TEST_DATABASE=name,SHURONGO_DOCKER_FIXTURE=ident))
+            servers[envname]=proc
+            ports.append(int(proc.stdout.readline()))
+        (root/"ports.json").write_text(json.dumps(ports))
+        setup("docker")
+        aliases=json.loads((root/"aliases.json").read_text())
+        dev,stage,prod=[aliases[k] for k in servers]
+        for who in ["Claude Code","Codex"]:
+            for verb in ["start","restart","stop"]:
+                before=state(fixtures[0])
+                start=len(events())
+                ask(who,dev,verb)
+                actions=audit(start,who)
+                key="shurongo."+dev+".docker_"+verb
+                assert actions.count("Asked for "+key)==int(verb!="start"),actions
+                assert actions.count("Dispatch · "+key)==actions.count("Docker outcome verified · "+key)==1,actions
+                after=state(fixtures[0])
+                if verb=="stop":
+                    assert after[0]=="exited" and before[1]==after[1] and before[2]!=after[2]
+                else:
+                    assert after[0]=="running" and before[1]!=after[1]
+                print("PASS",who,verb,"verified independently",before[0],"->",after[0],flush=True)
+        (root/"decline").touch()
+        start=len(events())
+        try:
+            ask("Claude Code",stage,"start")
+        finally:
+            (root/"decline").unlink()
+        actions=audit(start,"Claude Code")
+        assert "Approval declined or expired" in actions and state(fixtures[1])[0]=="created",actions
+        print("PASS declined staging start",flush=True)
+        start=len(events())
+        ask("Claude Code",prod,"start")
+        actions=audit(start,"Claude Code")
+        key="shurongo."+prod+".docker_start"
+        assert actions.count("Asked for "+key)==actions.count("Dispatch · "+key)==1,actions
+        assert "Docker outcome unverified · "+key in actions and "Docker outcome verified · "+key not in actions,actions
+        assert engine("container","inspect","--format","{{.State.Health.Status}}",fixtures[2])=="unhealthy"
+        print("PASS production policy asked, unhealthy workload withheld",flush=True)
+        start=len(events())
+        ask("Codex",prod,"stop")
+        actions=audit(start,"Codex")
+        assert "Dispatch · shurongo."+prod+".docker_stop" not in actions and state(fixtures[2])[0]=="running",actions
+        print("PASS production stop unavailable and still running",flush=True)
+        # Change the name binding during the test dialog, keeping both IDs for independent inspection.
+        (root/"pause").touch()
+        start=len(events())
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            job=pool.submit(ask,"Codex",stage,"start")
+            deadline=time.monotonic()+70
+            while not any("Asked for " in a and a.endswith(".docker_start") for a in audit(start,"Codex")):
+                assert not job.done() and time.monotonic()<deadline,"no pending start"
+                time.sleep(.1)
+            engine("rename",fixtures[1],"shurongo-test-"+uuid.uuid4().hex)
+            replacement=create(names[1])
+            job.result()
+        actions=audit(start,"Codex")
+        assert any("Live inventory unavailable" in a for a in actions) and not any("Dispatch" in a and a.endswith(".docker_start") for a in actions),actions
+        assert state(fixtures[1])[0]==state(replacement)[0]=="created"
+        assert state(fixtures[2])[0]=="running"
+        print("PASS changed identity rejected before dispatch, both IDs unchanged",flush=True)
+        assert all(v not in (root/"events.v1").read_text() for v in names+fixtures)
+    finally:
+        evidence={}
+        try:
+            for key,server in servers.items():
+                server.stdin.close()
+                server.wait(timeout=12)
+                evidence[key]=server.stdout.read().splitlines()
+            print("Independent SSH receipts",evidence,flush=True)
+        finally:
+            for ident in fixtures:
+                engine("rm","-fv",ident)
+    assert evidence["Development"]==[v for verb in ("start","restart","stop") for v in ("catalog.docker","inspect","docker."+verb,"inspect")]*2
+    assert evidence["Staging"]==["catalog.docker","catalog.docker","inspect"]
+    prod_receipts=evidence["Production"]
+    assert prod_receipts[:3]==["catalog.docker","inspect","docker.start"] and prod_receipts[3]=="inspect"
+    assert all(v in ("inspect","catalog.docker") for v in prod_receipts[3:])
+    print("PASS exact dispatch counts, audit privacy and Docker cleanup",flush=True)
+
+
 def dynamic_checks(risk=False,discovery=False):
     # Do not mount the workspace, inherit service credentials or publish a port.
     docker=["docker","--context","desktop-linux"]
@@ -366,6 +478,9 @@ try:
         assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
     assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
     print("PASS registration and unsigned caller rejection",flush=True)
+    if sys.argv[2:]==["--docker"]:
+        docker_checks()
+        sys.exit(0)
     if sys.argv[2:] in (["--dynamic"],["--risk"],["--discovery"]):
         dynamic_checks(risk=sys.argv[2:]!=["--dynamic"],discovery=sys.argv[2:]==["--discovery"])
         sys.exit(0)

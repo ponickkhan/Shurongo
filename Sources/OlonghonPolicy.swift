@@ -15,11 +15,14 @@ struct ChangePolicy:Codable,Equatable {
     var automaticStart = false
     // Absent on previously saved policies, which keep their manual scope.
     var discover:Bool?
+    var containerChanges:Bool?
+    var managesContainers:Bool { automatic && containerChanges == true }
     var automatic:Bool { discover == true && profile != .off }
 
     var normalized:ChangePolicy {
         var value = self
         if automatic { value.fields = ""; value.services = ""; value.automaticStart = false }
+        if !automatic { value.containerChanges = nil }
         return value
     }
     static func names(_ source:String)->[String] {
@@ -106,6 +109,23 @@ struct RiskDecision {
 }
 
 enum OlonghonPolicy {
+    // The inventory permission is a prerequisite. Existing discovery grants
+    // never opt into lifecycle operations on upgrade.
+    static func docker(_ action:ResourceAction,policy:ResourcePolicy,env:SessionEnvironment)->InvestigationRule {
+        let settings = policy.changes(env)
+        guard action.dockerChange,settings.managesContainers,settings.valid(env) else { return .block }
+        let listing = policy[env,.docker_containers]
+        let override = policy.overrides[ResourcePolicy.key(env,action)]
+        if listing == .block || override == .block { return .block }
+        guard listing == .allow,override != .ask,[.development,.local].contains(env) else { return .ask }
+        switch settings.profile {
+        case .autonomous: return .allow
+        case .balanced: return action == .docker_start ? .allow : .ask
+        case .custom: return override == .allow ? .allow : .ask
+        case .protected,.off: return .ask
+        }
+    }
+
     static func recovery(_ unit:String,policy:ResourcePolicy,env:SessionEnvironment)->RiskDecision {
         let limits = policy.changes(env)
         guard limits.valid(env),(limits.automatic || limits.units.contains(unit)),policy[env,.restart_failed] != .block,

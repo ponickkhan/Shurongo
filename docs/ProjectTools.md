@@ -57,11 +57,33 @@ Only use a restricted account with an approved schema. Discovery omits common se
 
 Discovery responses contain up to 24 entries and 4 KiB per page. To continue, pass the returned `nextOffset` as `offset` on the same action. Each page is a new live snapshot. Inventories over 2,048 source rows or 512 KiB are withheld. Narrow the scope if needed.
 
+### Control discovered Docker containers
+
+Docker changes start disabled, including on existing projects. Open **Agents → Action permissions → Environment policy** for the linked agent and environment. Choose **Discover automatically**, enable **Allow container changes**, check the three decisions, save and reconnect the chat. Repeat for another agent only if you want to use it. Keep this off on hosts where starting any existing container could run an untrusted workload with privileges or access to sensitive data.
+
+Try asking “Use Shurongo to restart the running api container on development and verify the result.” The agent lists containers on that host, then calls one of `docker_start`, `docker_stop` or `docker_restart` with the exact container name and single-use `ref` returned by `docker_containers`. A reference expires after two minutes in the same connection. The full ID stays in Shurongo. Separate requests require fresh discovery.
+
+| Environment policy | Start | Stop | Restart |
+| --- | --- | --- | --- |
+| Balanced in local or development | Allow | Ask | Ask |
+| Autonomous in local or development | Allow | Allow | Allow |
+| Custom in local or development | Ask unless explicitly allowed | Ask unless explicitly allowed | Ask unless explicitly allowed |
+| Protected, staging or production | Ask | Ask | Ask |
+| Off, manual scope or container changes disabled | Block | Block | Block |
+
+**Individual rules** can require approval or block each action. Blocking the Docker listing blocks all three. Setting the listing to Ask also requires approval for changes. These permissions cover every eligible container visible to the selected SSH account on the enabled hosts. They do not include creating, deleting, running commands inside a container or changing configuration.
+
+Shurongo checks the saved route, full ID, exact name and expected state again after approval. Start requires a created or exited container. Stop and restart require a running container. Containers configured to remove themselves on exit are excluded. A stop can interrupt work and Docker can forcibly terminate processes after the configured grace period.
+
+After one command, Shurongo inspects the same ID again. Start and restart require a running state and a changed start timestamp. If Docker reports a health check it must become healthy within the brief observation window. Stop requires an exited state, the original start timestamp and a changed finish timestamp. Without a health check this confirms process state only. Inspection and execution are separate operations. Other operators can change the workload concurrently.
+
+Look in **Activity log → Agents** for the decision, dispatch and verification. An unverified outcome may mean the change already happened. Check the live workload before deciding what to do next. The adapter never retries the change automatically and withholds further references to that ID in the same session. It cannot undo dispatched work or prevent access through independent shells or tools.
+
 ### Let Olonghon decide when to ask
 
 Automatic discovery starts off. Saving an automatic profile enables routine reads in local, development and staging. Production defaults to Ask for SQL and Terminal and allows service and Docker listings. Previously saved individual rules take priority. Expand **Individual rules** to tighten access. **Ask** requires a dialog. **Block** prevents the corresponding action. Service changes also respect **Restart failed service** and **Service status**.
 
-Before a change the host checks the live catalog again, even if the agent never requested a listing. The database role must have column-specific write privileges. Table-wide grants do not qualify. The adapter also checks the table and role restrictions below. It refuses an absent column, missing grant or unloaded unit. A service listing is evidence that the unit is loaded. Only the operating system can authorize the actual operation.
+Before a SQL or service change the host checks the live catalog again, even if the agent never requested a listing. The database role must have column-specific write privileges. Table-wide grants do not qualify. The adapter also checks the table and role restrictions below. It refuses an absent column, missing grant or unloaded unit. A service listing is evidence that the unit is loaded. Only the operating system can authorize the actual operation.
 
 For a fixed scope, switch to **Selected columns and services** and enter pairs such as `jobs.state, jobs.queue` and units such as `sync, scheduler`. Empty lists grant no changes of that kind. Selected scope uses the saved lists and the existing per-action permissions. When the policy is Off, the separate failed-service action retains its own rule.
 
@@ -147,3 +169,5 @@ For SQL and terminal reads, run `python3 -I Tests/LinkedChats.py "$(scripts/work
 For changes, use the same command with `--risk` in place of `--dynamic`. Both clients use separate synthetic job IDs. A limited editor updates real records in an offline database. The test-only SSH server matches the exact compiled SQL, then runs it as the editor. It maps the approved systemctl command to a temporary worker process with two liveness probes. It does not run real systemd. The test compares the journal, independent SSH receipts and query results. It checks automatic development changes, staging approvals, refused restarts and rejected production batches. Approval button clicks are automated only in this isolated test build.
 
 Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --discovery` for automatic scope. This uses only the test bundle, three disposable loopback SSH endpoints and an isolated PostgreSQL 17 container. The fixture restricts Docker listing to that container. Its systemd listing is synthetic and its worker is a temporary process. Both signed-in clients must identify live inventory, complete approved actions and lose write access after the database grant is revoked. The test compares SSH receipts with independent database reads and checks that names stay out of the journal.
+
+Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --docker` to test lifecycle changes. This uses the same signed clients, cached image and local Docker Desktop context as the discovery test. The loopback SSH fixtures accept fixed commands for their own offline containers. Tests compare SSH receipts and Activity with direct Docker inspections, including a refused start, an unhealthy workload and a replacement during approval. The test build automates the native dialog. The regular app requires a person to approve Ask requests.
