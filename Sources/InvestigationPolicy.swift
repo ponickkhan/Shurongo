@@ -11,6 +11,14 @@ enum DiagnosticSource: String, CaseIterable, Codable {
         case .restart: return "Restart worker"
         }
     }
+    var detail: String {
+        switch self {
+        case .health: return "App status and worker availability"
+        case .log: return "Latest sync error with operator details masked"
+        case .jobs: return "Failed job ID, status and reason"
+        case .restart: return "Recovery only · Cannot undo a dispatched restart"
+        }
+    }
     var evidence: String {
         switch self {
         case .health: return "h7"
@@ -71,6 +79,7 @@ struct InvestigationPolicy: Codable, Equatable {
 }
 
 enum AgentOperation: String, Codable, CaseIterable {
+    case custom = "Lab question"
     case health = "Check worker health"
     case investigation = "Investigate nightly sync"
     case recovery = "Restart failed worker"
@@ -78,12 +87,13 @@ enum AgentOperation: String, Codable, CaseIterable {
     var sources: [DiagnosticSource] {
         switch self {
         case .health: return [.health]
-        case .investigation: return [.health,.log,.jobs]
+        case .investigation, .custom: return [.health,.log,.jobs]
         case .recovery: return [.health,.restart]
         }
     }
     var prompt: String {
         switch self {
+        case .custom: return "Answer the user's question about the disposable North lab. This session is read only."
         case .recovery: return "Restart only the failed sync worker in the disposable North lab. Call worker.restart exactly once with empty arguments. Report only the verified outcome. Do not retry, replay jobs or call other tools."
         case .health: return "Check only the current app and worker health in the disposable North lab. Report both statuses."
         case .investigation: return "Investigate the failed nightly sync in the disposable North lab."
@@ -109,6 +119,10 @@ struct InvestigationPlan {
         extra = operation.sources.filter { includeAsk && policy[$0] == .ask }
         sources = operation.sources.filter { policy[$0] == .allow || (includeAsk && policy[$0] == .ask) }
     }
+    static func validQuestion(_ value:String) -> Bool {
+        !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && value.utf8.count <= 1000 && !value.contains("\0")
+    }
+
     var capabilities: [String] { sources.map(\.rawValue) }
     var budget: String {
         if operation == .recovery { return "1 restart · 2 health checks · 5 min" }

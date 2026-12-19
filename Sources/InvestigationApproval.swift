@@ -109,7 +109,7 @@ enum InvestigationApproval {
             #if OLONGHON_WORKSPACE
             WorkspaceTest.prompts += 1
             let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
-            let capture = recovery ? WorkspaceTest.output.appendingPathComponent("restart-approval.png") : WorkspaceTest.trial.name == "extra" ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
+            let capture = WorkspaceTest.trial.name == "dynamic-pair" ? WorkspaceTest.output.appendingPathComponent("dynamic-approval.png") : recovery ? WorkspaceTest.output.appendingPathComponent("restart-approval.png") : WorkspaceTest.trial.name == "extra" ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
             #else
             let test = CommandLine.arguments.last
             #endif

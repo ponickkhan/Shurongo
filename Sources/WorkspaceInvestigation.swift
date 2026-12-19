@@ -27,6 +27,18 @@ private struct InvestigationAudit: Decodable {
     }
     let Events: [Event]
     var delivered: [Event] { Events.filter { $0.Reason == "authorized" && $0.Bytes > 0 } }
+    // Each on-demand read has its own single-use grant. Olonghon retires
+    // revoked grants on the next approval, closing the last one on shutdown.
+    var dynamicClosed: Bool {
+        guard let last = Events.last, last.Reason == "session_ended" else { return false }
+        let groups = Dictionary(grouping:Events,by:\.Session)
+        return groups.values.allSatisfy { events in
+            let reasons = events.map(\.Reason)
+            let tail = events.first?.Session == last.Session ? ["revoked","session_ended"] : ["revoked"]
+            return reasons.first == "approved" && reasons.suffix(tail.count).elementsEqual(tail)
+                && reasons.filter { $0 == "authorized" }.count <= 1
+        }
+    }
     var closed: Bool {
         Events.first?.Reason == "approved" && Events.suffix(2).map(\.Reason) == ["revoked","session_ended"]
             && Set(Events.map(\.Session)).count == 1
@@ -53,6 +65,8 @@ private struct InvestigationAudit: Decodable {
     @Published private(set) var records: [InvestigationRecord] = []
     @Published private(set) var plan: InvestigationPlan?
     private var currentClient: InvestigationClient.Kind?
+    private var requestedTools = [String]()
+    private var declined = false
     private var prompted: [String] = []
     private var verifiedPID: Int32?
     private var restartAttempted = false
@@ -69,6 +83,7 @@ private struct InvestigationAudit: Decodable {
     @Published private(set) var state = ""
     @Published private(set) var expires: Date?
     @Published private(set) var reads = [String]()
+    @Published private(set) var lastQuestion: String?
     @Published private(set) var answer: String?
     @Published private(set) var lastProject: UUID?
     private var gate: SessionGate?
@@ -161,12 +176,15 @@ private struct InvestigationAudit: Decodable {
             state = plan?.operation == .recovery ? "Recovery access active" : "Read-only access active"
         }
     }
-    func start(_ kind: InvestigationClient.Kind, in tabs:Tabs, includeAsk: Bool, operation: AgentOperation = .investigation) {
+    func start(_ kind: InvestigationClient.Kind, in tabs:Tabs, includeAsk: Bool, operation: AgentOperation = .investigation, question:String? = nil) {
+        guard (operation == .custom) == (question != nil), question.map(InvestigationPlan.validQuestion) ?? true else { return }
         guard !busy, tabs.isForeground, let project = tabs.projectStore.find(tabs.projectID) else { return }
         let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk,operation:operation)
         self.plan = plan
         currentClient = kind
         prompted = []
+        requestedTools = []
+        declined = false
         verifiedPID = nil
         restartAttempted = false
         let id = UUID(), gate = SessionGate()
@@ -177,6 +195,7 @@ private struct InvestigationAudit: Decodable {
         active = project
         stopped = false
         reads = []
+        lastQuestion = question
         answer = nil
         lastProject = project.id
         clientName = kind.title
@@ -186,7 +205,7 @@ private struct InvestigationAudit: Decodable {
             finish(id,"MCP off",nil,nil,nil)
             return
         }
-        for source in operation.sources {
+        for source in operation.sources where operation != .custom || plan.policy[source] == .block {
             let decision: String
             switch plan.policy[source] {
             case .allow: decision = "Allowed by project"
@@ -200,7 +219,7 @@ private struct InvestigationAudit: Decodable {
         connection = .starting
         state = "Verifying " + kind.title + "…"
         let runner: InvestigationTransport
-        do { runner = try InvestigationTransport(kind:kind,plan:plan) }
+        do { runner = try InvestigationTransport(kind:kind,plan:plan,question:question) }
         catch { finish(id, "Client unavailable", [], nil, nil); return }
         root = runner.root
         timer = Timer.scheduledTimer(withTimeInterval:0.2,repeats:true) { [weak self] _ in
@@ -219,7 +238,7 @@ private struct InvestigationAudit: Decodable {
                     guard client.kind == kind, (try? client.revalidate()) == true else { return false }
                     self.verifiedPID = client.pid
                     guard self.log("Signed client verified",.success) else { return false }
-                    if !plan.extra.isEmpty {
+                    if operation != .custom && !plan.extra.isEmpty {
                         self.connection = .approval
                         self.state = "Awaiting approval"
                         self.prompted = plan.extra.map(\.rawValue)
@@ -231,11 +250,11 @@ private struct InvestigationAudit: Decodable {
                         }
                     }
                     guard self.valid, gate.live, (try? client.revalidate()) == true else { return false }
-                    let basis = plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
+                    let basis = operation == .custom ? "Check each tool on request" : plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
                     guard self.log(basis + " · " + plan.budget,.success) else { return false }
                     self.expires = Date().addingTimeInterval(300)
                     self.connection = .starting
-                    self.state = "Preparing access"
+                    self.state = operation == .custom ? "Choosing lab tools…" : "Preparing access"
                     return true
                 }
                 if accepted {
@@ -243,7 +262,13 @@ private struct InvestigationAudit: Decodable {
                     let grant = operation == .recovery ? RecoveryGrant(Run:id.uuidString,
                         Health:plan.policy.health.rawValue,Restart:plan.policy[.restart].rawValue,
                         Confirmed:!plan.extra.isEmpty) : nil
-                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd, capabilities:plan.capabilities,recovery:grant) { capability in
+                    let authorize: ((String)->Bool)? = operation == .custom ? { capability in
+                        DispatchQueue.main.sync {
+                            self.authorizeRead(capability,id:id,client:client,folder:runner.root)
+                        }
+                    } : nil
+                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd,
+                                             capabilities:plan.capabilities,recovery:grant,authorize:authorize) { capability in
                         DispatchQueue.main.sync {
                             guard self.runID == id, self.valid, !self.stopped else { gate.end(); return }
                             self.connection = .active
@@ -288,6 +313,20 @@ private struct InvestigationAudit: Decodable {
                     outcome = "Completed"
                     answer = "Olonghon verified recovery. The failed worker restarted once and processed both checks. The lab was then removed. No failed jobs were replayed."
                 }
+            } else if operation == .custom {
+                outcome = "Read interrupted"
+                if complete, let actual {
+                    if actual.isEmpty && (audit?.Events.isEmpty ?? true) {
+                        outcome = "No evidence"
+                    } else if let audit, audit.dynamicClosed, !actual.isEmpty,
+                              Set(actual).count == actual.count, Set(actual).isSubset(of:Set(plan.capabilities)),
+                              audit.delivered.map(\.Capability) == actual,
+                              audit.Events.filter({ $0.Reason == "approved" }).count == actual.count,
+                              let answer, actual.allSatisfy({ name in
+                                  guard let source = DiagnosticSource(rawValue:name) else { return false }
+                                  return answer.lowercased().contains(source.evidence)
+                              }) { outcome = "Completed" }
+                }
             } else if complete, let audit, audit.closed, let actual, actual.sorted() == plan.capabilities.sorted(),
                audit.delivered.map(\.Capability).sorted() == actual.sorted(), let answer,
                plan.sources.allSatisfy({ answer.lowercased().contains($0.evidence) }) { outcome = "Completed" }
@@ -295,6 +334,37 @@ private struct InvestigationAudit: Decodable {
                 self.finish(id,outcome,actual,audit,answer)
             }
         }
+    }
+
+    private func authorizeRead(_ capability:String, id:UUID, client:InvestigationClient, folder:URL) -> Bool {
+        guard runID == id, valid, canStop, !declined, let expires, expires > Date(),
+              let active, let plan, plan.operation == .custom,
+              let source = DiagnosticSource(rawValue:capability), source != .restart,
+              plan.sources.contains(source), !requestedTools.contains(capability) else { return false }
+        requestedTools.append(capability)
+        switch plan.policy[source] {
+        case .block: return false
+        case .allow:
+            guard log("Allowed by project · " + source.title,source:source) else { return false }
+        case .ask:
+            connection = .approval
+            state = "Awaiting approval"
+            prompted.append(capability)
+            guard log("Asked for " + source.title,source:source) else { return false }
+            let details = "Allow one read · \(source.title)\n\n\(source.detail). Up to 1 KiB may go to \(clientName). Declining stops further access."
+            guard InvestigationApproval.present(client,project:active,folder:folder,details:details) else {
+                declined = true
+                connection = .ended
+                state = "Access declined"
+                log("Approval declined or expired",.stopped,source:source)
+                return false
+            }
+            guard log("Approved once · " + source.title,.success,source:source) else { return false }
+        }
+        guard runID == id, valid, canStop, expires > Date(), (try? client.revalidate()) == true else { return false }
+        connection = .active
+        state = "Reading " + source.title.lowercased()
+        return true
     }
 
     private func recoveryProgress(_ step:String) -> Bool {
@@ -340,14 +410,17 @@ private struct InvestigationAudit: Decodable {
         timer = nil
         gate?.end()
         let outcome: String
+        let custom = plan?.operation == .custom
+        let closed = custom ? audit?.dynamicClosed : audit?.closed
         let recovery = plan?.operation == .recovery
         let starts = actual?.filter { $0 == "worker.started" }.count
         if recovery && restartAttempted && (result != "Completed" || stopped) {
             outcome = "Needs review"
         } else if stopped {
             outcome = audit == nil && expires == nil && reads.isEmpty ? "Cancelled" :
-                (audit?.closed == true && actual != nil ? "Revoked" : "Stopped · check audit")
-        } else { outcome = result }
+                (closed == true && actual != nil ? "Revoked" : "Stopped · check audit")
+        } else if custom && declined { outcome = "Denied" }
+        else { outcome = result }
         // Preserve helper timestamps, never the rows, raw errors or model output.
         if let audit {
             let clock = ISO8601DateFormatter()
@@ -382,8 +455,8 @@ private struct InvestigationAudit: Decodable {
         log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled","MCP off"].contains(outcome) ? .stopped : .failed)
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
-            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed,
-            requested:outcome == "MCP off" ? [] : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
+            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:closed,
+            requested:outcome == "MCP off" ? [] : custom ? requestedTools : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)
@@ -399,7 +472,7 @@ private struct InvestigationAudit: Decodable {
         self.currentClient = nil
         self.plan = nil
         #if OLONGHON_DIALOG_TEST
-        WorkspaceTest.finished(row, closed:audit?.closed == true, cleaned:actual != nil)
+        WorkspaceTest.finished(row, closed:closed == true, cleaned:actual != nil)
         #endif
     }
 }

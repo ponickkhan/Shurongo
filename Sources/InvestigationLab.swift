@@ -17,6 +17,7 @@ private struct LabRequest: Decodable {
     let ID: Int
     let Scope: [LabTarget]?
     let Target: LabTarget?
+    let Authorize: LabTarget?
     let Key: String?
 }
 private struct LabBinding: Encodable { let Actor, Client, Project, Revision: String }
@@ -95,10 +96,11 @@ enum InvestigationLab {
 
     #endif
     static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate,
-                    transport:Int32? = nil, capabilities:[String]? = nil, recovery: RecoveryGrant? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
+                    transport:Int32? = nil, capabilities:[String]? = nil, recovery: RecoveryGrant? = nil,
+                    authorize: ((String)->Bool)? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
         guard gate.live, try client.revalidate() else { throw LabError.client }
         let names = capabilities ?? LabTarget.scope.map(\.Capability)
-        guard !names.isEmpty, Set(names).count == names.count,
+        guard authorize == nil || (recovery == nil && capabilities != nil), !names.isEmpty, Set(names).count == names.count,
               (recovery == nil ? Set(names).isSubset(of:Set(LabTarget.scope.map(\.Capability))) : names == ["server.health","worker.restart"]),
               (transport == nil) == (capabilities == nil) else { throw LabError.invalid }
         let service = try InvestigationService()
@@ -114,11 +116,11 @@ enum InvestigationLab {
         do {
             defer { close(pair[1]) }
             try gate.attach(pair[0])
-            child = try launch(pair[1],folder.appendingPathComponent("audit").path,transport,recovery != nil)
+            child = try launch(pair[1],folder.appendingPathComponent("audit").path,transport,recovery != nil,authorize != nil)
         }
         var status: Int32 = 0
         do {
-            try serve(pair[0],service,client,project,binding,gate,folder,capabilities,recovery,progress)
+            try serve(pair[0],service,client,project,binding,gate,folder,capabilities,recovery,authorize,progress)
         } catch {
             gate.end()
             kill(child,SIGTERM)
@@ -129,12 +131,14 @@ enum InvestigationLab {
     }
 
     private static func serve(_ fd:Int32, _ service:InvestigationService, _ client:InvestigationClient,
-                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ capabilities:[String]?, _ recovery:RecoveryGrant?, _ progress:(String)->Void) throws {
+                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ capabilities:[String]?, _ recovery:RecoveryGrant?,
+                              _ authorize:((String)->Bool)?, _ progress:(String)->Void) throws {
         let channel = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
         var frame = Data()
         var buffer = [UInt8](repeating:0,count:4096)
         var remaining = Set(capabilities ?? LabTarget.scope.map(\.Capability))
         let steps = ["worker.preflight","worker.restart","worker.verify"]
+        var pending: LabTarget?
         var pinnedKey: String?
         var id = 1
         while true {
@@ -148,6 +152,7 @@ enum InvestigationLab {
             let request = try JSONDecoder().decode(LabRequest.self,from:frame)
             frame.removeAll(keepingCapacity:true)
             guard gate.live, request.ID == id, try client.revalidate() else { throw LabError.client }
+            guard request.Authorize == nil || (id > 1 && authorize != nil && request.Target == nil) else { throw LabError.invalid }
             let reply: LabReply
             if id == 1 {
                 guard request.Scope == (recovery == nil ? LabTarget.scope : [.restart]), request.Target == nil, request.Key == nil else { throw LabError.invalid }
@@ -191,11 +196,22 @@ enum InvestigationLab {
                 progress(t.Capability)
                 reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
             } else {
-                guard request.Key == nil, request.Scope == nil, let t = request.Target, remaining.remove(t.Capability) != nil,
+                guard request.Key == nil, request.Scope == nil, let t = request.Authorize ?? request.Target, remaining.contains(t.Capability),
                       t.Project == binding.Project, t.Revision == binding.Revision,
                       LabTarget.scope.contains(where:{ $0.Kind == t.Kind && $0.ID == t.ID && $0.Capability == t.Capability })
                 else { throw LabError.invalid }
-                let rows = try service.read(t.Capability,project:project)
+                if let authorize, request.Authorize != nil {
+                    guard pending == nil else { throw LabError.invalid }
+                    let allowed = authorize(t.Capability)
+                    if allowed { pending = t } else { remaining.removeAll() }
+                    try send(LabReply(ID:id,Approved:allowed,Binding:nil,Rows:nil),gate,client,channel)
+                    id += 1
+                    continue
+                }
+                guard authorize == nil || pending == t else { throw LabError.invalid }
+                pending = nil
+                remaining.remove(t.Capability)
+                let rows = try service.read(t.Capability,project:project,gate:gate)
                 progress(t.Capability)
                 // Finish before delivery. Some clients terminate the entire process
                 // group immediately after receiving the last permitted result.
@@ -215,7 +231,7 @@ enum InvestigationLab {
         try gate.deliver(data,to:channel)
     }
 
-    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?, _ recovery:Bool) throws -> pid_t {
+    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?, _ recovery:Bool, _ dynamic:Bool) throws -> pid_t {
         guard let helper = Bundle.main.url(forAuxiliaryExecutable: "policy-mcp") else { throw LabError.launch }
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
@@ -229,7 +245,7 @@ enum InvestigationLab {
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
-        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
+        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(dynamic ? "shurongo-dynamic" : recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
         defer { for arg in args { free(arg) } }
         let environment: [UnsafeMutablePointer<CChar>?] = [nil]
         guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }
@@ -249,7 +265,7 @@ final class SessionGate: @unchecked Sendable {
             socket = fd
         }
     }
-    // Revocation and the start of a recovery SSH request share a single boundary.
+    // Revocation and the start of an SSH request share a single boundary.
     func dispatch(_ process: Process) throws {
         try lock.withLock {
             guard !ended, socket != nil else { throw LabError.invalid }

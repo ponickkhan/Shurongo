@@ -81,7 +81,7 @@ struct MCPSettings: View {
                     }
                     Text(model.state).foregroundStyle(Ink.quiet)
                     if model.canStop, let end = model.expires {
-                        Text(plan.sources.map(\.title).joined(separator:" · ")).font(.callout)
+                        Text((plan.operation == .custom ? "Available on request · " : "") + plan.sources.map(\.title).joined(separator:" · ")).font(.callout)
                         HStack {
                             Text("Access expires").foregroundStyle(Ink.quiet)
                             Text(end,style:.time)

@@ -45,6 +45,8 @@ struct AgentsPage: View {
     @EnvironmentObject private var tabs: Tabs
     @ObservedObject private var model = WorkspaceInvestigation.shared
     @ObservedObject private var journal = AgentAudit.shared
+    @State private var question = ""
+    @FocusState private var enteringQuestion:Bool
     @State private var history = false
     @AppStorage("olonghon.preferredClient") private var client = InvestigationClient.Kind.claude
     private var enabled: Bool { ProjectMCP.enabled(item.id,client) }
@@ -86,9 +88,10 @@ struct AgentsPage: View {
                         if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
                         HStack(alignment:.top,spacing:area.size.width < 820 ? 22 : 34) {
                             VStack(alignment:.leading,spacing:0) {
-                                Text("Operations").font(.system(size:17,weight:.semibold)).frame(height:30)
+                                composer.padding(.bottom,24)
+                                Text("Shortcuts").font(.system(size:16,weight:.semibold)).frame(height:30)
                                     .accessibilityAddTraits(.isHeader)
-                                ForEach(AgentOperation.allCases,id:\.self) { operation in
+                                ForEach(AgentOperation.allCases.filter { $0 != .custom },id:\.self) { operation in
                                     operationRow(operation)
                                     Rectangle().fill(Ink.line).frame(height:1)
                                 }
@@ -98,7 +101,7 @@ struct AgentsPage: View {
                                 permissions
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
-                                    Text("Saved connections stay private. Filtered lab results may go to the AI provider.")
+                                    Text("Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
                                         .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                                 }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
                             }.frame(width:min(350,max(278,area.size.width*0.355)))
@@ -111,7 +114,56 @@ struct AgentsPage: View {
         #if OLONGHON_DIALOG_TEST
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("test.openHistory"))) { _ in history = true }
         #endif
+        .onChange(of:item.id) { _,_ in question = "" }
+        .onChange(of:client) { _,_ in question = "" }
         .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
+    }
+
+    private var blocked:Bool { InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
+    private var canSend:Bool {
+        enabled && !model.busy && journal.warning == nil && !blocked && InvestigationPlan.validQuestion(question)
+    }
+
+    private func submit() {
+        guard canSend else { return }
+        model.start(client,in:tabs,includeAsk:true,operation:.custom,question:question)
+        question = ""
+        enteringQuestion = false
+    }
+
+    private var composer:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:8) {
+                Text("Ask \(client.title)").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("Read only").font(.callout).foregroundStyle(Ink.quiet)
+            }.frame(height:26)
+            HStack(alignment:.bottom,spacing:8) {
+                TextField("Lab question",text:$question,
+                          prompt:Text("Ask about the worker, sync log or jobs…").foregroundColor(Ink.quiet),
+                          axis:.vertical)
+                    .textFieldStyle(.plain).font(.system(size:14)).lineLimit(2...5)
+                    .focused($enteringQuestion).onSubmit(submit)
+                    .accessibilityLabel("Question about the lab")
+                    .accessibilityIdentifier("agents.question")
+                Button(action:submit) {
+                    Image(systemName:"arrow.up").font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(canSend ? Ink.canvas : Ink.quiet)
+                        .frame(width:28,height:28).background(canSend ? Ink.white : Ink.subtle,in:Circle())
+                }.buttonStyle(.plain).disabled(!canSend).keyboardShortcut(.return,modifiers:.command)
+                    .accessibilityLabel("Send question").help("Send question (⌘Return)")
+            }.padding(12).background(Ink.panel,in:RoundedRectangle(cornerRadius:9))
+                .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(enteringQuestion ? Ink.mint : Ink.line) }
+            Group {
+                if blocked { Text("Set a read tool to Allow or Ask to send a question.") }
+                else if question.utf8.count > 1000 { Text("Shorten your question to 1,000 bytes or less.") }
+                else if running && model.plan?.operation == .custom { Text(model.state) }
+                else { Text("Your question and filtered results go to \(client.title). Omit secrets.") }
+            }.font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            if let result, result.operation == .custom {
+                runResult(result)
+            }
+        }
     }
 
     private var header: some View {
@@ -164,7 +216,7 @@ struct AgentsPage: View {
                             Text(row.operation?.rawValue ?? AgentOperation.investigation.rawValue)
                                 .fontWeight(.medium).lineLimit(1)
                             Spacer(minLength:3)
-                            Text(row.outcome).foregroundStyle(row.tint)
+                            Text(row.outcome).foregroundStyle(Ink.quiet)
                             Group {
                                 if Calendar.current.isDateInToday(row.date) { Text(row.date,style:.time) }
                                 else { Text(row.date,format:.dateTime.month(.abbreviated).day()) }
@@ -194,14 +246,22 @@ struct AgentsPage: View {
                 controls(plan,active:active).fixedSize()
             }.frame(minHeight:50)
             if let result, result.operation == operation {
-                VStack(alignment:.leading,spacing:10) {
-                    InvestigationResult(row:result,answer:model.answer)
-                    Button { tabs.openAgentLog(run:result.id) } label: {
-                        Label("View run in Activity log",systemImage:"arrow.up.right")
-                    }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.mint)
-                }.padding(14).frame(maxWidth:.infinity,alignment:.leading).surface(10,color:Ink.panel)
+                runResult(result)
             }
         }.padding(.vertical,17)
+    }
+
+    private func runResult(_ result:InvestigationRecord) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            if result.operation == .custom, let question = model.lastQuestion {
+                Text(verbatim:question).fontWeight(.medium).lineLimit(4).textSelection(.enabled)
+                Rectangle().fill(Ink.line).frame(height:1)
+            }
+            InvestigationResult(row:result,answer:model.answer)
+            Button { tabs.openAgentLog(run:result.id) } label: {
+                Label("View run in Activity log",systemImage:"arrow.up.right")
+            }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.mint)
+        }.padding(14).frame(maxWidth:.infinity,alignment:.leading).surface(10,color:Ink.panel)
     }
 
     private func detail(_ plan: InvestigationPlan) -> String {
@@ -210,6 +270,7 @@ struct AgentsPage: View {
         }
         switch plan.operation {
         case .health: return "Check the app and worker status."
+        case .custom: return "Choose tools as needed."
         case .investigation: return "Trace the failed nightly job."
         case .recovery: return "Restart only if offline. Verify with two checks."
         }
@@ -217,14 +278,14 @@ struct AgentsPage: View {
 
     private func operationIcon(_ operation: AgentOperation) -> some View {
         let name: String
-        let tint: Color
         switch operation {
-        case .health: name = "waveform.path.ecg"; tint = Ink.live
-        case .investigation: name = "doc.text.magnifyingglass"; tint = Ink.mint
-        case .recovery: name = "arrow.clockwise"; tint = Ink.warning
+        case .custom: name = "text.bubble"
+        case .health: name = "waveform.path.ecg"
+        case .investigation: name = "doc.text.magnifyingglass"
+        case .recovery: name = "arrow.clockwise"
         }
-        return Image(systemName:name).font(.system(size:21,weight:.medium))
-            .foregroundStyle(tint).frame(width:34,height:36).accessibilityHidden(true)
+        return Image(systemName:name).font(.system(size:17,weight:.medium))
+            .foregroundStyle(Ink.symbol).frame(width:24,height:30).accessibilityHidden(true)
     }
 
     @ViewBuilder private func controls(_ plan:InvestigationPlan,active:Bool) -> some View {
@@ -263,21 +324,28 @@ struct AgentsPage: View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:9) {
                 OlonghonMark()
-                Text("Permissions").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Text("Tool permissions").font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Reset") { model.setPolicy(.init(),project:item.id,client:client) }
+                Button("Reset to Ask") { model.setPolicy(.init(),project:item.id,client:client) }
                     .font(.callout).buttonStyle(.plain).foregroundStyle(Ink.mint)
                     .help("Reset to Ask for \(client.title)").accessibilityLabel("Reset to Ask")
                     .disabled(model.busy || policy == .init() || journal.warning != nil)
-            }.padding(.bottom,15)
-            Rectangle().fill(Ink.line).frame(height:1)
+            }.frame(height:26).padding(.bottom,11)
+            HStack(spacing:0) {
+                Text("Lab tool")
+                Spacer(minLength:0)
+                ForEach(InvestigationRule.allCases,id:\.self) { option in
+                    Text(option.rawValue).frame(width:AgentRulePicker.columnWidth)
+                }
+            }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:28)
             ForEach(DiagnosticSource.allCases,id:\.self) { source in
-                permission(source).padding(.top,15)
+                Rectangle().fill(Ink.line).frame(height:1)
+                permission(source).frame(minHeight:48)
             }
-            Rectangle().fill(Ink.line).frame(height:1).padding(.vertical,16)
-            Text("Olonghon enforces these rules for \(client.title). Allow skips approval. Ask prompts once per run.")
+            Rectangle().fill(Ink.line).frame(height:1).padding(.bottom,14)
+            Text("Olonghon checks each tool \(client.title) requests. Allow runs silently. Ask requires your approval.")
                 .font(.callout).lineSpacing(2).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
-        }.padding(18).surface(14,color:Ink.panel)
+        }
     }
 
     private func permission(_ source: DiagnosticSource) -> some View {
@@ -288,30 +356,17 @@ struct AgentsPage: View {
         })
         let read = running && (model.reads.contains(source.rawValue) || (source == .health && model.reads.contains("worker.preflight")))
         let excluded = running && model.plan?.sources.contains(source) == false
-        return VStack(alignment:.leading,spacing:7) {
-            HStack(spacing:6) {
+        return HStack(spacing:0) {
+            VStack(alignment:.leading,spacing:3) {
                 Text(source.title).font(.system(size:13,weight:.medium))
-                if source == .restart && !excluded {
-                    Text("Can’t be undone").foregroundStyle(Ink.warning).font(.caption)
-                }
-                Spacer()
-                if read { Label("Read",systemImage:"checkmark").foregroundStyle(Ink.live).font(.callout) }
-                else if excluded { Text("Excluded").font(.callout).foregroundStyle(Ink.quiet) }
+                if read { Text("Read").foregroundStyle(Ink.live).font(.caption) }
+                else if excluded { Text("Excluded").font(.caption).foregroundStyle(Ink.quiet) }
+                else if source == .restart { Text("Can’t be undone").foregroundStyle(Ink.quiet).font(.caption) }
             }.help(source.detail)
+            Spacer(minLength:0)
             AgentRulePicker(title:"\(client.title) · \(source.title)",rule:rule)
                 .disabled(model.busy || journal.warning != nil)
                 .accessibilityIdentifier("permission." + source.rawValue)
-        }
-    }
-}
-
-private extension DiagnosticSource {
-    var detail: String {
-        switch self {
-        case .health: return "App status and worker availability"
-        case .log: return "Latest sync error with operator details masked"
-        case .jobs: return "Failed job ID, status and reason"
-        case .restart: return "Recovery only · Cannot undo a dispatched restart"
         }
     }
 }
@@ -320,7 +375,7 @@ private extension InvestigationRecord {
     // Earlier previews required a closed audit for these two outcomes,
     // but did not persist the closure flag separately.
     var confirmedClosed: Bool { auditClosed ?? (outcome == "Completed" || outcome == "Revoked") }
-    var noGrant: Bool { ["MCP off","Blocked","Denied","Audit unavailable","Client unavailable","Could not verify client"].contains(outcome) }
+    var noGrant: Bool { reads.isEmpty && !confirmedClosed && ["No evidence","MCP off","Blocked","Denied","Audit unavailable","Client unavailable","Could not verify client"].contains(outcome) }
     var tint: Color { outcome == "Completed" ? Ink.live : noGrant || outcome == "Cancelled" ? Ink.quiet : Ink.warning }
     var icon: String {
         switch outcome {
@@ -341,7 +396,7 @@ private extension InvestigationRecord {
     var mode: String? {
         guard let prompted, let requested, !requested.isEmpty else { return nil }
         if prompted.isEmpty { return confirmedClosed ? "No prompt" : nil }
-        return "Asked once"
+        return operation == .custom && prompted.count > 1 ? "Asked \(prompted.count) times" : "Asked once"
     }
     var explanation: String {
         switch outcome {
@@ -349,6 +404,8 @@ private extension InvestigationRecord {
         case "Blocked": return "Project rules prevented this operation. No agent was launched."
         case "Recovery interrupted": return "The session ended before a restart was dispatched. Check the Activity log for details."
         case "Needs review": return "The restart may have reached the worker. Recovery is unconfirmed. Check the audit trail before taking further action."
+        case "No evidence": return "No lab data was read. Ask about worker health, the sync log or job history. Use the restart shortcut for recovery."
+        case "Denied" where !reads.isEmpty: return "Further access was declined. Earlier reads are recorded in the audit trail."
         case "Denied": return "The request was declined or expired. No lab data was read."
         case "Client unavailable", "Could not verify client":
             return "Check that \(client) is installed and signed in, or choose another agent."
@@ -415,7 +472,9 @@ private struct PermissionRow: View {
             Spacer(minLength:5)
             if let end = model.expires, model.canStop {
                 if model.plan?.operation != .recovery {
-                    Text("\(model.reads.count) of \(model.plan?.sources.count ?? 0) reads")
+                    Text(model.plan?.operation == .custom
+                         ? "\(model.reads.count) reads · \(model.plan?.sources.count ?? 0) max"
+                         : "\(model.reads.count) of \(model.plan?.sources.count ?? 0) reads")
                         .monospacedDigit().foregroundStyle(Ink.quiet).font(.callout)
                 } else {
                     Text(model.state).font(.callout).foregroundStyle(Ink.quiet)

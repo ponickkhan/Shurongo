@@ -51,9 +51,9 @@ final class InvestigationService {
         return SHA256.hash(data:snapshot.fingerprint + key + known).map { String(format:"%02x", $0) }.joined()
     }
 
-    func read(_ operation: String, project: Project) throws -> [[String:String]] {
+    func read(_ operation: String, project: Project, gate:SessionGate? = nil) throws -> [[String:String]] {
         guard !recovery, ["server.health","logs.search","jobs.history"].contains(operation) else { throw LabError.invalid }
-        return try perform(operation,project:project)
+        return try perform(operation,project:project,gate:gate)
     }
 
     func recover(_ step:String, key:String, project:Project, gate:SessionGate) throws -> [[String:String]] {

@@ -10,17 +10,17 @@ extension WorkspaceTheme {
     var palette:Palette {
         switch self {
         case .clean:
-            return Palette(canvas:0xf8f9fb,bar:0xffffff,rail:0xedf0f4,panel:0xffffff,field:0xf5f7fa,
-                           subtle:0xe9edf3,highlight:0xdbe7fa,text:0x1c2533,quiet:0x566376,
-                           accent:0x285dc3,link:0x1e54ae,button:0x235bc2)
+            return Palette(canvas:0xffffff,bar:0xfafafa,rail:0xf3f4f5,panel:0xffffff,field:0xf7f8f9,
+                           subtle:0xeceef0,highlight:0xe2e5e8,text:0x202124,quiet:0x5e636a,
+                           accent:0x35679a,link:0x305d88,button:0x305d88)
         case .paper:
             return Palette(canvas:0xf9f7f1,bar:0xfffdf9,rail:0xefede5,panel:0xfffefa,field:0xf6f3eb,
                            subtle:0xebe8de,highlight:0xdcebe4,text:0x272b27,quiet:0x5c645d,
                            accent:0x286654,link:0x195d4d,button:0x226453)
         case .midnight:
-            return Palette(canvas:0x14171e,bar:0x1a1e26,rail:0x1c2029,panel:0x20252f,field:0x171b23,
-                           subtle:0x2b313d,highlight:0x283c5b,text:0xf0f3fa,quiet:0xacb6c9,
-                           accent:0x5689ed,link:0x9abfff,button:0x3164c6)
+            return Palette(canvas:0x181a1d,bar:0x1d1f23,rail:0x1f2125,panel:0x23262b,field:0x191b1f,
+                           subtle:0x2c3035,highlight:0x33383f,text:0xf1f2f4,quiet:0xa7acb4,
+                           accent:0x80a8d0,link:0xb2cce6,button:0x386497)
         case .graphite:
             return Palette(canvas:0x161719,bar:0x1b1d1f,rail:0x1e1f21,panel:0x232528,field:0x191a1c,
                            subtle:0x313337,highlight:0x393c41,text:0xf3f4f6,quiet:0xb6bac1,

@@ -11,14 +11,26 @@ Open **Agents** and click the **MCP** indicator at the top right. You can also u
 - **Idle** means there is no active grant. **Connecting** covers startup and verification. **Awaiting approval** means access is still pending. **Active** means Olonghon has opened access for this run. The access strip stays visible when you change tabs.
 - **Revoke access** stops the current run. Turning the client **Off** also prevents future launches. A restart already dispatched cannot be recalled. Turning a client back on requires a new run. Activity log records changes and interrupted runs.
 
-## Try three operations
+## Ask a question
+
+Open **Agents**, choose **Claude Code** or **Codex** and type a question. Click the arrow or press ⌘Return. Each send starts a fresh read-only session in the local lab. The agent chooses which available tools to call and in what order.
+
+- Set **Worker health** to **Allow** and leave the other tools on **Ask**. Try “Is the worker online? Check health only.” A health read runs silently.
+- Set **Job history** to **Allow**. Ask “What error is in the sync log and what happened to that job?” Only the log needs your approval. Declining stops further reads. The audit still shows any earlier reads.
+- Set the log to **Block** to remove that tool from the session. Blocking all three reads prevents launch. Restart access never appears in a question, even when allowed in the project. Use the dedicated shortcut to change worker state.
+
+Each tool can be used once, up to 1 KiB per read, within five minutes. Olonghon opens and revokes a separate grant for each read. The app checks the lab records, grant receipts and evidence identifiers before displaying a completed answer. The agent's interpretation can still be wrong. The last question and response are shown in memory. Shurongo keeps them out of run history and Activity log. The selected provider receives your question and filtered results. Omit secrets.
+
+The lab supports app and worker health, the latest sync error and failed job history. New questions about those sources need no new workflow. Additional resources need registered tools with their own permissions and data limits. These rules cover the Shurongo session only.
+
+## Try the shortcuts
 
 1. Select the **Claude Code** or **Codex** tab. The permissions on the right and the three most recent runs on the left follow that selection. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
 2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**.
 3. Run **Check worker health**. It reads app and worker status without a prompt. This operation cannot read logs or job history even when the project allows them.
 4. For **Investigate nightly sync**, choose **Run allowed only** to use only health. Choose **Ask for 1 more…** to include the log. **Allow once** applies only to this new run. **Deny** cancels the request before any read. Neither decision changes the rules. Blocked sources stay out of the available tools.
 5. Leave **Restart worker** on **Ask** and choose **Review…** next to **Restart failed worker**. Approve **Restart once** or deny. **Worker health** and **Restart worker** must both be available. Blocking either disables recovery. If both are set to **Allow**, choose **Restart once** to run without another prompt. Existing diagnostic preferences never enable silent restarts.
-6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset** to restore Ask for the current project and agent.
+6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** to restore Ask for the current project and agent.
 7. Click a recent run to see its events in Activity log. Open **Run history** for the project’s operations across both clients. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
 
 ## How agents connect
@@ -49,7 +61,7 @@ Health and investigation remain read-only, with one read and 1 KiB of filtered r
 
 ## Build and verify
 
-Set `OLONGHON_SOURCE` to an Olonghon checkout at `258c13a` or a compatible revision supporting `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
+Set `OLONGHON_SOURCE` to an Olonghon checkout at `37eddc8` or a compatible revision supporting `shurongo-dynamic`, `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
 
 ```sh
 open "$(./scripts/workspace-build.sh)"
@@ -61,8 +73,8 @@ For a check without model calls, build with `./scripts/workspace-build.sh test` 
 
 ## Local verification
 
-The test bundle exercises 30 cases across Claude Code and Codex. Each client runs health, partial and complete investigations, approval, denial, blocking and revocation. Recovery adds approval, denial, blocking, revocation before and after dispatch, and a silent start with a deliberately dropped dispatch reply. Each client also loses access during a read when its MCP switch turns off, then attempts a new run while disabled. The second process reopens the same audit journal and checks per-run reads, dispatches, verification, authorization counts, bytes, prompts, search and JSON export. A separate journal test detects edits and truncation. The tests also check 27 diagnostic and nine recovery rule combinations, project and client isolation, invalid settings and SSH restrictions.
+The test bundle exercises 40 cases across Claude Code and Codex. Questions cover one silent tool, two tools with one prompt, denial, live revocation and full blocking. Each client runs health, partial and complete investigations, approval, denial, blocking and revocation. Recovery adds approval, denial, blocking, revocation before and after dispatch, and a silent start with a deliberately dropped dispatch reply. Each client also loses access during a read when its MCP switch turns off, then attempts a new run while disabled. The second process reopens the same audit journal and checks per-run reads, dispatches, verification, authorization counts, bytes, prompts, search and JSON export. A separate journal test detects edits and truncation. The tests also check 27 diagnostic and nine recovery rule combinations, project and client isolation, invalid settings and SSH restrictions.
 
 For the worker tests alone, run `(cd Tools/InvestigationLab && go test -race ./...)`. These tests race eight restart requests and kill the replacement before verification. Run `python3 -I Tests/InvestigationSSH.py /path/to/ShurongoWorkspace.app` to test the signed appliance over loopback SSH without a model call.
 
-For the eight focused connection checks with signed clients, run `./scripts/workspace-test.sh "$(./scripts/workspace-build.sh test)" mcp`. The tests use disposable reads, verify revocation before delivery, block a second launch, re-enable the client, check approval and health runs and reopen the audit. The UI-only check also opens the settings sheet and captures installation and disabled states.
+For the 18 focused question and connection checks with signed clients, run `./scripts/workspace-test.sh "$(./scripts/workspace-build.sh test)" mcp`. The tests use disposable reads, verify revocation before delivery, block a second launch, re-enable the client, check approval and health runs and reopen the audit. The UI-only check also opens the settings sheet and captures installation and disabled states.

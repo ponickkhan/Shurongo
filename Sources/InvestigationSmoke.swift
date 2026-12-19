@@ -16,7 +16,17 @@ import AppKit
         let outcome: String
         let expectedScope: [String]
         let expectedPrompt: [String]
-        var operation: AgentOperation { name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
+        var question:String? {
+            switch name {
+            case "dynamic-health": return "Is the worker currently online? Check health only."
+            case "dynamic-pair": return "What error is in the sync log and what does job history say about that job? Use only those two sources."
+            case "dynamic-denied": return "What error is in the sync log? Check only that log."
+            case "dynamic-revoke": return "Check the current worker status and then look up the sync error."
+            case "dynamic-blocked": return "Is the worker online?"
+            default: return nil
+            }
+        }
+        var operation: AgentOperation { question != nil ? .custom : name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
     }
     static var installationChecked = false
     static var prompts = 0
@@ -31,6 +41,11 @@ import AppKit
         let block = InvestigationPolicy(health:.allow,log:.block,jobs:.block,restart:.block)
         let scope = ["server.health","worker.restart"]
         let connectionChecks = [
+            Trial(client:kind,policy:.init(health:.allow),includeAsk:true,name:"dynamic-health",outcome:"Completed",expectedScope:["server.health"],expectedPrompt:[]),
+            Trial(client:kind,policy:.init(health:.block,log:.ask,jobs:.allow),includeAsk:true,name:"dynamic-pair",outcome:"Completed",expectedScope:["logs.search","jobs.history"],expectedPrompt:["logs.search"]),
+            Trial(client:kind,policy:mixed,includeAsk:true,name:"dynamic-denied",outcome:"Denied",expectedScope:["logs.search"],expectedPrompt:["logs.search"]),
+            Trial(client:kind,policy:silent,includeAsk:true,name:"dynamic-revoke",outcome:"Revoked",expectedScope:[],expectedPrompt:[]),
+            Trial(client:kind,policy:.blocked,includeAsk:true,name:"dynamic-blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[]),
             Trial(client:kind,policy:silent,includeAsk:false,name:"mcp-stop",outcome:"Revoked",expectedScope:all,expectedPrompt:[]),
             Trial(client:kind,policy:silent,includeAsk:false,name:"mcp-off",outcome:"MCP off",expectedScope:[],expectedPrompt:[])
         ]
@@ -55,6 +70,7 @@ import AppKit
     static var trial: Trial { cases[index] }
     static var deny: Bool { trial.outcome == "Denied" }
     static func verifyRules() {
+        precondition(!InvestigationPlan.validQuestion(" \n") && !InvestigationPlan.validQuestion(String(repeating:"x",count:1001)))
         let id = UUID(), other = UUID()
         let mcpKey = ProjectMCP.key(id,.claude)
         precondition(ProjectMCP.enabled(id,.claude))
@@ -80,6 +96,10 @@ import AppKit
                     precondition(InvestigationPolicy.load(other,.claude) == .init())
                     precondition(InvestigationPolicy.load(id,.codex) == .init())
                     for include in [true,false] {
+                        var writable = value
+                        writable.restart = .allow
+                        let dynamic = InvestigationPlan(writable,includeAsk:include,operation:.custom)
+                        precondition(dynamic.sources == InvestigationPlan(value,includeAsk:include).sources)
                         let check = InvestigationPlan(value,includeAsk:include,operation:.health)
                         precondition(check.sources == ((a == .allow || (a == .ask && include)) ? [.health] : []))
                         let plan = InvestigationPlan(value,includeAsk:include)
@@ -148,6 +168,9 @@ import AppKit
         }
         let json = try ActivityLog.export(events.sorted { $0.date > $1.date })
         let text = String(decoding:json,as:UTF8.self)
+        for question in cases.compactMap(\.question) {
+            precondition(!text.contains(question) && !String(decoding:data,as:UTF8.self).contains(question))
+        }
         for privateValue in ["fixture-secret","private-customer","worker heartbeat lost","worker unavailable","/Users/","/private/","North · disposable lab"] {
             precondition(!text.contains(privateValue))
         }
@@ -258,7 +281,7 @@ import AppKit
                 }
                 return
             }
-            WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation)
+            WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk,operation:trial.operation,question:trial.question)
         }
     }
     static func captureCompactLayout(_ tabs:Tabs) {
@@ -317,7 +340,12 @@ import AppKit
     static func finished(_ row:InvestigationRecord, closed:Bool, cleaned:Bool) {
         let mode = trial.outcome
         var ok = row.operation == trial.operation && row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == trial.client.title
-        ok = ok && row.requested == trial.expectedScope && row.prompted == trial.expectedPrompt
+        if trial.name == "dynamic-revoke" {
+            ok = ok && row.requested == row.reads && row.reads.count == 1
+        } else {
+            ok = ok && row.requested?.sorted() == trial.expectedScope.sorted()
+        }
+        ok = ok && row.prompted == trial.expectedPrompt
         ok = ok && prompts == (trial.expectedPrompt.isEmpty ? 0 : 1)
         ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy
         switch mode {
@@ -335,7 +363,7 @@ import AppKit
             ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
             if trial.operation == .recovery { ok = ok && row.workerStarts == 0 && row.reads == ["worker.preflight"] }
         default:
-            ok = ok && row.workerStarts == nil && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
+            ok = ok && row.workerStarts == nil && !closed && cleaned == (trial.name == "dynamic-denied") && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
         }
         let model = WorkspaceInvestigation.shared
         if trial.name.hasPrefix("mcp-") {
@@ -354,6 +382,7 @@ import AppKit
         index += 1
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
             capture(shot)
+            if shot.hasPrefix("dynamic-") { capture(shot + "-" + (row.client == "Codex" ? "codex" : "claude")) }
             if shot == "restart" { capture(row.client == "Codex" ? "codex-restart" : "claude-restart") }
             next()
         }
