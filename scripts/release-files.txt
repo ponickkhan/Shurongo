@@ -154,6 +154,7 @@ build.sh
 docs/Accounts.md
 docs/Beta10-Plan.md
 docs/Beta10-Validation.md
+docs/Beta12-Validation.md
 docs/Beta7-Validation.md
 docs/Beta8-Validation.md
 docs/Beta9-Projects.md

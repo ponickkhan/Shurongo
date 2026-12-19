@@ -1,6 +1,6 @@
 # Publishing Shurongo
 
-Start with the [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
+Review the [Beta 12 checklist](Beta12-Validation.md) and [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
 Use the same command for every beta from a clean macOS release checkout.
 
@@ -39,7 +39,7 @@ Edit the [cask template](../scripts/homebrew/Casks/shurongo.rb) and [tap README]
 - Use `depends_on macos: :sonoma` for macOS 14 or later. Homebrew 7 deprecates string comparisons such as `">= :sonoma"` and the `verified:` URL parameter.
 - Remove Ruby `preflight`, `postflight`, `uninstall_preflight` and `uninstall_postflight` blocks. Shurongo needs only the `app` artifact. For other requirements, review the [declarative steps in the Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).
 - Preserve Gatekeeper checks. Explain the macOS Open Anyway flow for verified copies and the ZIP signature check.
-- Beta 9.1 uses `v0.1.1-beta.9` so older updaters can parse it. Use `v0.1.1-beta.10` or higher next.
+- Beta 9.1 uses `v0.1.1-beta.9` so older updaters can parse it. Beta 12 uses `v0.1.1-beta.12` and build 14.
 - Keep the release version and SHA-256 pinned. Review every `zap` path before release. Leave SSH keys and Keychain items alone.
 
 Run these checks against the tap containing the candidate cask. Confirm that the reported version and checksum match the intended ZIP.

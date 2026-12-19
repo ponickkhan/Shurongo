@@ -2,6 +2,12 @@
 
 This is a beta. Use disposable test data, restricted credentials and a trusted Mac account. No public security audit is claimed.
 
+## Project agents
+
+Access is opt-in for a project and client. Use a restricted SSH identity, classify the host correctly and check permissions before linking a folder. Linking applies to chats started by that client in that exact folder. External MCP programs execute with your local account permissions. Only connect programs you trust.
+
+Tool descriptions, authorized results and prompts can reach the AI provider. Treat logs and other remote output as untrusted and potentially sensitive. Activity records decisions and result sizes. Avoid putting secrets in tool names. Review [agent permissions and limits](docs/ProjectTools.md) before granting access. Independent client tools and direct connections can bypass Shurongo. Revocation cannot reverse an action that was already sent.
+
 ## Verify a release ZIP
 
 Obtain the Ed25519 **public** update key over a separate trusted channel, for example from an administrator who has already verified a previous install. A checksum or key served beside a download cannot independently identify its publisher. If you have no trusted key, publisher identity remains unverified.
@@ -10,7 +16,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.10 ~/Downloads/Shurongo-0.1.1-beta.10-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.12 ~/Downloads/Shurongo-0.1.1-beta.12-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.

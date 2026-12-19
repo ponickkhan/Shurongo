@@ -97,8 +97,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.10</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.12</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

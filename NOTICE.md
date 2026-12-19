@@ -9,3 +9,5 @@ The terminal license applies to the identified third-party components. Shurongo 
 Shurongo embeds [croc 11.5.4](https://github.com/schollz/croc/tree/v11.5.4) as a separate executable. Its [MIT license](ThirdParty/croc-LICENSE) is also included in the app under `Contents/Resources/croc-LICENSE`.
 
 The light and dark [Sign in with Google buttons](https://developers.google.com/identity/branding-guidelines) are provided by Google and used unmodified. The Google name and logo are trademarks of Google LLC.
+
+Shurongo includes a project-specific MCP bridge built from [Olonghon](ThirdParty/Olonghon). The [MIT license](ThirdParty/Olonghon/LICENSE) is bundled under `Contents/Resources/Olonghon-LICENSE`. Shurongo also includes the local investigation relay. Claude Code and Codex are provided separately by their respective vendors.

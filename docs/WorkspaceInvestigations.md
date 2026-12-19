@@ -1,6 +1,6 @@
 # Agents in the Shurongo workspace
 
-Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Choose **Use Claude Code** or **Use Codex** the first time you open Agents. One signed-in client is enough. Runs may incur usage.
+Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 12 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Choose **Use Claude Code** or **Use Codex** the first time you open Agents. One signed-in client is enough. Runs may incur usage.
 
 For automatic MCP discovery and linking a folder to your usual Claude Code or Codex CLI chat, see [Project tools](ProjectTools.md). Select **Worker lab** in the North preview for the earlier SSH examples below.
 

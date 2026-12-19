@@ -159,7 +159,7 @@ Projects from earlier previews keep clients with a saved rule, explicit access s
 
 1. Put Shurongo where you plan to keep it. Open **Agents → MCP settings → Use in existing chats**. Choose **Link folder…** for your agent and select the exact folder you start that client in. Confirm **Link chats**. Repeat for the other client if you use both.
 2. Reconnect MCP in your client or restart it once from the linked folder and resume your conversation. The link applies to every local chat started there by that client. A subfolder, a separate worktree or a replacement directory gets no access through this link.
-3. Quit the Shurongo workspace. With the North sample and the rules above, ask “Use Shurongo to check the mail queue depth.” Expect 7. Ask “How many seconds behind is the standby replica?” and inspect the one-time approval on your Mac.
+3. With a disposable host enabled, close the project window and ask “Use Shurongo to check uptime on development.” Set Host uptime to Ask, reconnect MCP and repeat to see the approval on your Mac.
 
 The link adds one local MCP entry to the chosen client's default user settings, named `shurongo` (`shurongo_preview` for the preview). The client starts a helper from the app on demand. No daemon or separate Olonghon installation is required. Each project can link one folder per client. Unlink before moving the app. Shurongo refuses to replace an unrelated registration with the same name.
 

@@ -72,7 +72,7 @@ def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def fingerprint():
     h=hashlib.sha256()
     for name in Path('scripts/release-files.txt').read_text().splitlines():
-        if name.startswith(('Sources/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/share-helper','build.sh')):
+        if name.startswith(('Sources/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/share-helper','scripts/agent-helpers','scripts/dmg.sh','build.sh')):
             h.update(name.encode()); h.update(Path(name).read_bytes())
     # Include the public client configuration even though the plist isn't in Git.
     from scripts.firebase_config import configuration
@@ -182,8 +182,9 @@ with tempfile.TemporaryDirectory() as work:
     run('unzip','-q',archive,'-d',tmp/'build')
     app=tmp/'build/Shurongo.app'
     run('codesign','--verify','--deep','--strict',app)
-    for name in ['MacOS/Shurongo','Helpers/croc','Helpers/ShurongoUpdater']:
+    for name in ['MacOS/Shurongo','MacOS/olonghon-mcp','MacOS/investigation-relay','Helpers/croc','Helpers/ShurongoUpdater']:
         run('lipo',app/'Contents'/name,'-verify_arch','arm64','x86_64')
+    run('python3','-I','Tests/ProjectTools.py',app,label='Testing bundled MCP tool permissions')
     run('bash','scripts/share-helper-check.sh',app/'Contents/Helpers/croc','arm64','x86_64')
     info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
@@ -207,7 +208,7 @@ with tempfile.TemporaryDirectory() as work:
     require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
     step(4,'Publish the GitHub release and verify downloads')
     notes=Path('BETA.md').read_text()
-    for path in ['docs/Guide.md','docs/Beta9-Projects.md','SECURITY.md']:
+    for path in ['docs/Guide.md','docs/ProjectTools.md','docs/Beta9-Projects.md','SECURITY.md']:
         notes=notes.replace(']('+path+')',f']({base}/blob/{tag}/{path})')
     (tmp/'notes').write_text(notes)
     if not git('tag','--list',tag): run('git','tag',tag,commit)

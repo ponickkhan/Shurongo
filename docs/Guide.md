@@ -6,6 +6,15 @@ Open Shurongo from Applications. If macOS can’t verify the developer and you t
 
 This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
 
+## Use a project from Claude Code or Codex
+
+1. Open a saved project and choose **Agents**. Select the signed-in client you use. Review the environment assigned to each saved SSH host before enabling access.
+2. In **Action permissions**, enable one disposable host. Ask “Use Shurongo to check uptime on development.” Review **Activity log → Agents**.
+3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
+4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
+
+Use **Revoke access** for active in-app runs. Turn off the client or unlink its folder to stop linked calls. Already dispatched work may continue. Only requests made through Shurongo follow this policy. See the [project tools guide](ProjectTools.md) for supported commands, risk limits and data sharing.
+
 ## Connections
 
 Shurongo opens on **Connections**. **Quick SSH** accepts an SSH alias or an address like `alex@example.org:2222`. Choose **New connection → SSH** to save a host. Paste an address into the host field to fill in the username and port, or enter them separately. SFTP also supports a custom port. Choose a saved SSH identity or use OpenSSH configuration for keys and jump hosts. Never enter secrets in host fields. OpenSSH handles authentication interactively. Verify new host fingerprints through a trusted channel.

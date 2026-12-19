@@ -92,6 +92,16 @@ import CryptoKit
         let tenFeed = try JSONSerialization.data(withJSONObject:[item(patch.tag,true),item(ten.tag,true)])
         let offered = try ReleaseVersion.newest(in:tenFeed,after:patch)
         precondition(offered == ten && ten.label == "0.1.1 Beta 10")
+        let twelve = ReleaseVersion("v0.1.1-beta.12")!
+        let twelveFeed = try JSONSerialization.data(withJSONObject:[item(ten.tag,true),item(twelve.tag,true)])
+        let upgrade = try ReleaseVersion.newest(in:twelveFeed,after:ten)
+        precondition(upgrade == twelve && twelve.label == "0.1.1 Beta 12")
+        let same = try ReleaseVersion.newest(in:twelveFeed,after:twelve)
+        precondition(same == nil)
+        let releaseNotes = try String(contentsOfFile:"BETA.md",encoding:.utf8)
+        let highlights = ReleaseVersion.highlights(releaseNotes)
+        precondition(!highlights.isEmpty && highlights.joined().contains("Agents"))
+        print("PASS Beta 10 discovers Beta 12 directly and Beta 12 does not offer itself")
         print("PASS Beta 9.1 recognizes the Beta 10 fixture without contacting GitHub")
         print("PASS Beta 9 discovers the Beta 9.1 security update")
         for bad in ["v1.0.0-beta.0","v1.0.0-beta.2/other","v1.1","v1.02.3","v0.1.0\n","v1.0.0-rc.1"] {
@@ -133,6 +143,7 @@ import CryptoKit
             Data("cask \"shurongo\" do\n  version \"\(number)\"\nend\n".utf8)
         }
         precondition(ReleaseRequest.newerCask(caskFixture("0.1.1-beta.9"),after:beta9) == patch)
+        precondition(ReleaseRequest.newerCask(caskFixture("0.1.1-beta.12"),after:ten) == twelve)
         let available = caskFixture("0.1.0-beta.6")
         precondition(ReleaseRequest.newerCask(available,after:stable) == nil)
         precondition(ReleaseRequest.newerCask(caskFixture("0.1.0-beta.5"),after:installedBeta) == nil)

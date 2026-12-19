@@ -2,7 +2,7 @@
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>A native SSH client for macOS with project workspaces, SFTP, Amazon S3 and port forwarding.</strong></p>
 <p align="center">Free · <a href="LICENSE">MIT</a> · macOS 14+ · Apple silicon and Intel · No account required</p>
-<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.10">Beta 10 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">50-second tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.12">Beta 12 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">50-second tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
 
 Open a project to see its SSH sessions, folders and tunnels together. Select a job ID in one terminal and press **⇧⌘L** to follow it across the others. Search stays on your Mac.
 
@@ -11,7 +11,7 @@ Open a project to see its SSH sessions, folders and tunnels together. Select a j
   <img src="site/overview.png" alt="Invoice service workspace with SSH sessions, file locations and a database tunnel">
 </picture>
 
-**New in [Beta 10](BETA.md)** · Transfer whole folders between your Mac and SFTP or S3, [resume supported transfers](docs/Guide.md#resume-a-transfer) after a restart, reconnect SSH in the same split and manage pinned tunnels from the menu bar.
+**New in [Beta 12](BETA.md)** · [Connect Claude Code or Codex](docs/ProjectTools.md) to a project. Let routine checks run silently, approve sensitive requests on your Mac and review decisions in Activity log. Shurongo includes Olonghon. Agent access is optional.
 
 ## Install on your Mac
 
@@ -21,16 +21,17 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-Prefer a direct download? Drag Shurongo from the [Beta 10 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.10/Shurongo-0.1.1-beta.10-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
+Prefer a direct download? Drag Shurongo from the [Beta 12 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open it once. If macOS can’t verify the developer and you trust the download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
-**Updating from Beta 9.1?** Finish active transfers before quitting. Earlier versions kept their queues in memory. Choose **Shurongo → Check for Updates** or quit the app and run `brew upgrade --cask ponickkhan/tap/shurongo`. Check the [release notes](BETA.md) first.
+**Updating from Beta 10?** Finish transfers and save edits before quitting. Choose **Shurongo → Check for Updates** or quit the app and run `brew upgrade --cask ponickkhan/tap/shurongo`. Check the [release notes](BETA.md) first.
 
 ## Try a workflow
 
 | When you need to… | In Shurongo |
 | --- | --- |
+| Check a service from chat | Choose **Agents**, select a signed-in client and review access for a disposable project. Start with a read such as uptime. |
 | Return to a service | Open a project. Review the saved layout and choose which SSH sessions and tunnels to start. |
 | Find a request across terminals | Press **⇧⌘F** to search retained output locally. Follow a selection with **⇧⌘L** and pause on a match while the shells keep running. |
 | Move an export | Drag a folder into SFTP or Amazon S3, review conflicts and track progress in Transfers. S3 works without the AWS CLI. |
@@ -48,7 +49,7 @@ That’s the idea behind Projects. The name Shurongo comes from **সুড়ঙ�
 
 ## Build from source
 
-Install Apple’s Command Line Tools with Swift 6. For Share, install Go and allow the build to fetch Go 1.27.5, croc 11.5.4 and its pinned dependencies. Node.js runs the terminal renderer tests.
+Install Apple’s Command Line Tools with Swift 6. Install Go for the bundled agent helpers and Share. Allow the build to fetch Go 1.27.5, croc 11.5.4 and the pinned dependencies. Node.js runs the terminal renderer tests.
 
 ```sh
 git clone https://github.com/ponickkhan/Shurongo.git
@@ -58,7 +59,7 @@ bash build.sh
 open build/Shurongo.app
 ```
 
-Use `bash build.sh --without-share` for an offline build without Share. The app uses SwiftUI, system OpenSSH and a bundled xterm.js renderer. See [third-party notices](NOTICE.md) and [release checks](docs/Releasing.md).
+Use `bash build.sh --without-share` to omit Share. An offline build also needs the Go toolchain and agent dependencies in your cache. The app uses SwiftUI, system OpenSSH and a bundled xterm.js renderer. See [third-party notices](NOTICE.md) and [release checks](docs/Releasing.md).
 
 ## Help improve Shurongo
 
