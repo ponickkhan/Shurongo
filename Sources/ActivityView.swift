@@ -211,7 +211,9 @@ struct ActivityView:View {
             }.font(.callout).foregroundStyle(Ink.quiet)
         }.pageInsets().background(Ink.canvas)
         #if OLONGHON_WORKSPACE
+        .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()) { _ in journal.refresh() }
         .onAppear {
+            journal.refresh()
             if let id = tabs.agentLogProject {
                 area = .agents
                 project = id

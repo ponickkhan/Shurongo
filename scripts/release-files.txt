@@ -23,6 +23,8 @@ Sources/AgentAudit.swift
 Sources/AgentDesign.swift
 Sources/Appearance.swift
 Sources/Browser.swift
+Sources/ChatHost.swift
+Sources/ChatLinks.swift
 Sources/CloudAccount.swift
 Sources/CommandPalette.swift
 Sources/ConnectionBackup.swift
@@ -105,6 +107,7 @@ Tests/DownloadBenchmark.swift
 Tests/FolderSmoke.swift
 Tests/FollowFixture.sh
 Tests/InvestigationSSH.py
+Tests/LinkedChats.py
 Tests/PTYLifecycle.swift
 Tests/ProjectSmoke.swift
 Tests/ProjectTools.py

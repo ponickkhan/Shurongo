@@ -245,7 +245,7 @@ enum InvestigationLab {
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
-        let args: [UnsafeMutablePointer<CChar>?] = workflow ? [strdup(helper.path),strdup("host"),nil] : [strdup(helper.path), strdup(dynamic ? "shurongo-dynamic" : recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
+        let args: [UnsafeMutablePointer<CChar>?] = workflow ? [strdup(helper.path),strdup(transport == nil ? "chat" : "host"),nil] : [strdup(helper.path), strdup(dynamic ? "shurongo-dynamic" : recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
         defer { for arg in args { free(arg) } }
         let environment: [UnsafeMutablePointer<CChar>?] = [nil]
         guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }

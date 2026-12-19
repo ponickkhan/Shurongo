@@ -52,6 +52,7 @@ struct MCPSettings: View {
     @ObservedObject private var discovery = ProjectDiscovery.shared
     @State private var checks: [InvestigationClient.Kind:InvestigationTransport.Installation] = [:]
     @State private var refresh = 0
+    @ObservedObject private var links = ChatLinks.shared
 
     private var hasRun: Bool { model.busy && model.lastProject == project.id }
 
@@ -103,10 +104,16 @@ struct MCPSettings: View {
                     }
                 }.padding(14).directoryPanel()
             }
-            VStack(alignment:.leading,spacing:14) {
-                note("bolt.horizontal.circle", "On demand", "Sign in on this Mac. Start a request from Agents to use project permissions. Tool results may go to the provider.")
-                note("shield.lefthalf.filled", "Project permissions", "Turning off a client stops its access and keeps your rules. It can’t undo a restart already sent.")
+            VStack(alignment:.leading,spacing:9) {
+                Text("Use in existing chats").font(.headline)
+                Text("Link the folder you work in. Your project rules apply there even when Shurongo is closed.")
+                    .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                ForEach(InvestigationClient.Kind.allCases,id:\.self) { kind in chatRow(kind) }
+                if let message = links.message {
+                    Text(message).foregroundStyle(Ink.quiet).font(.callout).fixedSize(horizontal:false,vertical:true)
+                }
             }
+            .disabled(links.busy || model.busy)
             Rectangle().fill(Ink.line).frame(height:1)
             HStack {
                 Button { refresh += 1 } label: {
@@ -115,7 +122,7 @@ struct MCPSettings: View {
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width:530).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
+        }.padding(22).frame(width:530).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
             .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
             .task(id:refresh) {
                 checks = [:]
@@ -133,16 +140,26 @@ struct MCPSettings: View {
             }
     }
 
-    private func note(_ icon:String, _ title:String, _ text:String) -> some View {
-        HStack(alignment:.top,spacing:11) {
-            Image(systemName:icon).font(.system(size:15,weight:.medium)).frame(width:22,height:18)
-                .foregroundStyle(Ink.quiet).accessibilityHidden(true)
-            VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:13,weight:.semibold))
-                Text(text).font(.system(size:12)).lineSpacing(2)
-                    .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+    private func chatRow(_ kind:InvestigationClient.Kind)->some View {
+        let link = (try? ChatLink.all(kind))?.first { $0.project == project.id }
+        return HStack(spacing:10) {
+            ClientMark(kind:kind,size:18)
+            Text(kind.title).frame(width:88,alignment:.leading)
+            if let link {
+                Text(link.folder).font(.callout).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(Ink.quiet).help(link.folder)
+                Spacer(minLength:0)
+                Button { links.link(project,kind) } label: { Image(systemName:"folder") }
+                    .buttonStyle(AgentButtonStyle(quiet:true)).help("Change linked folder")
+                    .disabled(!ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
+                Button("Unlink") { links.configure(project.id,kind,link:nil) }.buttonStyle(AgentButtonStyle(quiet:true))
+            } else {
+                Spacer()
+                Button("Link folder…") { links.link(project,kind) }.buttonStyle(AgentButtonStyle())
+                    .disabled(checks[kind] != .verified || ProjectProvider.selected(project.id) == nil ||
+                              !ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
             }
-        }
+        }.frame(minHeight:30)
     }
 
     private func clientRow(_ kind: InvestigationClient.Kind) -> some View {

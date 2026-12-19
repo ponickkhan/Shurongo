@@ -2,7 +2,7 @@
 
 Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
 
-For automatic MCP discovery, see [Project tools](ProjectTools.md). Select **Worker lab** in the North preview for the earlier SSH examples below.
+For automatic MCP discovery and linking a folder to your usual Claude Code or Codex CLI chat, see [Project tools](ProjectTools.md). Select **Worker lab** in the North preview for the earlier SSH examples below.
 
 ## MCP settings
 
@@ -10,10 +10,10 @@ Open **Agents** and click the **MCP** indicator at the top right. You can also u
 
 - Each switch applies to one client in this project on this Mac. Both start enabled for on-demand use. Turning a switch on never starts the client or changes the project’s Allow, Ask and Block rules.
 - **Check installation** checks for the local executable and verifies its signature without launching it. It cannot check the provider login. Sign in separately through the client.
-- **Idle** means there is no active grant. **Connecting** covers startup and verification. **Awaiting approval** means access is still pending. **Active** means Olonghon has opened access for this run. The access strip stays visible when you change tabs.
+- **Idle** means there is no active in-app run. Use the client switch to disable linked chats. **Connecting** covers startup and verification. **Awaiting approval** means access is still pending. **Active** means Olonghon has opened access for this run. The access strip stays visible when you change tabs.
 - **Revoke access** stops the current run. Turning the client **Off** also prevents future launches. A restart already dispatched cannot be recalled. Turning a client back on requires a new run. Activity log records changes and interrupted runs.
 
-## Ask a question
+## Ask a question in Worker lab
 
 Open **Agents**, choose **Claude Code** or **Codex** and type a question. Click the arrow or press ⌘Return. Each send starts a fresh read-only session in the local lab. The agent chooses which available tools to call and in what order.
 
@@ -35,9 +35,9 @@ The lab supports app and worker health, the latest sync error and failed job his
 6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** to restore Ask for the current project and agent.
 7. Click a recent run to see its events in Activity log. Open **Run history** for the project’s operations across both clients. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
 
-## How agents connect
+## How Worker lab connects
 
-Each run starts the selected signed-in local CLI with a temporary MCP configuration. The host verifies the CLI signature, process, relay and local user. A one-use Unix socket accepts the bundled relay under that CLI. A private channel passes the selected capabilities, project and disposable connection fingerprint to Olonghon. The host independently checks the binding on every request. There is no public MCP URL, phone approval or connection to an existing chat. The preview does not edit global client settings.
+Each run starts the selected signed-in local CLI with a temporary MCP configuration. The host verifies the CLI signature, process, relay and local user. A one-use Unix socket accepts the bundled relay under that CLI. A private channel passes the selected capabilities, project and disposable connection fingerprint to Olonghon. The host independently checks the binding on every request. There is no public MCP URL or phone approval. Worker lab uses temporary settings. Only the optional **Link folder…** action for project tools registers a connection in the client’s user settings.
 
 For recovery, Codex receives a [per-tool approval setting](https://developers.openai.com/codex/mcp/) restricted to the temporary Olonghon server and its single tool. The native decision still happens before the server is available. Claude Code receives only the temporary Olonghon configuration. Neither client receives SSH credentials, a free-form shell, or tools to change permissions.
 
@@ -63,7 +63,7 @@ Health and investigation remain read-only, with one read and 1 KiB of filtered r
 
 ## Build and verify
 
-Set `OLONGHON_SOURCE` to an Olonghon checkout at `c9efc03` or a compatible revision supporting `shurongo-dynamic`, `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
+Set `OLONGHON_SOURCE` to an Olonghon checkout at `22187b9` or a compatible revision supporting `shurongo-dynamic`, `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
 
 ```sh
 open "$(./scripts/workspace-build.sh)"

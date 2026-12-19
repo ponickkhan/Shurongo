@@ -40,10 +40,15 @@ struct AgentEvent: Codable {
 @MainActor final class AgentAudit: ObservableObject {
     static let shared: AgentAudit = {
         #if OLONGHON_DIALOG_TEST
-        let folder = URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
+        let folder = ChatHost.testRoot ?? URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
         #else
+        #if OLONGHON_PREVIEW
+        let directory = "ShurongoWorkspace/AgentAudit"
+        #else
+        let directory = "Shurongo/AgentAudit"
+        #endif
         let folder = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-            .appendingPathComponent("ShurongoWorkspace/AgentAudit",isDirectory:true)
+            .appendingPathComponent(directory,isDirectory:true)
         #endif
         return AgentAudit(file:folder.appendingPathComponent("events.v1"))
     }()
@@ -65,26 +70,45 @@ struct AgentEvent: Codable {
                 withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             let handle = try locked()
             defer { try? handle.close() }
-            let data = try handle.readToEnd() ?? Data()
-            let decoder = JSONDecoder()
-            var restored = [ActivityEvent]()
-            if !data.isEmpty && data.last != 10 { throw Problem.invalid }
-            for line in data.split(separator:10,omittingEmptySubsequences:false).dropLast() {
-                guard line.count > 65, line[line.startIndex+64] == 32 else { throw Problem.invalid }
-                let json = Data(line.dropFirst(65))
-                let digest = Self.digest(head,json)
-                guard line.prefix(64).elementsEqual(digest.utf8) else { throw Problem.invalid }
-                let row = try decoder.decode(ActivityEvent.self,from:json)
-                guard row.area == .agents, row.audit != nil else { throw Problem.invalid }
-                restored.append(row)
-                head = digest
-            }
-            if let saved = preferences.string(forKey:key), head != saved { throw Problem.invalid }
-            size = UInt64(data.count)
-            events = restored.reversed()
+            try ingest(handle)
         } catch {
             warning = "Agent audit unavailable. Check the local journal and its integrity before running agents."
         }
+    }
+
+    // Desktop and chat processes append under the same file lock. Validate
+    // any new suffix before extending the chain, including the saved head.
+    private func ingest(_ handle:FileHandle) throws {
+        let end = try handle.seekToEnd()
+        guard end >= size else { throw Problem.invalid }
+        try handle.seek(toOffset:size)
+        let data = try handle.readToEnd() ?? Data()
+        let decoder = JSONDecoder()
+        var restored = [ActivityEvent]()
+        var next = head
+        guard data.isEmpty || data.last == 10 else { throw Problem.invalid }
+        for line in data.split(separator:10,omittingEmptySubsequences:false).dropLast() {
+            guard line.count > 65, line[line.startIndex+64] == 32 else { throw Problem.invalid }
+            let json = Data(line.dropFirst(65))
+            next = Self.digest(next,json)
+            guard line.prefix(64).elementsEqual(next.utf8) else { throw Problem.invalid }
+            let row = try decoder.decode(ActivityEvent.self,from:json)
+            guard row.area == .agents, row.audit != nil else { throw Problem.invalid }
+            restored.append(row)
+        }
+        preferences.synchronize()
+        if let saved = preferences.string(forKey:key), next != saved { throw Problem.invalid }
+        if !restored.isEmpty { events.insert(contentsOf:restored.reversed(),at:0) }
+        head = next
+        size = end
+    }
+    func refresh() {
+        guard warning == nil else { return }
+        do {
+            let handle = try locked()
+            defer { try? handle.close() }
+            try ingest(handle)
+        } catch { warning = "Couldn’t verify the shared agent journal." }
     }
 
     private static func digest(_ previous:String, _ body:Data) -> String {
@@ -95,8 +119,15 @@ struct AgentEvent: Codable {
         guard fd >= 0 else { throw Problem.invalid }
         var info = stat()
         guard fstat(fd,&info) == 0, info.st_uid == getuid(), info.st_nlink == 1,
-              (info.st_mode & S_IFMT) == S_IFREG, (info.st_mode & 0o077) == 0,
-              flock(fd,LOCK_EX | LOCK_NB) == 0 else { close(fd); throw Problem.invalid }
+              (info.st_mode & S_IFMT) == S_IFREG, (info.st_mode & 0o077) == 0 else { close(fd); throw Problem.invalid }
+        let deadline = ProcessInfo.processInfo.systemUptime + 1
+        while flock(fd,LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK, ProcessInfo.processInfo.systemUptime < deadline else {
+                close(fd)
+                throw Problem.invalid
+            }
+            usleep(5_000)
+        }
         return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
     }
     @discardableResult func append(_ action:String,_ details:AgentEvent,_ outcome:ActivityEvent.Outcome = .info,
@@ -105,17 +136,19 @@ struct AgentEvent: Codable {
         let event = ActivityEvent(id:UUID(),date:date,area:.agents,action:action,target:details.label,
                                   outcome:outcome,audit:details)
         do {
+            let handle = try locked()
+            defer { try? handle.close() }
+            try ingest(handle)
             let body = try JSONEncoder().encode(event)
             let digest = Self.digest(head,body)
             let record = Data((digest+" ").utf8) + body + Data([10])
-            let handle = try locked()
-            defer { try? handle.close() }
             guard try handle.seekToEnd() == size else { throw Problem.invalid }
             try handle.write(contentsOf:record)
             try handle.synchronize()
             size += UInt64(record.count)
             head = digest
             preferences.set(head,forKey:key)
+            preferences.synchronize()
             events.insert(event,at:0)
             return true
         } catch {

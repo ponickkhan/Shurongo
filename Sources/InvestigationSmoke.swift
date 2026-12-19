@@ -1,6 +1,39 @@
 #if OLONGHON_WORKSPACE && OLONGHON_DIALOG_TEST
 import AppKit
 
+// This entry is compiled only into the separate test app. It can bind
+// only the bundled disposable service, using isolated CLI config folders.
+extension ChatHost {
+    static func fixture(_ root:URL,_ action:String)throws {
+        guard root.path.hasPrefix(FileManager.default.temporaryDirectory.path) || root.path.contains("/build/chat-test."),
+              root.lastPathComponent.hasPrefix("chat-test."),
+              let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
+              provider.Checksum.isEmpty else { throw LabError.invalid }
+        let home = root.appendingPathComponent("home")
+        let tools = try provider.discover()
+        for client in InvestigationClient.Kind.allCases {
+            if action == "register" {
+                try ChatRegistration.configure(client,install:true,testHome:home)
+                // Running setup again for a second folder must not overwrite anything.
+                try ChatRegistration.configure(client,install:true,testHome:home)
+                try ChatLink.save([try ChatLink(project:id,url:root)],client)
+            } else if action == "remove" {
+                try ChatLink.save([],client)
+                try ChatRegistration.configure(client,install:false,testHome:home)
+                continue
+            }
+            UserDefaults.standard.set(action == "disable" ? "disabled":"enabled",forKey:ProjectMCP.key(id,client))
+            var policy = InvestigationPolicy()
+            for tool in tools {
+                policy[tool] = tool.Name == "failed_builds" ? .block :
+                    tool.Name == "replica_lag_seconds" ? .ask : .allow
+            }
+            policy.save(id,client)
+        }
+        UserDefaults.standard.synchronize()
+    }
+}
+
 // The test build is a separate bundle. It will only run the explicit matrix.
 @MainActor enum WorkspaceTest {
     static weak var revokeButton: NSButton?

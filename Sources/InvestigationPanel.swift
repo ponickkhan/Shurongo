@@ -117,7 +117,7 @@ struct AgentsPage: View {
                                 permissions
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
-                                    Text(workflow ? "Rules apply to chats started here. Direct connections outside Shurongo have separate access." : "Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
+                                    Text(workflow ? "These rules also apply to linked chats. Direct connections to the service have separate access." : "Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
                                         .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                                 }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
                             }.frame(width:min(350,max(278,area.size.width*0.355)))

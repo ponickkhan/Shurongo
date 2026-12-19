@@ -22,7 +22,7 @@ struct InvestigationTransport {
         case invalid = "Couldn’t verify signature"
     }
 
-    private static func executable(_ kind: InvestigationClient.Kind) -> URL? {
+    static func executable(_ kind: InvestigationClient.Kind) -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let names = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
         return names.map { $0 + "/" + kind.rawValue }
@@ -35,7 +35,7 @@ struct InvestigationTransport {
         return verified(tool,kind) ? .verified : .invalid
     }
 
-    private static func verified(_ tool: URL, _ kind: InvestigationClient.Kind) -> Bool {
+    static func verified(_ tool: URL, _ kind: InvestigationClient.Kind) -> Bool {
         var signature: SecStaticCode?
         guard let requirement = kind.requirement(),
               SecStaticCodeCreateWithPath(tool as CFURL,[],&signature) == errSecSuccess,

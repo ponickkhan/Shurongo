@@ -124,7 +124,7 @@ struct WorkflowEvent:Decodable {
 extension InvestigationLab {
     // MCP and the host decision stream never share a descriptor.
     static func workflow(_ inventory:ProjectInventory, rules:[String:ToolRule], client:InvestigationClient,
-                         transport:Int32, gate:SessionGate, decide:(WorkflowEvent)->Bool) throws {
+                         transport:Int32?, gate:SessionGate, decide:(WorkflowEvent)->Bool) throws {
         struct Config:Encodable { let Provider:ProjectProvider; let Rules:[String:ToolRule] }
         struct Reply:Encodable { let ID:Int; let Approved:Bool }
         guard gate.live, !rules.isEmpty, try client.revalidate() else { throw LabError.client }
@@ -171,7 +171,10 @@ extension InvestigationLab {
             try send(Reply(ID:id,Approved:allowed))
             id += 1
         }
-        if !gate.live { shutdown(transport,SHUT_RDWR); kill(child,SIGTERM) }
+        if !gate.live {
+            if let transport { shutdown(transport,SHUT_RDWR) }
+            kill(child,SIGTERM)
+        }
         guard data.isEmpty, waitpid(child,&status,0) == child, status == 0 else { throw LabError.invalid }
     }
 }

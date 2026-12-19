@@ -42,8 +42,19 @@ func run(ctx context.Context, args []string) error {
 	var p flow.Policy
 	var check flow.Check
 	switch args[0] {
-	case "host":
-		ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	case "empty":
+		// Unlinked folders never start a provider.
+		server := mcp.NewServer(&mcp.Implementation{Name: "shurongo", Version: "1"}, nil)
+		return server.Run(ctx, &mcp.StdioTransport{MaxLineLength: 32 << 10})
+	case "host", "chat":
+		// A chat may remain idle for hours. Its signed host checks current
+		// permission before every request, dispatch and result.
+		var stop context.CancelFunc
+		if args[0] == "chat" {
+			ctx, stop = context.WithCancel(ctx)
+		} else {
+			ctx, stop = context.WithTimeout(ctx, 5*time.Minute)
+		}
 		defer stop()
 		f := os.NewFile(3, "parent")
 		if f == nil {

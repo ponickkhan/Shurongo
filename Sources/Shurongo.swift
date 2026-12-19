@@ -3,7 +3,16 @@ import Darwin
 
 #if !PROJECT_TEST && !OLONGHON_LAB
 @main
+@MainActor enum ShurongoEntry {
+    static func main() {
+        #if OLONGHON_WORKSPACE
+        if ChatHost.startIfRequested() { return }
+        #endif
+        Shurongo.main()
+    }
+}
 #endif
+
 struct Shurongo: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     init() { signal(SIGPIPE, SIG_IGN) }

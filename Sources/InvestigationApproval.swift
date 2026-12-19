@@ -109,12 +109,17 @@ enum InvestigationApproval {
         alert.window.appearance = NSAppearance(named: .aqua)
             #if OLONGHON_WORKSPACE
             WorkspaceTest.prompts += 1
-            let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
-            let capture = WorkspaceTest.trial.name == "tools-ask" ? WorkspaceTest.output.appendingPathComponent("tools-approval.png") : WorkspaceTest.trial.name == "dynamic-pair" ? WorkspaceTest.output.appendingPathComponent("dynamic-approval.png") : recovery ? WorkspaceTest.output.appendingPathComponent("restart-approval.png") : WorkspaceTest.trial.name == "extra" ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
+            let test = (ChatHost.testRoot.map { FileManager.default.fileExists(atPath:$0.appendingPathComponent("decline").path) } ?? WorkspaceTest.deny) ? "test-deny" : "test-allow"
+            let capture = ChatHost.testRoot?.appendingPathComponent("chat-approval.png") ?? (WorkspaceTest.trial.name == "tools-ask" ? WorkspaceTest.output.appendingPathComponent("tools-approval.png") : WorkspaceTest.trial.name == "dynamic-pair" ? WorkspaceTest.output.appendingPathComponent("dynamic-approval.png") : recovery ? WorkspaceTest.output.appendingPathComponent("restart-approval.png") : WorkspaceTest.trial.name == "extra" ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil)
             #else
             let test = CommandLine.arguments.last
             #endif
-        let click = Timer(timeInterval: 0.45, repeats: false) { _ in
+        #if OLONGHON_WORKSPACE
+        let delay = ChatHost.testRoot.map { FileManager.default.fileExists(atPath:$0.appendingPathComponent("pause").path) } == true ? 10.0 : 0.45
+        #else
+        let delay = 0.45
+        #endif
+        let click = Timer(timeInterval: delay, repeats: false) { _ in
             guard alert.window.isVisible else { NSApp.abortModal(); return }
             let view = alert.window.contentView!
             if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {

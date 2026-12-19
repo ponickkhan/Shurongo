@@ -1,0 +1,162 @@
+"""Signed client integration. Only the test bundle and private temporary profiles."""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import tempfile
+import uuid
+
+# Resume mode deliberately saves two synthetic conversations. Never select
+# an existing user conversation or use a "most recent session" shortcut.
+assert sys.argv[2:] in ([],["--resume-only"])
+resume_only = bool(sys.argv[2:])
+app = Path(sys.argv[1]).resolve()
+assert app.name == "ShurongoWorkspaceTest.app"
+subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
+binary = app/"Contents/MacOS/Shurongo"
+root = Path(tempfile.mkdtemp(prefix="chat-test.",dir=Path("build").resolve()))
+home = root/"home"
+other = root/"unlinked"
+other.mkdir()
+for folder in (".claude",".codex"):
+    (home/folder).mkdir(parents=True)
+print(root,flush=True)
+name = "shurongo_preview"
+codex = shutil.which("codex")
+claude = shutil.which("claude")
+assert codex and claude
+
+def setup(mode):
+    subprocess.run([binary,"--chat-fixture",root,mode],check=True,timeout=70)
+
+def events():
+    return [json.loads(line[65:]) for line in (root/"events.v1").read_bytes().splitlines()] if (root/"events.v1").exists() else []
+
+def run(client,question,cwd,phase="ephemeral",session=None):
+    first=phase=="start"
+    if phase=="resume":
+        assert str(uuid.UUID(session))==session
+    if client=="Claude Code":
+        args=[claude,"--restricted","--strict-mcp-config","--mcp-config",json.dumps({"mcpServers":{} if first else {name:claude_config}}),
+              "--tools","","--allowedTools","mcp__"+name,"--permission-mode","dontAsk",
+              "--output-format","json","-p",question]
+        if phase=="ephemeral": args.insert(1,"--no-session-persistence")
+        if phase=="resume": args[1:1]=["--resume",session]
+    else:
+        args=[codex,"exec","--ignore-user-config","--skip-git-repo-check","--sandbox","read-only",
+              "--disable","shell_tool","--disable","apps","--disable","plugins","--disable","multi_agent",
+              "-c",'web_search="disabled"',"--color","never"]
+        if phase=="ephemeral": args.append("--ephemeral")
+        if first: args.append("--json")
+        else: args.extend(["-c",f"mcp_servers.{name}.command="+json.dumps(codex_config["command"]),
+              "-c",f"mcp_servers.{name}.args="+json.dumps(codex_config["args"]),
+              "-c",f"mcp_servers.{name}.required=true"])
+        if phase=="resume": args.extend(["resume",session])
+        args.append(question)
+    env={k:os.environ[k] for k in ("PATH","HOME","USER","LOGNAME","TMPDIR","SHELL","LANG") if k in os.environ}
+    p=subprocess.run(args,cwd=cwd,env=env,text=True,capture_output=True,stdin=subprocess.DEVNULL,timeout=100)
+    if p.returncode:
+        print(client,"client failure",p.returncode,flush=True)
+        for line in p.stderr.splitlines():
+            if "mcp" in line.lower() and "shurongo" in line.lower(): print(line[:180],flush=True)
+        raise RuntimeError("client failed")
+    if first:
+        if client=="Claude Code": return json.loads(p.stdout)["session_id"]
+        return next(row["thread_id"] for row in map(json.loads,p.stdout.splitlines()) if row["type"]=="thread.started")
+    answer=json.loads(p.stdout)["result"] if client=="Claude Code" else p.stdout
+    print(client,answer[:180],flush=True)
+    return answer
+
+def pair(mode):
+    start=len(events())
+    prompt = ("Use only the shurongo_preview MCP server. Never guess or retry. "
+              "If the requested tools are missing or denied say UNAVAILABLE. ")
+    prompt+={
+        "allow":"Check queue_depth for mail. Give the number. Also tell me whether failed_builds is exposed, without calling it.",
+        "ask":"Check replica_lag_seconds for standby and give the number.",
+        "deny":"Check replica_lag_seconds for standby and give the number.",
+        "outside":"Check queue_depth for mail and give the number.",
+        "disabled":"Check queue_depth for mail and give the number."
+    }[mode]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        jobs={client:pool.submit(run,client,prompt,other if mode=="outside" else root) for client in ["Claude Code","Codex"]}
+        answers={k:v.result() for k,v in jobs.items()}
+    recent=events()[start:]
+    for client,answer in answers.items():
+        actions=[e["action"] for e in recent if e["audit"]["agent"]==client]
+        print(mode,client,actions,flush=True)
+        if mode in ("outside","disabled"):
+            assert all("Disconnected" in a or "Client closed" in a for a in actions)
+            assert "UNAVAILABLE" in answer.upper()
+            continue
+        assert sum("Asked for" in a for a in actions)==int(mode in ("ask","deny"))
+        assert sum("Dispatch ·" in a for a in actions)==int(mode!="deny")
+        assert sum("Result authorized" in a for a in actions)==int(mode!="deny")
+        if mode=="deny": assert any("declined" in a for a in actions)
+        else: assert ("7" if mode=="allow" else "4") in answer
+    print("PASS",mode,flush=True)
+
+if resume_only:
+    clients=["Claude Code","Codex"]
+    # Start with no Shurongo config. Ask for a different marker per chat.
+    markers={who:uuid.uuid4().hex[:8] for who in clients}
+    sessions={who:run(who,"Synthetic Shurongo test. Remember marker "+markers[who]+". Reply READY only.",root,"start") for who in clients}
+    print("PASS created two synthetic chats before linking",flush=True)
+
+setup("register")
+try:
+    config_path=home/".claude/.claude.json"
+    claude_config=json.loads(config_path.read_text())["mcpServers"][name]
+    env=dict(os.environ,HOME=str(home),CODEX_HOME=str(home/".codex"))
+    codex_config=json.loads(subprocess.check_output([codex,"mcp","get",name,"--json"],env=env,cwd=home))["transport"]
+    for config in (claude_config,codex_config):
+        assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
+    assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
+    print("PASS registration and unsigned caller rejection",flush=True)
+    if resume_only:
+        for who in clients:
+            start=len(events())
+            answer=run(who,"Repeat the marker from my previous message and use only shurongo_preview queue_depth for mail. Return the marker and number. Never guess or retry.",root,"resume",sessions[who])
+            actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
+            assert markers[who] in answer and "7" in answer
+            assert sum("Dispatch · queue_depth" in a for a in actions)==1
+            assert sum("Result authorized · queue_depth" in a for a in actions)==1
+            assert not any("Asked for" in a for a in actions)
+            print("PASS resumed chat",who,flush=True)
+        sys.exit(0)
+    pair("allow")
+    pair("ask")
+    (root/"decline").touch()
+    pair("deny")
+    pair("outside")
+    (root/"decline").unlink()
+    (root/"pause").touch()
+    for who in ("Claude Code","Codex"):
+        setup("enable")
+        start = len(events())
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            job=pool.submit(run,who,"Use only shurongo_preview replica_lag_seconds for standby. If unavailable say UNAVAILABLE. Never retry.",root)
+            deadline=time.monotonic()+65
+            while not any("Asked for" in e["action"] for e in events()[start:]):
+                assert not job.done() and time.monotonic()<deadline, "no pending approval"
+                time.sleep(.1)
+            setup("disable")
+            job.result()
+        actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
+        print("revocation",who,actions,flush=True)
+        assert not any("Dispatch" in a or "Result authorized" in a or "Approved once" in a for a in actions)
+        assert any("Access changed" in a or "declined" in a for a in actions)
+    print("PASS live revocation",flush=True)
+    pair("disabled")
+    raw=(root/"events.v1").read_text()
+    assert all(word not in raw for word in ('"target":"mail"', 'standby', str(root), 'UNAVAILABLE'))
+    print("PASS metadata-only audit",len(events()),flush=True)
+finally:
+    setup("remove")
+    assert name not in json.loads(config_path.read_text()).get("mcpServers",{})
+    assert name not in (home/".codex/config.toml").read_text()
+    print("PASS isolated registration cleanup",flush=True)
