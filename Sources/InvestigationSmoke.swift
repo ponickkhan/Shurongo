@@ -8,21 +8,70 @@ import AppKit
     static var started = false
     static var index = 0
     static var failures = 0
-    static let cases:[(InvestigationClient.Kind,String)] = [
-        (.claude,"Completed"),(.codex,"Completed"),(.claude,"Revoked"),(.codex,"Revoked"),
-        (.claude,"Denied"),(.codex,"Denied")
-    ]
-    static var deny:Bool { cases[index].1 == "Denied" }
-    static var expected:String { cases[index].1 }
+    struct Trial {
+        let client: InvestigationClient.Kind
+        let policy: InvestigationPolicy
+        let includeAsk: Bool
+        let name: String
+        let outcome: String
+        let expectedScope: [String]
+        let expectedPrompt: [String]
+    }
+    static var prompts = 0
+    static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
+        let mixed = InvestigationPolicy(health:.allow,log:.ask,jobs:.block)
+        let silent = InvestigationPolicy(health:.allow,log:.allow,jobs:.allow)
+        let pair = ["server.health","logs.search"]
+        let all = pair + ["jobs.history"]
+        return [
+            Trial(client:kind,policy:mixed,includeAsk:true,name:"extra",outcome:"Completed",expectedScope:pair,expectedPrompt:["logs.search"]),
+            Trial(client:kind,policy:mixed,includeAsk:false,name:"silent",outcome:"Completed",expectedScope:["server.health"],expectedPrompt:[]),
+            Trial(client:kind,policy:mixed,includeAsk:true,name:"denied",outcome:"Denied",expectedScope:pair,expectedPrompt:["logs.search"]),
+            Trial(client:kind,policy:.blocked,includeAsk:true,name:"blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[]),
+            Trial(client:kind,policy:silent,includeAsk:false,name:"revoked",outcome:"Revoked",expectedScope:all,expectedPrompt:[]),
+            Trial(client:kind,policy:silent,includeAsk:false,name:"completed",outcome:"Completed",expectedScope:all,expectedPrompt:[])
+        ]
+    }
+    static var trial: Trial { cases[index] }
+    static var deny: Bool { trial.outcome == "Denied" }
+    static func verifyRules() {
+        let id = UUID(), other = UUID()
+        let key = InvestigationPolicy.key(id,.claude)
+        defer { UserDefaults.standard.removeObject(forKey:key) }
+        precondition(InvestigationPolicy.load(id,.claude) == .init())
+        for a in InvestigationRule.allCases {
+            for b in InvestigationRule.allCases {
+                for c in InvestigationRule.allCases {
+                    let value = InvestigationPolicy(health:a,log:b,jobs:c)
+                    value.save(id,.claude)
+                    precondition(InvestigationPolicy.load(id,.claude) == value)
+                    precondition(InvestigationPolicy.load(other,.claude) == .init())
+                    precondition(InvestigationPolicy.load(id,.codex) == .init())
+                    for include in [true,false] {
+                        let plan = InvestigationPlan(value,includeAsk:include)
+                        for source in DiagnosticSource.allCases {
+                            let rule = value[source]
+                            precondition(plan.sources.contains(source) == (rule == .allow || (include && rule == .ask)))
+                            precondition(plan.extra.contains(source) == (include && rule == .ask))
+                        }
+                    }
+                }
+            }
+        }
+        UserDefaults.standard.set(Data("invalid".utf8),forKey:key)
+        precondition(InvestigationPolicy.load(id,.claude) == .blocked)
+        print("PASS all 27 policies, source selection, project & agent isolation, corrupt settings")
+    }
     static var output:URL!
     static var clicked = false
     static var rows = [InvestigationRecord]()
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--workspace-test",
+        guard CommandLine.arguments.count == 3, ["--workspace-test","--workspace-ui"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
+        verifyRules()
         tabs = switcher.active
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
     }
@@ -50,41 +99,61 @@ import AppKit
             }
             return
         }
-        UserDefaults.standard.set(cases[index].0.rawValue,forKey:"olonghon.preferredClient")
         if index == 0 { capture("overview") }
+        UserDefaults.standard.set(trial.client.rawValue,forKey:"olonghon.preferredClient")
+        tabs.selected = "Investigations"
+        WorkspaceInvestigation.shared.setPolicy(trial.policy,project:WorkspaceInvestigation.sampleID,client:trial.client)
         clicked = false
-        print("Starting",cases[index].0.title,expected)
+        prompts = 0
+        print("Starting",trial.client.title,trial.name)
         fflush(stdout)
-        WorkspaceInvestigation.shared.start(cases[index].0,in:tabs)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+            if index == 0 { capture("investigations") }
+            if CommandLine.arguments[1] == "--workspace-ui" {
+                WorkspaceInvestigation.shared.setPolicy(.init(),project:WorkspaceInvestigation.sampleID,client:trial.client)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                    capture("default")
+                    exit(0)
+                }
+                return
+            }
+            WorkspaceInvestigation.shared.start(trial.client,in:tabs,includeAsk:trial.includeAsk)
+        }
     }
     static func didRead() {
         let model = WorkspaceInvestigation.shared
         guard model.reads.count == 1 else { return }
-        if index < 2 { capture("active") }
-        if expected == "Revoked", let button = revokeButton, button.window != nil,
+        if trial.name == "completed" { capture("active") }
+        if trial.outcome == "Revoked", let button = revokeButton, button.window != nil,
            button.isEnabled && model.state == "Read-only access active" {
             button.performClick(nil)
             clicked = true
         }
     }
     static func finished(_ row:InvestigationRecord, closed:Bool, cleaned:Bool) {
-        let mode = expected
-        var ok = row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == cases[index].0.title
+        let mode = trial.outcome
+        var ok = row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == trial.client.title
+        ok = ok && row.requested == trial.expectedScope && row.prompted == trial.expectedPrompt
+        ok = ok && prompts == (trial.expectedPrompt.isEmpty ? 0 : 1)
+        ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy
         switch mode {
-        case "Completed": ok = ok && row.auditClosed == true && closed && cleaned && row.delivered == 3 && row.reads.count == 3
-        case "Revoked": ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
-        default: ok = ok && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0
+        case "Completed":
+            ok = ok && row.auditClosed == true && closed && cleaned && row.delivered == trial.expectedScope.count
+            ok = ok && row.reads.sorted() == trial.expectedScope.sorted() && row.bytes <= 1024 * row.delivered
+        case "Revoked":
+            ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
+        default:
+            ok = ok && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
         }
         if !ok { failures += 1 }
-        print(ok ? "PASS" : "FAIL",row.client,row.outcome,"SSH",row.reads,"authorized",row.delivered,"bytes",row.bytes,"closed",closed,"cleaned",cleaned,"clicked",clicked)
+        print(ok ? "PASS" : "FAIL",row.client,trial.name,row.outcome,"prompts",prompts,"SSH",row.reads,"authorized",row.delivered,"bytes",row.bytes,"closed",closed,"cleaned",cleaned,"clicked",clicked)
         fflush(stdout)
         rows.append(row)
         try? JSONEncoder().encode(rows).write(to:output.appendingPathComponent("sessions.json"),options:.atomic)
+        let shot = trial.name
         index += 1
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
-            if index == 1 { capture("completed") }
-            if index == 4 { capture("revoked") }
-            if index == 6 { capture("denied") }
+            capture(shot)
             next()
         }
     }

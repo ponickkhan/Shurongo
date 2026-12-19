@@ -1,34 +1,39 @@
-# Investigations in Project Overview
+# Project investigations
 
-This Beta 11 preview runs Shurongo’s usual windows, sidebar and Project Overview under a separate app identifier. It opens **North · disposable lab** on first launch. Nothing is installed over the normal app. The signed-in Claude Code or Codex CLI uses your account and may incur usage. The preview does not publish releases, run automatic updates or include the Share helper.
+The Beta 11 preview has an **Investigations** page in each saved project. Overview shows a shortcut and the last outcome. You can also open **AI investigations** from Command-K. The preview uses its own app identifier and opens **North · disposable lab** on first launch. It leaves the installed app alone. The signed-in Claude Code or Codex CLI uses your account and may incur usage.
 
-## Try it
+## Try a quiet investigation
 
-1. Open the preview. In Overview, choose **Claude Code** or **Codex** under **AI investigation**, then click **Investigate**. The preview remembers your agent selection. Changing it alone starts nothing.
-2. Review the verified local client, the three permitted reads and the limits. Choose **Deny** or **Allow once**. No saved SSH host or saved project contents go to the model. Even when started from a different project, the investigation uses only the disposable North service. The project UUID scopes the grant and history locally.
-3. During an investigation, the status shows the client, read-only access, reads used and time remaining. Choose **Revoke access** to close the grant. The bar stays at the top of the window while you scroll or switch tabs. Before approval, **Cancel** stops client verification. Switching projects, closing the project or quitting ends access. Lock and sleep notifications also trigger cancellation.
-4. Open **History** and expand a session to review its sources. An SSH read counts work at the service. Authorized results count what Olonghon released. They can differ when access ends during a read. Previously delivered data cannot be recalled.
+1. Open **Investigations** and choose **Claude Code** or **Codex**. New projects start with every source set to **Ask** for each agent.
+2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**. Changes save immediately on this Mac for this project and agent. Filtered results may go to the agent's AI provider.
+3. Choose **Run allowed only**. The agent can read worker health once without a prompt. The other two tools are unavailable in this run.
+4. Choose **Ask for 1 more…**. The request names the sync error log and shows that worker health already has permission. **Allow once** includes those two sources for a new investigation. **Deny** cancels that run before any read. Neither choice changes the saved rules.
+5. Switch agents to set independent rules. **Reset to Ask** affects the selected agent in this project. If every source is blocked, the investigation cannot start. When all available sources are allowed, **Investigate** runs without a dialog.
+6. Use **Revoke access** in the window's live status bar to stop further access. The bar stays visible while scrolling or switching tabs. Stop the current run before changing its rules.
+7. Open **History** and expand a session. A local read counts work done by the SSH service. An authorized result counts what Olonghon allowed through. Revocation between those steps can leave one read and zero authorized results. Data already delivered cannot be recalled.
 
-The client can make three reads with a combined 3 KiB filtered row budget within five minutes. The prompt is fixed to the nightly sync incident. No tool accepts commands, paths, arbitrary SQL or target selection. The app allows one investigation at a time across windows. The latest answer is transient. The last 100 outcomes across projects are kept in the preview's local preferences with timestamps, project IDs, client names, fixed operation names, counts, bytes and audit closure status. Reopening history never restores a grant. **Run again** requests fresh approval.
+## Limits
+
+Access is read only, with one read per included source, 1 KiB of filtered rows per source and a five-minute ceiling. This is a fixed nightly sync investigation on disposable local SSH infrastructure. The project UUID scopes preferences, history and grants. Even from another project the preview never uses its saved connections. No tool accepts commands, paths, arbitrary SQL or target selection. Requests for extra sources are grouped at launch. An agent cannot widen its own session.
+
+Only one investigation can run across windows. Switching projects, closing the project or quitting ends access. Lock and sleep notifications also trigger cancellation. Each run verifies the native CLI and starts a fresh helper. The latest answer is transient. Local preferences hold the last 100 outcomes across projects, including timestamps, project IDs, client names, requested and prompted sources, reads, authorized counts, bytes and audit closure. History cannot restore access.
+
+The local Mac user can edit preferences. These are personal lab settings, unsuitable as centrally enforced production policy. The preview verifies a local executable and user, without verifying cloud account ownership. Abrupt termination can interrupt cleanup. Real connections, mobile approvals, distribution signing, Intel hardware and live lock/sleep verification remain outside this preview.
 
 ## Build and verify
 
-Set `OLONGHON_SOURCE` to an Olonghon checkout at `ee6b6f2` or a compatible revision. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and the signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
+Set `OLONGHON_SOURCE` to an Olonghon checkout at `b963a9d` or a compatible revision with the `shurongo-scoped` helper. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
 
 ```sh
 open "$(./scripts/workspace-build.sh)"
-# Separate test bundle. Exercises both real clients and automatically presses native controls.
+# A separate test bundle runs both real clients and presses native controls.
 ./scripts/workspace-test.sh
 ```
 
-The UI test checks completion, live revocation during the first read, denial and persisted history. It also runs the independent SSH controls. Inspect the printed test folder for screenshots and session records. The human build contains no automatic approval timer.
+For a check without model calls, build with `./scripts/workspace-build.sh test` and run the resulting bundle's `Contents/MacOS/Shurongo --workspace-ui OUTPUT_DIRECTORY` with an existing private output directory. Only the separate test bundle includes automated approval.
 
-## Boundary
-
-The workspace verifies the selected CLI before launch and checks the running code identity, process and user. A one-use Unix socket in a new private directory accepts the bundled relay under that CLI. The relay copies only MCP messages. The workspace owns the separate privileged helper channel, opens its own temporary SSH service and checks the client around each read. Revocation closes that private channel and blocks later replies. The operator decision and control channel are outside the agent tool surface.
-
-The host verifies a local executable and user account. Cloud account ownership remains unverified. The local history can be edited by the macOS user. Abrupt termination can interrupt cleanup. Access to real connections, distribution signing, physical Intel testing and live lock/sleep verification remain outside this preview.
+The host verifies the CLI signature, process, relay and local user before granting access. A one-use Unix socket accepts the bundled relay under that CLI. The agent sees only MCP. A separate private channel passes the selected capabilities, project and disposable connection fingerprint to the helper. The helper registers only approved sources and scales the budget accordingly. The host independently checks the binding and refuses unapproved or repeated reads.
 
 ## Local verification
 
-The six workspace cases passed on Apple silicon with signed Claude Code and Codex CLI processes. Each approved investigation produced three matching SSH reads and 201 authorized bytes. For each live revocation, the native button fired after one SSH read and before delivery. The helper authorized zero bytes and the service performed no further reads. Neither denial issued a grant. The history sheet opened and all six session records were read back from preferences. Separate SSH restrictions and cleanup checks passed, as did 53 existing project and recovery checks.
+The test matrix exercised six paths each for Claude Code and Codex. A silent health check authorized one result (54 bytes). Accepting one additional source authorized health and the log (139 bytes). A fully allowed run authorized three results (201 bytes) without prompts. Denied and all-blocked requests made no reads. Live revocation after the first local read authorized zero bytes. All 12 outcomes were recovered from history. The test also checked all 27 rule combinations with and without Ask, project and client isolation, invalid settings and disposable SSH restrictions.

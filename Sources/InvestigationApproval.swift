@@ -74,7 +74,7 @@ struct InvestigationClient: Equatable {
 
 @MainActor
 enum InvestigationApproval {
-    static func present(_ client: InvestigationClient, project: Project, folder: URL) -> Bool {
+    static func present(_ client: InvestigationClient, project: Project, folder: URL, details: String? = nil) -> Bool {
         let alert = NSAlert()
         #if OLONGHON_WORKSPACE
         if let url = Bundle.main.url(forResource:"Olonghon",withExtension:"svg"),
@@ -88,6 +88,9 @@ enum InvestigationApproval {
 
         Up to 3 reads, 3 KiB or 5 minutes. Access ends on disconnect. No shell, files, writes or saved connections.
         """
+        if let details {
+            alert.informativeText = "\(project.name) · Verified \(client.kind.title)\n\n" + details
+        }
         let deny = alert.addButton(withTitle: "Deny")
         let allow = alert.addButton(withTitle: "Allow once")
         deny.keyEquivalent = "\r"
@@ -104,6 +107,7 @@ enum InvestigationApproval {
         // Compiled only in the separate test bundle. Exercise real AppKit controls.
         alert.window.appearance = NSAppearance(named: .aqua)
             #if OLONGHON_WORKSPACE
+            WorkspaceTest.prompts += 1
             let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
             let capture = WorkspaceTest.index == 0 ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
             #else

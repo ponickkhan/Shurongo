@@ -349,6 +349,9 @@ struct SiteRail:View {
                         link("Projects","rectangle.stack")
                     } else {
                         link("Overview","rectangle.grid.2x2",to:"Project details")
+                        #if OLONGHON_WORKSPACE
+                        link("Investigations","waveform.path.ecg")
+                        #endif
                     }
                     if let terminal {
                         HStack(spacing:1) {

@@ -23,6 +23,7 @@ private struct LabReply: Encodable {
     let Approved: Bool
     let Binding: LabBinding?
     let Rows: [[String:String]]?
+    var Capabilities: [String]?
 }
 
 #if OLONGHON_LAB
@@ -87,8 +88,12 @@ enum InvestigationLab {
 
     #endif
     static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate,
-                    transport:Int32? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
+                    transport:Int32? = nil, capabilities:[String]? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
         guard gate.live, try client.revalidate() else { throw LabError.client }
+        let names = capabilities ?? LabTarget.scope.map(\.Capability)
+        guard !names.isEmpty, Set(names).count == names.count,
+              Set(names).isSubset(of:Set(LabTarget.scope.map(\.Capability))),
+              (transport == nil) == (capabilities == nil) else { throw LabError.invalid }
         let service = try InvestigationService()
         defer { try? service.finish(folder) }
         var project = Project(id:chosen.id,name:"North · disposable lab")
@@ -106,7 +111,7 @@ enum InvestigationLab {
         }
         var status: Int32 = 0
         do {
-            try serve(pair[0],service,client,project,binding,gate,folder,progress)
+            try serve(pair[0],service,client,project,binding,gate,folder,capabilities,progress)
         } catch {
             gate.end()
             kill(child,SIGTERM)
@@ -117,10 +122,11 @@ enum InvestigationLab {
     }
 
     private static func serve(_ fd:Int32, _ service:InvestigationService, _ client:InvestigationClient,
-                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ progress:(String)->Void) throws {
+                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ capabilities:[String]?, _ progress:(String)->Void) throws {
         let channel = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
         var frame = Data()
         var buffer = [UInt8](repeating:0,count:4096)
+        var remaining = Set(capabilities ?? LabTarget.scope.map(\.Capability))
         var id = 1
         while true {
             let n = Darwin.read(fd,&buffer,4096)
@@ -136,9 +142,9 @@ enum InvestigationLab {
             let reply: LabReply
             if id == 1 {
                 guard request.Scope == LabTarget.scope, request.Target == nil else { throw LabError.invalid }
-                reply = LabReply(ID:id,Approved:true,Binding:binding,Rows:nil)
+                reply = LabReply(ID:id,Approved:true,Binding:binding,Rows:nil,Capabilities:capabilities)
             } else {
-                guard id <= 4, request.Scope == nil, let t = request.Target,
+                guard request.Scope == nil, let t = request.Target, remaining.remove(t.Capability) != nil,
                       t.Project == binding.Project, t.Revision == binding.Revision,
                       LabTarget.scope.contains(where:{ $0.Kind == t.Kind && $0.ID == t.ID && $0.Capability == t.Capability })
                 else { throw LabError.invalid }
@@ -146,7 +152,7 @@ enum InvestigationLab {
                 progress(t.Capability)
                 // Finish before delivery. Some clients terminate the entire process
                 // group immediately after receiving the last permitted result.
-                if id == 4 { try service.finish(folder) }
+                if remaining.isEmpty { try service.finish(folder) }
                 reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
             }
             guard gate.live, try client.revalidate() else { throw LabError.client }
@@ -172,7 +178,7 @@ enum InvestigationLab {
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
-        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup("shurongo-lab"), strdup(audit), nil]
+        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
         defer { for arg in args { free(arg) } }
         let environment: [UnsafeMutablePointer<CChar>?] = [nil]
         guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }

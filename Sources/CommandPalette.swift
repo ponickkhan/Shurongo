@@ -43,6 +43,11 @@ struct CommandPalette:View {
             commands.append(Command("pencil","Edit project…",tabs.workspaceTitle) {
                 tabs.editingProject = tabs.projectStore.find(tabs.projectID)
             })
+            #if OLONGHON_WORKSPACE
+            commands.append(Command("waveform.path.ecg","AI investigations","Olonghon permissions and history") {
+                tabs.selected = "Investigations"
+            })
+            #endif
             commands.append(Command("rectangle.grid.2x2","Project overview",tabs.workspaceTitle) { tabs.selected = "Project details" })
             commands.append(Command("house","General","Return to ungrouped sessions") { tabs.switcher?.home() })
             commands.append(Command("xmark","Close project",tabs.workspaceTitle) { tabs.switcher?.requestClose(tabs) })

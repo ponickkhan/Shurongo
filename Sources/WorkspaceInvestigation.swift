@@ -12,6 +12,8 @@ struct InvestigationRecord: Codable, Identifiable {
     let delivered: Int
     let bytes: Int
     let auditClosed: Bool?
+    let requested: [String]?
+    let prompted: [String]?
 }
 
 private struct InvestigationAudit: Decodable {
@@ -45,6 +47,9 @@ private struct InvestigationAudit: Decodable {
     }
 
     @Published private(set) var records: [InvestigationRecord] = []
+    @Published private(set) var plan: InvestigationPlan?
+    private var currentClient: InvestigationClient.Kind?
+    private var prompted: [String] = []
     @Published private(set) var owner: UUID?
     @Published private(set) var clientName = ""
     @Published private(set) var state = ""
@@ -76,6 +81,11 @@ private struct InvestigationAudit: Decodable {
             MainActor.assumeIsolated { self?.revoke() }
         })
     }
+    func setPolicy(_ policy: InvestigationPolicy, project: UUID, client: InvestigationClient.Kind) {
+        guard !busy else { return }
+        policy.save(project,client)
+        objectWillChange.send()
+    }
     var busy: Bool { owner != nil }
     var canStop: Bool { busy && !stopped && gate?.live == true }
     func revoke(_ workspace: UUID? = nil) {
@@ -86,7 +96,8 @@ private struct InvestigationAudit: Decodable {
         state = "Stopping access…"
     }
     private var valid: Bool {
-        guard let tabs, let active else { return false }
+        guard let tabs, let active, let currentClient, let plan,
+              InvestigationPolicy.load(active.id,currentClient) == plan.policy else { return false }
         return tabs.workspaceID == owner && tabs.isForeground && tabs.projectID == active.id &&
             tabs.projectStore.find(active.id) == active
     }
@@ -97,8 +108,12 @@ private struct InvestigationAudit: Decodable {
             state = "Read-only access active"
         }
     }
-    func start(_ kind: InvestigationClient.Kind, in tabs:Tabs) {
+    func start(_ kind: InvestigationClient.Kind, in tabs:Tabs, includeAsk: Bool) {
         guard !busy, tabs.isForeground, let project = tabs.projectStore.find(tabs.projectID) else { return }
+        let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk)
+        self.plan = plan
+        currentClient = kind
+        prompted = []
         let id = UUID(), gate = SessionGate()
         runID = id
         self.gate = gate
@@ -110,9 +125,10 @@ private struct InvestigationAudit: Decodable {
         answer = nil
         lastProject = project.id
         clientName = kind.title
+        guard !plan.sources.isEmpty else { finish(id,"Blocked",nil,nil,nil); return }
         state = "Verifying " + kind.title + "…"
         let runner: InvestigationTransport
-        do { runner = try InvestigationTransport(kind:kind) }
+        do { runner = try InvestigationTransport(kind:kind,plan:plan) }
         catch { finish(id, "Client unavailable", [], nil, nil); return }
         root = runner.root
         timer = Timer.scheduledTimer(withTimeInterval:0.2,repeats:true) { [weak self] _ in
@@ -128,20 +144,25 @@ private struct InvestigationAudit: Decodable {
                 defer { close(fd) }
                 let accepted = DispatchQueue.main.sync {
                     guard self.valid, gate.live, self.runID == id else { return false }
-                    self.state = "Awaiting approval"
-                    let yes = InvestigationApproval.present(client,project:project,folder:runner.root)
-                    guard yes, self.valid, gate.live else { return false }
+                    guard client.kind == kind, (try? client.revalidate()) == true else { return false }
+                    if !plan.extra.isEmpty {
+                        self.state = "Awaiting approval"
+                        self.prompted = plan.extra.map(\.rawValue)
+                        guard InvestigationApproval.present(client,project:project,folder:runner.root,
+                                                              details:plan.approvalText) else { return false }
+                    }
+                    guard self.valid, gate.live, (try? client.revalidate()) == true else { return false }
                     self.expires = Date().addingTimeInterval(300)
                     self.state = "Preparing access"
                     return true
                 }
                 if accepted {
                     outcome = "Investigation interrupted"
-                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd) { capability in
+                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd, capabilities:plan.capabilities) { capability in
                         DispatchQueue.main.sync {
                             guard self.runID == id, self.valid, !self.stopped else { gate.end(); return }
                             self.reads.append(capability)
-                            self.state = self.reads.count == 3 ? "Finishing investigation" : "Read-only access active"
+                            self.state = self.reads.count == plan.sources.count ? "Finishing investigation" : "Read-only access active"
                             #if OLONGHON_DIALOG_TEST
                             WorkspaceTest.didRead()
                             #endif
@@ -164,9 +185,9 @@ private struct InvestigationAudit: Decodable {
             }
             let audit = try? JSONDecoder().decode(InvestigationAudit.self,from:Data(contentsOf:runner.root.appendingPathComponent("audit/events.json")))
             let actual = try? JSONDecoder().decode([String].self,from:Data(contentsOf:runner.root.appendingPathComponent("ssh-reads.json")))
-            if complete, let audit, audit.closed, let actual, actual.sorted() == Self.titles.keys.sorted(),
+            if complete, let audit, audit.closed, let actual, actual.sorted() == plan.capabilities.sorted(),
                audit.delivered.map(\.Capability).sorted() == actual.sorted(), let answer,
-               ["h7","l9","j42","worker"].allSatisfy(answer.lowercased().contains) { outcome = "Completed" }
+               plan.sources.allSatisfy({ answer.lowercased().contains($0.evidence) }) { outcome = "Completed" }
             DispatchQueue.main.sync {
                 self.finish(id,outcome,actual,audit,answer)
             }
@@ -185,7 +206,8 @@ private struct InvestigationAudit: Decodable {
         } else { outcome = result }
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
-            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed)
+            bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed,
+            requested:plan?.capabilities,prompted:prompted)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)
@@ -197,6 +219,8 @@ private struct InvestigationAudit: Decodable {
         owner = nil
         root = nil
         self.active = nil
+        self.currentClient = nil
+        self.plan = nil
         #if OLONGHON_DIALOG_TEST
         WorkspaceTest.finished(row, closed:audit?.closed == true, cleaned:actual != nil)
         #endif

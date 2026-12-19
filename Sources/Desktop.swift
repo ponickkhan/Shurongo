@@ -62,6 +62,15 @@ private struct WorkspaceContent:View {
             AccessStrip(tabs:tabs)
             #endif
             ZStack {
+                #if OLONGHON_WORKSPACE
+                if tabs.selected == "Investigations" {
+                    if let item = tabs.projectStore.find(tabs.projectID) {
+                        InvestigationPanel(item:item).id(item.id)
+                    } else {
+                        ContentUnavailableView("Open a saved project",systemImage:"rectangle.stack")
+                    }
+                }
+                #endif
                 if tabs.selected == "Connections" || tabs.selected == "Port forwarding" { HostsView().id(tabs.selected) }
                 if filesVisited || tabs.selected == "Files" {
                     Workspace(left:tabs.left,right:tabs.right).id(tabs.currentFileTab.id).opacity(tabs.selected == "Files" ? 1 : 0).allowsHitTesting(tabs.selected == "Files").accessibilityHidden(tabs.selected != "Files")
