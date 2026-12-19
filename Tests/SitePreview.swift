@@ -85,7 +85,11 @@ for mode in ["dark","light"] {
         let src = "preview.src.endsWith('\(feature)\(suffix).png')"
         expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
     }
-    for selector in [".hero-art",".follow","figure"] {
+    for step in ["policy","approval","audit","agents"] {
+        _ = js("document.querySelector('[data-step=\(step)]').click()")
+        expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
+    }
+    for selector in [".hero-art",".follow","figure",".stage"] {
         _ = js("document.querySelector('\(selector) [data-zoom]').click()")
         expect("modal.open && enlarged.naturalWidth>0 && !enlarged.hidden","zoom "+selector)
         _ = js("modal.close()")
@@ -94,7 +98,7 @@ for mode in ["dark","light"] {
     _ = js("document.querySelector('#watch').click()")
     expect("modal.open && !video.hidden && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
-    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, seven gallery images, zoom and tour link")
+    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, agent walkthrough, seven gallery images, zoom and tour link")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")

@@ -186,6 +186,12 @@ scripts/workspace-build.sh
 scripts/workspace-test.sh
 site/account-light.png
 site/account.png
+site/agents-light.png
+site/agents.png
+site/approval-light.png
+site/approval.png
+site/audit-light.png
+site/audit.png
 site/files-light.png
 site/files.png
 site/follow-light.png
@@ -200,6 +206,8 @@ site/overview-light.png
 site/overview.png
 site/palette-light.png
 site/palette.png
+site/policy-light.png
+site/policy.png
 site/projects-light.png
 site/projects.png
 site/select-light.png

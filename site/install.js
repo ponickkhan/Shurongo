@@ -54,6 +54,7 @@ function paint(image) {
     }
     if (pending.get(image) !== next) return;
     pending.delete(image);
+    if (image.dataset.nextAlt) image.alt = image.dataset.nextAlt;
     image.src = url;
     image.parentElement.href = image.src.startsWith('data:') ? 'overview.png' : image.src;
   };
@@ -61,6 +62,9 @@ function paint(image) {
     if (pending.get(image) !== next) return;
     pending.delete(image);
     // Leave the decoded image in place. The embedded overview works offline.
+    if (image.id === 'example') {
+      document.querySelector('#step-caption').textContent = 'Preview unavailable. Showing the previous step.';
+    }
     if (image === preview) {
       document.querySelector('#caption').textContent = 'Preview unavailable. Try another view.';
     }
@@ -116,3 +120,15 @@ video.addEventListener('error',() => {
 modal.querySelector('.close').addEventListener('click',() => modal.close());
 modal.addEventListener('click',e => { if (e.target === modal) modal.close(); });
 modal.addEventListener('close',() => { video.pause(); });
+
+const example = document.querySelector('#example');
+const steps = Array.from(document.querySelectorAll('[data-step]'));
+const stepCaption = document.querySelector('#step-caption');
+steps.forEach((button,index) => button.addEventListener('click',() => {
+  steps.forEach(item => item.setAttribute('aria-pressed',String(item === button)));
+  const label = button.querySelector('b').textContent;
+  stepCaption.textContent = '0' + (index+1) + ' / 04 · ' + label;
+  example.dataset.nextAlt = label + '. ' + button.querySelector('span').textContent;
+  example.dataset.shot = button.dataset.step;
+  paint(example);
+}));
