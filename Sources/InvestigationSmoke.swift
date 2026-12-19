@@ -16,7 +16,7 @@ import AppKit
         let outcome: String
         let expectedScope: [String]
         let expectedPrompt: [String]
-        var operation: AgentOperation { name == "health" ? .health : .investigation }
+        var operation: AgentOperation { name.hasPrefix("restart") ? .recovery : name == "health" ? .health : .investigation }
     }
     static var prompts = 0
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
@@ -24,7 +24,17 @@ import AppKit
         let silent = InvestigationPolicy(health:.allow,log:.allow,jobs:.allow)
         let pair = ["server.health","logs.search"]
         let all = pair + ["jobs.history"]
+        let recover = InvestigationPolicy(health:.allow,log:.block,jobs:.block)
+        let permit = InvestigationPolicy(health:.allow,log:.block,jobs:.block,restart:.allow)
+        let block = InvestigationPolicy(health:.allow,log:.block,jobs:.block,restart:.block)
+        let scope = ["server.health","worker.restart"]
         return [
+            Trial(client:kind,policy:recover,includeAsk:true,name:"restart",outcome:"Completed",expectedScope:scope,expectedPrompt:["worker.restart"]),
+            Trial(client:kind,policy:recover,includeAsk:true,name:"restart-denied",outcome:"Denied",expectedScope:scope,expectedPrompt:["worker.restart"]),
+            Trial(client:kind,policy:block,includeAsk:true,name:"restart-blocked",outcome:"Blocked",expectedScope:[],expectedPrompt:[]),
+            Trial(client:kind,policy:permit,includeAsk:false,name:"restart-revoked",outcome:"Revoked",expectedScope:scope,expectedPrompt:[]),
+            Trial(client:kind,policy:permit,includeAsk:false,name:"restart-stopped",outcome:"Needs review",expectedScope:scope,expectedPrompt:[]),
+            Trial(client:kind,policy:permit,includeAsk:false,name:"restart-lost-reply",outcome:"Completed",expectedScope:scope,expectedPrompt:[]),
             Trial(client:kind,policy:mixed,includeAsk:true,name:"extra",outcome:"Completed",expectedScope:pair,expectedPrompt:["logs.search"]),
             Trial(client:kind,policy:mixed,includeAsk:false,name:"silent",outcome:"Completed",expectedScope:["server.health"],expectedPrompt:[]),
             Trial(client:kind,policy:mixed,includeAsk:true,name:"denied",outcome:"Denied",expectedScope:pair,expectedPrompt:["logs.search"]),
@@ -43,6 +53,13 @@ import AppKit
         precondition(InvestigationPolicy.load(id,.claude) == .init())
         for a in InvestigationRule.allCases {
             for b in InvestigationRule.allCases {
+                for include in [true,false] {
+                    let rules = InvestigationPolicy(health:a,restart:b)
+                    let recovery = InvestigationPlan(rules,includeAsk:include,operation:.recovery)
+                    let allowed = [a,b].allSatisfy { $0 == .allow || ($0 == .ask && include) }
+                    precondition(recovery.sources == (allowed ? [.health,.restart] : []))
+                    precondition(recovery.extra == recovery.sources.filter { rules[$0] == .ask })
+                }
                 for c in InvestigationRule.allCases {
                     let value = InvestigationPolicy(health:a,log:b,jobs:c)
                     value.save(id,.claude)
@@ -53,7 +70,8 @@ import AppKit
                         let check = InvestigationPlan(value,includeAsk:include,operation:.health)
                         precondition(check.sources == ((a == .allow || (a == .ask && include)) ? [.health] : []))
                         let plan = InvestigationPlan(value,includeAsk:include)
-                        for source in DiagnosticSource.allCases {
+                        precondition(value[.restart] == .ask && !plan.sources.contains(.restart))
+                        for source in AgentOperation.investigation.sources {
                             let rule = value[source]
                             precondition(plan.sources.contains(source) == (rule == .allow || (include && rule == .ask)))
                             precondition(plan.extra.contains(source) == (include && rule == .ask))
@@ -64,7 +82,7 @@ import AppKit
         }
         UserDefaults.standard.set(Data("invalid".utf8),forKey:key)
         precondition(InvestigationPolicy.load(id,.claude) == .blocked)
-        print("PASS all 27 policies, source selection, project & agent isolation, corrupt settings")
+        print("PASS 9 recovery and 27 diagnostic policies, source selection, project & agent isolation, corrupt settings")
     }
     static func verifyAudit() throws {
         let journal = AgentAudit.shared
@@ -91,6 +109,19 @@ import AppKit
             if row.outcome == "Revoked" { precondition(timeline.contains { $0.action.contains("Stopped by operator") }) }
             if row.outcome == "Denied" { precondition(timeline.contains { $0.action.contains("declined or expired") }) }
             if row.outcome == "Blocked" { precondition(timeline.allSatisfy { $0.audit?.process == nil }) }
+            if row.operation == .recovery {
+                let actions = timeline.map(\.action)
+                let completed = row.outcome == "Completed"
+                let lost = completed && row.prompted == []
+                let dispatched = completed || row.outcome == "Needs review"
+                precondition(actions.filter { $0.hasPrefix("Restart dispatch authorized") }.count == (dispatched ? 1 : 0))
+                if row.outcome == "Needs review" {
+                    precondition(actions.contains("Lab accepted restart") && actions.contains("Needs review"))
+                }
+                precondition(actions.contains("Dispatch reply missing · verify only") == lost)
+                precondition(actions.contains("Olonghon checking an uncertain result") == lost)
+                precondition(actions.contains(where:{ $0.hasPrefix("Recovery verified") }) == completed)
+            }
             if row.operation == .health { precondition(row.reads == ["server.health"]) }
         }
         let json = try ActivityLog.export(events.sorted { $0.date > $1.date })
@@ -128,7 +159,7 @@ import AppKit
         if CommandLine.arguments[1] == "--verify-agent-audit" {
             do { try verifyAudit() } catch { print(error); exit(8) }
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-                let run = AgentAudit.shared.events.first(where:{ $0.audit?.operation == .investigation })?.audit?.run
+                let run = AgentAudit.shared.events.first(where:{ $0.audit?.operation == .recovery && $0.action.hasPrefix("Recovery verified") })?.audit?.run
                 switcher.active.openAgentLog(run:run)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
                     capture("audit")
@@ -192,7 +223,13 @@ import AppKit
         guard model.reads.count == 1 else { return }
         if trial.name == "completed" { capture("active") }
         if trial.outcome == "Revoked", let button = revokeButton, button.window != nil,
-           button.isEnabled && model.state == "Read-only access active" {
+           button.isEnabled && ["Read-only access active","Worker offline"].contains(model.state) {
+            button.performClick(nil)
+            clicked = true
+        }
+    }
+    static func didDispatch() {
+        if trial.name == "restart-stopped", let button = revokeButton, button.window != nil, button.isEnabled {
             button.performClick(nil)
             clicked = true
         }
@@ -205,15 +242,23 @@ import AppKit
         ok = ok && InvestigationPolicy.load(row.project,trial.client) == trial.policy
         switch mode {
         case "Completed":
-            ok = ok && row.auditClosed == true && closed && cleaned && row.delivered == trial.expectedScope.count
-            ok = ok && row.reads.sorted() == trial.expectedScope.sorted() && row.bytes <= 1024 * row.delivered
+            ok = ok && row.auditClosed == true && closed && cleaned && row.bytes > 0 && row.bytes <= 1024 * row.delivered
+            if trial.operation == .recovery {
+                ok = ok && row.workerStarts == 1 && row.delivered == 1 && row.reads == ["worker.preflight","worker.verify"]
+            } else {
+                ok = ok && row.delivered == trial.expectedScope.count && row.reads.sorted() == trial.expectedScope.sorted()
+            }
+        case "Needs review":
+            ok = ok && clicked && closed && cleaned && row.workerStarts == 1 && row.reads == ["worker.preflight"]
+            ok = ok && row.delivered == 0 && row.bytes == 0
         case "Revoked":
             ok = ok && row.auditClosed == true && clicked && closed && cleaned && row.reads.count == 1 && row.delivered == 0 && row.bytes == 0
+            if trial.operation == .recovery { ok = ok && row.workerStarts == 0 && row.reads == ["worker.preflight"] }
         default:
-            ok = ok && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
+            ok = ok && row.workerStarts == nil && !closed && !cleaned && row.reads.isEmpty && row.delivered == 0 && row.bytes == 0
         }
         if !ok { failures += 1 }
-        print(ok ? "PASS" : "FAIL",row.client,trial.name,row.outcome,"prompts",prompts,"SSH",row.reads,"authorized",row.delivered,"bytes",row.bytes,"closed",closed,"cleaned",cleaned,"clicked",clicked)
+        print(ok ? "PASS" : "FAIL",row.client,trial.name,row.outcome,"prompts",prompts,"SSH",row.reads,"starts",row.workerStarts ?? 0,"authorized",row.delivered,"bytes",row.bytes,"closed",closed,"cleaned",cleaned,"clicked",clicked)
         fflush(stdout)
         rows.append(row)
         try? JSONEncoder().encode(rows).write(to:output.appendingPathComponent("sessions.json"),options:.atomic)
@@ -221,6 +266,7 @@ import AppKit
         index += 1
         DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
             capture(shot)
+            if shot == "restart" { capture(row.client == "Codex" ? "codex-restart" : "claude-restart") }
             next()
         }
     }

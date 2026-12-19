@@ -13,6 +13,6 @@ echo "$output"
 from pathlib import Path
 import subprocess,sys
 binary=Path(sys.argv[1])/"Contents/MacOS/Shurongo"
-subprocess.run([binary,"--workspace-test",sys.argv[2]],timeout=480,check=True)
+subprocess.run([binary,"--workspace-test",sys.argv[2]],timeout=720,check=True)
 subprocess.run([binary,"--verify-agent-audit",sys.argv[2]],timeout=45,check=True)
 PY

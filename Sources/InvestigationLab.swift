@@ -6,6 +6,7 @@ enum LabError: Error { case client, invalid, launch, service }
 
 private struct LabTarget: Codable, Equatable {
     let Project, Kind, ID, Revision, Capability: String
+    static let restart = LabTarget(Project:"north",Kind:"worker",ID:"sync",Revision:"r1",Capability:"worker.restart")
     static let scope = [
         LabTarget(Project:"north", Kind:"server", ID:"app", Revision:"r1", Capability:"server.health"),
         LabTarget(Project:"north", Kind:"log", ID:"sync-errors", Revision:"r2", Capability:"logs.search"),
@@ -16,14 +17,20 @@ private struct LabRequest: Decodable {
     let ID: Int
     let Scope: [LabTarget]?
     let Target: LabTarget?
+    let Key: String?
 }
 private struct LabBinding: Encodable { let Actor, Client, Project, Revision: String }
+struct RecoveryGrant: Encodable {
+    let Run, Health, Restart: String
+    let Confirmed: Bool
+}
 private struct LabReply: Encodable {
     let ID: Int
     let Approved: Bool
     let Binding: LabBinding?
     let Rows: [[String:String]]?
     var Capabilities: [String]?
+    var Recovery: RecoveryGrant?
 }
 
 #if OLONGHON_LAB
@@ -88,16 +95,16 @@ enum InvestigationLab {
 
     #endif
     static func run(_ chosen:Project, _ client:InvestigationClient, _ folder:URL, _ gate:SessionGate,
-                    transport:Int32? = nil, capabilities:[String]? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
+                    transport:Int32? = nil, capabilities:[String]? = nil, recovery: RecoveryGrant? = nil, progress: @escaping (String) -> Void = { _ in }) throws {
         guard gate.live, try client.revalidate() else { throw LabError.client }
         let names = capabilities ?? LabTarget.scope.map(\.Capability)
         guard !names.isEmpty, Set(names).count == names.count,
-              Set(names).isSubset(of:Set(LabTarget.scope.map(\.Capability))),
+              (recovery == nil ? Set(names).isSubset(of:Set(LabTarget.scope.map(\.Capability))) : names == ["server.health","worker.restart"]),
               (transport == nil) == (capabilities == nil) else { throw LabError.invalid }
         let service = try InvestigationService()
         defer { try? service.finish(folder) }
         var project = Project(id:chosen.id,name:"North · disposable lab")
-        let revision = try service.start(project:&project)
+        let revision = try service.start(project:&project,recovery:recovery != nil)
         let binding = LabBinding(Actor:"uid-\(client.uid)", Client:client.label,
                                  Project:project.id.uuidString, Revision:revision)
         var pair = [Int32](repeating:-1,count:2)
@@ -107,11 +114,11 @@ enum InvestigationLab {
         do {
             defer { close(pair[1]) }
             try gate.attach(pair[0])
-            child = try launch(pair[1],folder.appendingPathComponent("audit").path,transport)
+            child = try launch(pair[1],folder.appendingPathComponent("audit").path,transport,recovery != nil)
         }
         var status: Int32 = 0
         do {
-            try serve(pair[0],service,client,project,binding,gate,folder,capabilities,progress)
+            try serve(pair[0],service,client,project,binding,gate,folder,capabilities,recovery,progress)
         } catch {
             gate.end()
             kill(child,SIGTERM)
@@ -122,11 +129,13 @@ enum InvestigationLab {
     }
 
     private static func serve(_ fd:Int32, _ service:InvestigationService, _ client:InvestigationClient,
-                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ capabilities:[String]?, _ progress:(String)->Void) throws {
+                              _ project:Project, _ binding:LabBinding, _ gate:SessionGate, _ folder:URL, _ capabilities:[String]?, _ recovery:RecoveryGrant?, _ progress:(String)->Void) throws {
         let channel = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
         var frame = Data()
         var buffer = [UInt8](repeating:0,count:4096)
         var remaining = Set(capabilities ?? LabTarget.scope.map(\.Capability))
+        let steps = ["worker.preflight","worker.restart","worker.verify"]
+        var pinnedKey: String?
         var id = 1
         while true {
             let n = Darwin.read(fd,&buffer,4096)
@@ -141,10 +150,48 @@ enum InvestigationLab {
             guard gate.live, request.ID == id, try client.revalidate() else { throw LabError.client }
             let reply: LabReply
             if id == 1 {
-                guard request.Scope == LabTarget.scope, request.Target == nil else { throw LabError.invalid }
-                reply = LabReply(ID:id,Approved:true,Binding:binding,Rows:nil,Capabilities:capabilities)
+                guard request.Scope == (recovery == nil ? LabTarget.scope : [.restart]), request.Target == nil, request.Key == nil else { throw LabError.invalid }
+                reply = LabReply(ID:id,Approved:true,Binding:binding,Rows:nil,Capabilities:capabilities,Recovery:recovery)
+            } else if recovery != nil {
+                guard steps.indices.contains(id-2), let key = request.Key,
+                      pinnedKey == nil || key == pinnedKey, request.Scope == nil, let t = request.Target,
+                      t.Project == binding.Project, t.Revision == binding.Revision, t.ID == "sync",
+                      t.Kind == "worker", t.Capability == steps[id-2] else { throw LabError.invalid }
+                pinnedKey = key
+                // Recheck project, permissions, revocation and client identity before every dispatch.
+                progress("before." + t.Capability)
+                guard gate.live, try client.revalidate() else { throw LabError.client }
+                let rows: [[String:String]]
+                do {
+                    rows = try service.recover(t.Capability,key:key,project:project,gate:gate)
+                    #if OLONGHON_WORKSPACE && OLONGHON_DIALOG_TEST
+                    if t.Capability == "worker.restart",
+                       DispatchQueue.main.sync(execute:{ WorkspaceTest.trial.name == "restart-lost-reply" }) {
+                        throw LabError.service
+                    }
+                    #endif
+                } catch {
+                    guard t.Capability == "worker.restart", gate.live else { throw error }
+                    // The operation may have reached the appliance. Allow readback only.
+                    progress("worker.unknown")
+                    reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:[["dispatch":"unknown"]])
+                    try send(reply,gate,client,channel)
+                    id += 1
+                    continue
+                }
+                switch t.Capability {
+                case "worker.preflight":
+                    guard rows == [["worker":"offline","starts":"0"]] else { throw LabError.invalid }
+                case "worker.restart":
+                    guard rows == [["dispatch":"accepted"]] else { throw LabError.invalid }
+                default:
+                    guard rows == [["worker":"online","starts":"1","probes":"2","key":key]] else { throw LabError.invalid }
+                    try service.finish(folder)
+                }
+                progress(t.Capability)
+                reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
             } else {
-                guard request.Scope == nil, let t = request.Target, remaining.remove(t.Capability) != nil,
+                guard request.Key == nil, request.Scope == nil, let t = request.Target, remaining.remove(t.Capability) != nil,
                       t.Project == binding.Project, t.Revision == binding.Revision,
                       LabTarget.scope.contains(where:{ $0.Kind == t.Kind && $0.ID == t.ID && $0.Capability == t.Capability })
                 else { throw LabError.invalid }
@@ -155,16 +202,20 @@ enum InvestigationLab {
                 if remaining.isEmpty { try service.finish(folder) }
                 reply = LabReply(ID:id,Approved:false,Binding:nil,Rows:rows)
             }
-            guard gate.live, try client.revalidate() else { throw LabError.client }
-            var data = try JSONEncoder().encode(reply)
-            data.append(10)
-            try gate.deliver(data, to:channel)
+            try send(reply,gate,client,channel)
             id += 1
         }
         guard id > 1, frame.isEmpty else { throw LabError.invalid }
     }
 
-    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?) throws -> pid_t {
+    private static func send(_ reply:LabReply,_ gate:SessionGate,_ client:InvestigationClient,_ channel:FileHandle) throws {
+        guard gate.live, try client.revalidate() else { throw LabError.client }
+        var data = try JSONEncoder().encode(reply)
+        data.append(10)
+        try gate.deliver(data,to:channel)
+    }
+
+    private static func launch(_ socket: Int32, _ audit: String, _ transport:Int32?, _ recovery:Bool) throws -> pid_t {
         guard let helper = Bundle.main.url(forAuxiliaryExecutable: "policy-mcp") else { throw LabError.launch }
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
@@ -178,7 +229,7 @@ enum InvestigationLab {
               posix_spawn_file_actions_addinherit_np(&actions, 2) == 0,
               posix_spawn_file_actions_adddup2(&actions, socket, 3) == 0 else { throw LabError.launch }
         var child: pid_t = 0
-        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
+        let args: [UnsafeMutablePointer<CChar>?] = [strdup(helper.path), strdup(recovery ? "shurongo-recovery" : transport == nil ? "shurongo-lab" : "shurongo-scoped"), strdup(audit), nil]
         defer { for arg in args { free(arg) } }
         let environment: [UnsafeMutablePointer<CChar>?] = [nil]
         guard posix_spawn(&child, helper.path, &actions, &attr, args, environment) == 0 else { throw LabError.launch }
@@ -196,6 +247,13 @@ final class SessionGate: @unchecked Sendable {
         try lock.withLock {
             guard !ended else { throw LabError.invalid }
             socket = fd
+        }
+    }
+    // Revocation and the start of a recovery SSH request share a single boundary.
+    func dispatch(_ process: Process) throws {
+        try lock.withLock {
+            guard !ended, socket != nil else { throw LabError.invalid }
+            try process.run()
         }
     }
     func deliver(_ data:Data, to channel:FileHandle) throws {

@@ -80,7 +80,7 @@ struct AgentsPage: View {
                         }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
                             .disabled(model.busy).help("Choose an agent to run or configure")
                         Spacer()
-                        Label("Local SSH lab · Read only",systemImage:"lock.shield")
+                        Label("Disposable SSH lab",systemImage:"lock.shield")
                             .font(.callout).foregroundStyle(Ink.quiet)
                     }
                     if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
@@ -88,7 +88,7 @@ struct AgentsPage: View {
                         HStack {
                             Text("Operations").font(.headline)
                             Spacer()
-                            Text("5 min per run · 1 read and 1 KiB per source")
+                            Text("5 min per run · Saved connections excluded")
                                 .font(.callout).foregroundStyle(Ink.quiet)
                         }
                         VStack(spacing:0) {
@@ -136,13 +136,15 @@ struct AgentsPage: View {
 
     private func operationTitle(_ plan:InvestigationPlan) -> some View {
         let health = plan.operation == .health
+        let restart = plan.operation == .recovery
         return HStack(spacing:13) {
-            Image(systemName:health ? "waveform.path.ecg" : "text.magnifyingglass")
+            Image(systemName:restart ? "arrow.clockwise.circle" : health ? "waveform.path.ecg" : "text.magnifyingglass")
                 .font(.system(size:17,weight:.medium)).foregroundStyle(Ink.mint)
                 .frame(width:37,height:37).background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
             VStack(alignment:.leading,spacing:5) {
                 Text(plan.operation.rawValue).font(.system(size:15,weight:.semibold))
-                Text(plan.sources.isEmpty ? "Blocked by project permissions" :
+                Text(plan.sources.isEmpty ? (restart ? "Requires worker health and restart access" : "Blocked by project permissions") :
+                        restart ? "One restart if offline · Verify with two probes" :
                         health ? "App and worker status only" :
                         "Find the cause of the failed nightly job")
                     .font(.callout).foregroundStyle(plan.sources.isEmpty ? Ink.warning : Ink.quiet)
@@ -154,7 +156,8 @@ struct AgentsPage: View {
         if active {
             HStack { ProgressView().controlSize(.small); Text(model.state).font(.callout) }
         } else {
-            let needsApproval = plan.allowed.isEmpty
+            let restart = plan.operation == .recovery
+            let needsApproval = restart ? !plan.extra.isEmpty : plan.allowed.isEmpty
             let mixed = !plan.extra.isEmpty && !needsApproval
             HStack(spacing:9) {
                 if mixed {
@@ -166,11 +169,11 @@ struct AgentsPage: View {
                     model.start(client,in:tabs,includeAsk:needsApproval,operation:plan.operation)
                 } label: {
                     Label(plan.sources.isEmpty ? "Blocked" :
-                            needsApproval ? "Review access…" : mixed ? "Run allowed only" : "Run",
-                          systemImage:needsApproval ? "lock" : "play.fill")
+                            restart ? (needsApproval ? "Review restart…" : "Restart once") : needsApproval ? "Review access…" : mixed ? "Run allowed only" : "Run",
+                          systemImage:needsApproval ? "lock" : restart ? "arrow.clockwise" : "play.fill")
                 }.buttonStyle(ActionStyle()).disabled(plan.sources.isEmpty)
                     .accessibilityIdentifier("agent.start." + plan.operation.rawValue)
-                    .help(plan.sources.isEmpty ? "Change a permission below" :
+                    .help(plan.sources.isEmpty ? "Change a permission below" : restart ? "Checks worker health, starts one replacement if offline and verifies it. No job replay." :
                             "Use " + (needsApproval ? plan.extra : plan.allowed).map(\.title).joined(separator:", "))
             }.disabled(model.busy || journal.warning != nil)
         }
@@ -193,7 +196,7 @@ struct AgentsPage: View {
                     permission(source)
                 }
             }.directoryPanel()
-            Text("Allow skips the prompt. Ask requires approval for one run. Block keeps the source unavailable.")
+            Text("Allow skips the prompt. Ask requires approval for one run. Block prevents access.")
                 .font(.callout).foregroundStyle(Ink.quiet)
             Text("Olonghon saves rules on this Mac. Filtered results may go to the AI provider. Saved connections stay private.")
                 .font(.callout).foregroundStyle(Ink.quiet)
@@ -232,6 +235,7 @@ private extension DiagnosticSource {
         case .health: return "waveform.path.ecg"
         case .log: return "text.alignleft"
         case .jobs: return "clock.arrow.circlepath"
+        case .restart: return "arrow.clockwise.circle"
         }
     }
     var detail: String {
@@ -239,6 +243,7 @@ private extension DiagnosticSource {
         case .health: return "App status and worker availability"
         case .log: return "Latest sync error with operator details masked"
         case .jobs: return "Failed job ID, status and reason"
+        case .restart: return "Recovery only · Cannot undo a dispatched restart"
         }
     }
 }
@@ -259,6 +264,7 @@ private extension InvestigationRecord {
     }
     var summary: String {
         if noGrant { return "No access granted" }
+        if operation == .recovery && outcome == "Completed" { return "1 restart · 2 probes passed" }
         if !confirmedClosed { return "Closure unconfirmed" }
         let count = reads.count == 1 ? "1 read" : "\(reads.count) reads"
         return "\(count) · \(delivered) authorized · \(bytes) B"
@@ -270,7 +276,9 @@ private extension InvestigationRecord {
     }
     var explanation: String {
         switch outcome {
-        case "Blocked": return "Project rules excluded every requested source. No agent was launched."
+        case "Blocked": return "Project rules prevented this operation. No agent was launched."
+        case "Recovery interrupted": return "The session ended before a restart was dispatched. Check the Activity log for details."
+        case "Needs review": return "The restart may have reached the worker. Recovery is unconfirmed. Check the audit trail before taking further action."
         case "Denied": return "The request was declined or expired. No lab data was read."
         case "Client unavailable", "Could not verify client":
             return "Check that \(client) is installed and signed in, or choose another agent."
@@ -297,7 +305,7 @@ private struct InvestigationResult: View {
                 if row.confirmedClosed { Text("Access closed").foregroundStyle(Ink.quiet) }
                 Text(row.date,style:.time).foregroundStyle(Ink.quiet)
             }.font(.callout)
-            if let requested = row.requested, row.outcome == "Completed" {
+            if let requested = row.requested, row.outcome == "Completed", row.operation != .recovery {
                 Text(requested.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" · "))
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
@@ -333,7 +341,7 @@ private struct PermissionRow: View {
                 }
                 if let end = model.expires, model.canStop {
                     HStack(spacing:5) {
-                        Text("Local lab · \(model.reads.count) of \(model.plan?.sources.count ?? 0) reads ·")
+                        Text(model.plan?.operation == .recovery ? "Local lab · Recovery ·" : "Local lab · \(model.reads.count) of \(model.plan?.sources.count ?? 0) reads ·")
                         Text(timerInterval:Date.now...max(Date.now,end),countsDown:true)
                             .monospacedDigit().frame(width:28,alignment:.leading)
                         Text("remaining")
@@ -367,7 +375,7 @@ private struct StopInvestigation: NSViewRepresentable {
     }
     func updateNSView(_ button:NSButton, context:Context) {
         button.title = approved ? "Revoke access" : "Cancel"
-        button.toolTip = approved ? "Stop further reads and pending delivery" : "Cancel this request"
+        button.toolTip = approved ? "Stop further access. A dispatched restart cannot be undone." : "Cancel this request"
     }
 }
 
@@ -439,11 +447,12 @@ private struct InvestigationHistory: View {
                     Text(row.operation?.rawValue ?? "Investigate nightly sync").fontWeight(.medium)
                     if let mode = row.mode {
                         Text(mode + (row.prompted?.isEmpty == false ? " · " +
-                            (row.prompted ?? []).compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:", ") : ""))
+                            (row.prompted ?? []).compactMap { DiagnosticSource(rawValue:$0)?.title }.joined(separator:", ") : ""))
                     }
                     if !row.reads.isEmpty {
                         Text("Read from lab · " + row.reads.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" → "))
                     }
+                    if let starts = row.workerStarts { Text("Worker starts recorded · " + String(starts)) }
                     if row.confirmedClosed { Text("Access closed · \(row.bytes) bytes authorized for \(row.client)") }
                     if row.outcome != "Completed" { Text(row.explanation) }
                     if row.operation != nil {

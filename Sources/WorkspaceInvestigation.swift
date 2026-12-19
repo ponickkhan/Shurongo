@@ -15,6 +15,7 @@ struct InvestigationRecord: Codable, Identifiable {
     let requested: [String]?
     let prompted: [String]?
     let operation: AgentOperation?
+    let workerStarts: Int?
 }
 
 private struct InvestigationAudit: Decodable {
@@ -38,7 +39,7 @@ private struct InvestigationAudit: Decodable {
     static let shared = WorkspaceInvestigation()
     static let storeKey = "olonghon.history.v1"
     static let sampleID = UUID(uuidString:"218A157A-8D43-4676-970F-AB942D421E42")!
-    nonisolated static let titles = ["server.health":"Worker health","logs.search":"Sync error log","jobs.history":"Job history"]
+    nonisolated static let titles = ["server.health":"Worker health","logs.search":"Sync error log","jobs.history":"Job history","worker.preflight":"Worker before restart","worker.verify":"Worker after restart"]
     static func sample() -> UUID? {
         let library = ProjectStore.shared
         if library.find(sampleID) == nil && !UserDefaults.standard.bool(forKey:"olonghon.seeded") {
@@ -54,6 +55,7 @@ private struct InvestigationAudit: Decodable {
     private var currentClient: InvestigationClient.Kind?
     private var prompted: [String] = []
     private var verifiedPID: Int32?
+    private var restartAttempted = false
     private let journal = AgentAudit.shared
     @discardableResult private func log(_ action:String, _ outcome:ActivityEvent.Outcome = .info,
             source:DiagnosticSource? = nil, bytes:Int? = nil, version:UInt64? = nil, at:Date = Date()) -> Bool {
@@ -123,7 +125,7 @@ private struct InvestigationAudit: Decodable {
         guard valid, let root, !stopped else { revoke(); return }
         if let expires, expires <= Date() { revoke(reason:"Time limit reached"); return }
         if state == "Preparing access", fm.fileExists(atPath:root.appendingPathComponent("audit/events.json").path) {
-            state = "Read-only access active"
+            state = plan?.operation == .recovery ? "Recovery access active" : "Read-only access active"
         }
     }
     func start(_ kind: InvestigationClient.Kind, in tabs:Tabs, includeAsk: Bool, operation: AgentOperation = .investigation) {
@@ -133,6 +135,7 @@ private struct InvestigationAudit: Decodable {
         currentClient = kind
         prompted = []
         verifiedPID = nil
+        restartAttempted = false
         let id = UUID(), gate = SessionGate()
         runID = id
         self.gate = gate
@@ -150,7 +153,7 @@ private struct InvestigationAudit: Decodable {
             switch plan.policy[source] {
             case .allow: decision = "Allowed by project"
             case .block: decision = "Blocked by project"
-            case .ask: decision = plan.extra.contains(source) ? "Approval required" : "Skipped · allowed only"
+            case .ask: decision = plan.extra.contains(source) ? "Approval required" : "Skipped · no approval requested"
             }
             guard log("\(source.title) · \(decision)", plan.policy[source] == .block ? .stopped : .info,source:source)
                 else { finish(id,"Audit unavailable",nil,nil,nil); return }
@@ -182,7 +185,7 @@ private struct InvestigationAudit: Decodable {
                         self.prompted = plan.extra.map(\.rawValue)
                         guard self.log("Asked for " + plan.extra.map(\.title).joined(separator:", ")) else { return false }
                         guard InvestigationApproval.present(client,project:project,folder:runner.root,
-                                                              details:plan.approvalText) else {
+                                                              details:plan.approvalText,recovery:operation == .recovery) else {
                             self.log("Approval declined or expired",.stopped)
                             return false
                         }
@@ -195,10 +198,18 @@ private struct InvestigationAudit: Decodable {
                     return true
                 }
                 if accepted {
-                    outcome = "Investigation interrupted"
-                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd, capabilities:plan.capabilities) { capability in
+                    outcome = operation == .recovery ? "Recovery interrupted" : "Investigation interrupted"
+                    let grant = operation == .recovery ? RecoveryGrant(Run:id.uuidString,
+                        Health:plan.policy.health.rawValue,Restart:plan.policy[.restart].rawValue,
+                        Confirmed:!plan.extra.isEmpty) : nil
+                    try InvestigationLab.run(project, client, runner.root, gate, transport:fd, capabilities:plan.capabilities,recovery:grant) { capability in
                         DispatchQueue.main.sync {
                             guard self.runID == id, self.valid, !self.stopped else { gate.end(); return }
+                            if operation == .recovery {
+                                guard let expiry = self.expires, expiry > Date(), gate.live,
+                                      self.recoveryProgress(capability) else { gate.end(); return }
+                                return
+                            }
                             guard let source = DiagnosticSource(rawValue:capability),
                                   self.log("Read locally · " + source.title,source:source)
                             else { gate.end(); return }
@@ -226,12 +237,57 @@ private struct InvestigationAudit: Decodable {
             }
             let audit = try? JSONDecoder().decode(InvestigationAudit.self,from:Data(contentsOf:runner.root.appendingPathComponent("audit/events.json")))
             let actual = try? JSONDecoder().decode([String].self,from:Data(contentsOf:runner.root.appendingPathComponent("ssh-reads.json")))
-            if complete, let audit, audit.closed, let actual, actual.sorted() == plan.capabilities.sorted(),
+            if operation == .recovery {
+                // Neither the model's answer nor a dispatch acknowledgment is proof.
+                if complete, let audit, audit.closed, audit.Events.first?.Session == id.uuidString,
+                   audit.delivered.map(\.Capability) == ["worker.restart"],
+                   actual == ["worker.preflight","worker.started","worker.restart","worker.verify"] {
+                    outcome = "Completed"
+                    answer = "Olonghon verified recovery. The failed worker restarted once and processed both checks. The lab was then removed. No failed jobs were replayed."
+                }
+            } else if complete, let audit, audit.closed, let actual, actual.sorted() == plan.capabilities.sorted(),
                audit.delivered.map(\.Capability).sorted() == actual.sorted(), let answer,
                plan.sources.allSatisfy({ answer.lowercased().contains($0.evidence) }) { outcome = "Completed" }
             DispatchQueue.main.sync {
                 self.finish(id,outcome,actual,audit,answer)
             }
+        }
+    }
+
+    private func recoveryProgress(_ step:String) -> Bool {
+        switch step {
+        case "before.worker.preflight":
+            state = "Checking worker"
+            return log("Checking worker status",source:.health)
+        case "worker.preflight":
+            guard log("Read locally · Worker offline, no prior start",source:.health) else { return false }
+            reads.append(step)
+            state = "Worker offline"
+            #if OLONGHON_DIALOG_TEST
+            WorkspaceTest.didRead()
+            #endif
+            return true
+        case "before.worker.restart":
+            guard !restartAttempted, reads == ["worker.preflight"],
+                  log("Restart dispatch authorized · one attempt",source:.restart) else { return false }
+            restartAttempted = true
+            state = "Starting replacement"
+            return true
+        case "worker.restart":
+            guard log("Lab accepted restart",source:.restart) else { return false }
+            #if OLONGHON_DIALOG_TEST
+            WorkspaceTest.didDispatch()
+            #endif
+            return true
+        case "worker.unknown": return log("Dispatch reply missing · verify only",source:.restart)
+        case "before.worker.verify":
+            state = "Verifying replacement"
+            return log("Checking two worker probes",source:.health)
+        case "worker.verify":
+            reads.append(step)
+            state = "Checking Olonghon receipt"
+            return log("Read locally · Worker online, one start, two probes passed",.success,source:.health)
+        default: return false
         }
     }
 
@@ -241,7 +297,11 @@ private struct InvestigationAudit: Decodable {
         timer = nil
         gate?.end()
         let outcome: String
-        if stopped {
+        let recovery = plan?.operation == .recovery
+        let starts = actual?.filter { $0 == "worker.started" }.count
+        if recovery && restartAttempted && (result != "Completed" || stopped) {
+            outcome = "Needs review"
+        } else if stopped {
             outcome = audit == nil && expires == nil && reads.isEmpty ? "Cancelled" :
                 (audit?.closed == true && actual != nil ? "Revoked" : "Stopped · check audit")
         } else { outcome = result }
@@ -256,6 +316,9 @@ private struct InvestigationAudit: Decodable {
                 let status: ActivityEvent.Outcome
                 switch event.Reason {
                 case "approved": label = "Olonghon opened access"; status = .success
+                case "restart_claim": label = "Olonghon processing restart intent"; status = .info
+                case "reconciling": label = "Olonghon checking an uncertain result"; status = .info
+                case "restart_unverified": label = "Recovery could not be verified"; status = .failed
                 case "authorized":
                     label = "\(source?.title ?? "Result") · \(event.Bytes) B authorized"
                     status = .success
@@ -268,13 +331,16 @@ private struct InvestigationAudit: Decodable {
                 log(label,status,source:source,bytes:event.Bytes,version:event.PolicyVersion,at:date)
             }
         }
+        if recovery, let starts {
+            log("Lab removed · Worker starts recorded · \(starts)",source:.restart)
+        }
         let count = audit?.delivered.count ?? 0
-        let summary = outcome == "Completed" ? "Completed · \(count) \(count == 1 ? "result" : "results") authorized" : outcome
+        let summary = recovery && outcome == "Completed" ? "Recovery verified · one start and two successful probes" : outcome == "Completed" ? "Completed · \(count) \(count == 1 ? "result" : "results") authorized" : outcome
         log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled"].contains(outcome) ? .stopped : .failed)
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:(actual ?? []).filter { Self.titles[$0] != nil },delivered:audit?.delivered.count ?? 0,
             bytes:audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:audit?.closed,
-            requested:plan?.capabilities,prompted:prompted,operation:plan?.operation)
+            requested:plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
         records = Array(([row]+records).prefix(100))
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)

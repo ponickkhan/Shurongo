@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${OLONGHON_SOURCE:?Set OLONGHON_SOURCE to the embedded Olonghon checkout}"
-if ! grep -q '"shurongo-scoped"' "$OLONGHON_SOURCE/examples/shurongo-investigation/main.go"; then
-    echo "This preview requires Olonghon's scoped investigation helper (b963a9d or compatible)." >&2
+if ! grep -q '"shurongo-recovery"' "$OLONGHON_SOURCE/examples/shurongo-investigation/main.go"; then
+    echo "This preview requires Olonghon's recovery-enabled MCP helper." >&2
     exit 1
 fi
 export CLANG_MODULE_CACHE_PATH="$PWD/build/modules"

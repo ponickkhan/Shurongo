@@ -16,18 +16,23 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 )
 
 func main() {
-	if len(os.Args) != 2 || run(os.Args[1]) != nil {
+	if len(os.Args) == 2 && os.Args[1] == "--sync-worker" {
+		os.Exit(workerMain())
+	}
+	recovery := len(os.Args) == 3 && os.Args[2] == "--recovery"
+	if (!recovery && len(os.Args) != 2) || run(os.Args[1], recovery) != nil {
 		os.Exit(1)
 	}
 }
 
-func run(folder string) error {
+func run(folder string, recovery bool) error {
 	dir, err := os.Lstat(folder)
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 {
 		return errors.New("invalid directory")
@@ -62,20 +67,22 @@ func run(folder string) error {
 		return err
 	}
 	// Exercise an actual process exit. The seeded failed job and event are synthetic.
-	worker := exec.Command("/usr/bin/false")
-	if err = worker.Run(); err == nil || worker.ProcessState == nil || worker.ProcessState.ExitCode() != 1 {
+	if failedWorker() != nil {
 		return errors.New("expected stopped worker")
 	}
 	log := filepath.Join(folder, "sync.json")
 	if err = os.WriteFile(log, []byte(`[{"job":"J42","error":"worker heartbeat lost","evidence":"L9","operator":"private-customer-701","debug":"token=fixture-secret"}]`), 0600); err != nil {
 		return err
 	}
+	lab := new(recoveryLab)
+	defer lab.close()
 	read := func(command string) ([]byte, error) {
+		if recovery {
+			return lab.execute(command)
+		}
 		switch command {
 		case "server.health":
-			if worker.ProcessState.Exited() {
-				return []byte(`[{"app":"healthy","worker":"offline","evidence":"H7"}]`), nil
-			}
+			return []byte(`[{"app":"healthy","worker":"offline","evidence":"H7"}]`), nil
 		case "logs.search":
 			return os.ReadFile(log)
 		case "jobs.history":
@@ -181,7 +188,8 @@ func serve(c net.Conn, config *ssh.ServerConfig, read func(string) ([]byte, erro
 			if _, err = s.Write(data); err != nil {
 				return
 			}
-			fmt.Println(arg.Command) // Only successful, fixed capability names.
+			name, _, _ := strings.Cut(arg.Command, " ")
+			fmt.Println(name) // Only successful, fixed capability names.
 			s.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{0}))
 			return
 		}

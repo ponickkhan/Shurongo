@@ -2,20 +2,33 @@
 
 Open a saved project and choose **Agents** from the sidebar, Overview or Command-K. The Beta 11 preview uses a separate app identifier. It opens **North · disposable lab** on first launch and leaves the installed app alone. Runs use your signed-in Claude Code or Codex CLI and may incur usage.
 
-## Try two operations
+## Try three operations
 
 1. Select **Claude Code** or **Codex**. New projects default to **Ask** for each source and agent. Changes save immediately on this Mac. Filtered results may go to the agent’s provider.
 2. Set **Worker health** to **Allow**, **Sync error log** to **Ask** and **Job history** to **Block**.
 3. Run **Check worker health**. It reads app and worker status without a prompt. This operation cannot read logs or job history even when the project allows them.
 4. For **Investigate nightly sync**, choose **Run allowed only** to use only health. Choose **Ask for 1 more…** to include the log. **Allow once** applies only to this new run. **Deny** cancels the request before any read. Neither decision changes the rules. Blocked sources stay out of the available tools.
-5. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** for the current project and agent.
-6. Open **Run history** for a summary of recent operations. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
+5. Leave **Restart worker** on **Ask** and choose **Review restart…** under **Restart failed worker**. Approve **Restart once** or deny. **Worker health** and **Restart worker** must both be available. Blocking either disables recovery. If both are set to **Allow**, choose **Restart once** to run without another prompt. Existing diagnostic preferences never enable silent restarts.
+6. Use **Revoke access** from any tab to stop further access. Change rules between runs, or select **Reset to Ask** for the current project and agent.
+7. Open **Run history** for a summary of recent operations. Expand a new run to see its audit trail. Older summaries remain available without fabricated audit details.
+
+## How agents connect
+
+Each run starts the selected signed-in local CLI with a temporary MCP configuration. The host verifies the CLI signature, process, relay and local user. A one-use Unix socket accepts the bundled relay under that CLI. A private channel passes the selected capabilities, project and disposable connection fingerprint to Olonghon. The host independently checks the binding on every request. There is no public MCP URL, phone approval or connection to an existing chat. The preview does not edit global client settings.
+
+For recovery, Codex receives a [per-tool approval setting](https://developers.openai.com/codex/mcp/) restricted to the temporary Olonghon server and its single tool. The native decision still happens before the server is available. Claude Code receives only the temporary Olonghon configuration. Neither client receives SSH credentials, a free-form shell, or tools to change permissions.
+
+## How recovery is verified
+
+The disposable lab starts a worker that fails. Only recovery sessions expose the argument-free `worker.restart` tool. Olonghon records a claim for this run, checks that the worker is offline and permits a single replacement process. A separate SSH request checks that the same operation started one worker and that the new process handled two synthetic work requests. The app compares the Olonghon receipt with the appliance's own start and command records before reporting success. It removes the lab and does not replay the failed job. A subsequent health check uses a fresh failed fixture.
+
+A missing restart reply triggers verification only while access is live. Revocation prevents further requests and cannot undo a restart already sent. If verification is interrupted after dispatch, expect **Needs review**. Check **View run in Activity log** for the start count and last completed step. Each lab has its own temporary action journal. The preview does not promise deduplication across fresh labs or recovery after a Mac crash.
 
 ## Activity log and audit
 
 **Agents → Audit trail** opens Activity log for the project. **View run in Activity log** narrows it to one run. Remove a filter to broaden the timeline or select **Agents** inside Activity log for all projects. Search by agent, operation, action, source, project ID or run ID. Expand an event for details. Export saves the visible selection as JSON, so check filters before sharing. Unfiltered general activity can contain server and bucket names.
 
-A permission change records the previous and new rules. Operation events include a run ID, project UUID, local macOS UID, selected agent, rules and verified process ID when available. Events distinguish policy exclusions, requests for approval, decisions, local reads, Olonghon authorization and closure. A local read followed by revocation can produce zero authorized bytes. Authorization cannot prove the provider received the response. Previously delivered data cannot be recalled. Only a session with a recorded end has confirmed closure. An interrupted app may leave the last run incomplete.
+A permission change records the previous and new rules. Operation events include a run ID, project UUID, local macOS UID, selected agent, rules and verified process ID when available. Events distinguish policy exclusions, requests for approval, decisions, local reads, restart requests, missing replies, verification, worker start counts, Olonghon authorization and closure. A local read followed by revocation can produce zero authorized bytes. Authorization cannot prove the provider received the response. Previously delivered data cannot be recalled. Only a session with a recorded end has confirmed closure. An interrupted app may leave the last run incomplete.
 
 Agent events exclude raw rows, model answers, credentials, paths and project names. The latest answer is transient. Run history keeps up to 100 summaries in local preferences. The separate local agent journal under ~/Library/Application Support/ShurongoWorkspace/AgentAudit/ has no automatic expiry. Unlike general activity in the preview, it persists across restarts. Pausing or clearing general activity does not affect the journal. The test build uses a separate temporary output directory.
 
@@ -23,11 +36,11 @@ Records are linked by SHA-256 digests with a separate local checkpoint. The prev
 
 ## Limits
 
-Each operation is read only. The budget is one read and 1 KiB of filtered rows per included source, with a five-minute ceiling. Only one operation can run across windows. Switching projects, closing a project, locking or sleeping the Mac ends access. Access can expand only through a new run. The agent cannot change the rules through its tools. Both operations stay on the same disposable local SSH fixture, including when opened from another project. No saved connections, production resources, writes or mobile approvals are enabled.
+Health and investigation remain read-only, with one read and 1 KiB of filtered rows per included source. Recovery allows one restart between two health checks. Each grant lasts up to five minutes. Only one operation can run across windows. Switching projects, closing a project, locking or sleeping the Mac ends access. Access can expand only through a new run. The agent cannot change the rules through its tools. Every operation runs in its own disposable local SSH fixture, including when opened from another project. No saved connections, production resources or mobile approvals are enabled.
 
 ## Build and verify
 
-Set `OLONGHON_SOURCE` to an Olonghon checkout at `b963a9d` or a compatible revision with the `shurongo-scoped` helper. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
+Set `OLONGHON_SOURCE` to an Olonghon checkout at `258c13a` or a compatible revision supporting `shurongo-scoped` and `shurongo-recovery`. Use macOS 14 or later, Apple command line tools, Go 1.27.5 and signed native clients. The preview looks in the user-local bin directory and normal Homebrew locations.
 
 ```sh
 open "$(./scripts/workspace-build.sh)"
@@ -37,8 +50,8 @@ open "$(./scripts/workspace-build.sh)"
 
 For a check without model calls, build with `./scripts/workspace-build.sh test` and run the resulting bundle's `Contents/MacOS/Shurongo --workspace-ui OUTPUT_DIRECTORY` with an existing private output directory. Only the separate test bundle includes automated approval.
 
-The host verifies the CLI signature, process, relay and local user before granting access. A one-use Unix socket accepts the bundled relay under that CLI. The agent sees only MCP. A separate private channel passes the selected capabilities, project and disposable connection fingerprint to the helper. The helper registers only approved sources and scales the budget accordingly. The host independently checks the binding and refuses unapproved or repeated reads.
-
 ## Local verification
 
-The test build ran 14 cases across Claude Code and Codex on disposable SSH infrastructure. Each agent exercised a health-only operation even when all sources were allowed, a silent restricted investigation, an approved expansion, a denied expansion, a fully blocked request, live revocation and a complete three-source investigation. A second process reopened the same journal and checked per-run reads, authorization counts, bytes, prompts, search and JSON export. An isolated journal test detected an edited event and a truncated tail. The test also checks all 27 rule combinations, project and client isolation, invalid settings and SSH restrictions.
+The test bundle exercises 26 cases across Claude Code and Codex. Each client runs health, partial and complete investigations, approval, denial, blocking and revocation. Recovery adds approval, denial, blocking, revocation before and after dispatch, and a silent start with a deliberately dropped dispatch reply. The second process reopens the same audit journal and checks per-run reads, dispatches, verification, authorization counts, bytes, prompts, search and JSON export. A separate journal test detects edits and truncation. The tests also check 27 diagnostic and nine recovery rule combinations, project and client isolation, invalid settings and SSH restrictions.
+
+For the worker tests alone, run `(cd Tools/InvestigationLab && go test -race ./...)`. These tests race eight restart requests and kill the replacement before verification. Run `python3 -I Tests/InvestigationSSH.py /path/to/ShurongoWorkspace.app` to test the signed appliance over loopback SSH without a model call.

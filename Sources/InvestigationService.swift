@@ -19,10 +19,12 @@ final class InvestigationService {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions:0o700])
     }
-    func start(project: inout Project) throws -> String {
+    private var recovery = false
+    func start(project: inout Project, recovery: Bool = false) throws -> String {
         guard let executable = Bundle.main.url(forAuxiliaryExecutable: "lab-ssh") else { throw LabError.launch }
         server.executableURL = executable
-        server.arguments = [folder.path]
+        self.recovery = recovery
+        server.arguments = [folder.path] + (recovery ? ["--recovery"] : [])
         server.environment = [:]
         server.standardInput = input
         server.standardOutput = output
@@ -50,8 +52,19 @@ final class InvestigationService {
     }
 
     func read(_ operation: String, project: Project) throws -> [[String:String]] {
-        guard ["server.health","logs.search","jobs.history"].contains(operation),
-              server.isRunning, let link, project.terminals == [.ssh(link)],
+        guard !recovery, ["server.health","logs.search","jobs.history"].contains(operation) else { throw LabError.invalid }
+        return try perform(operation,project:project)
+    }
+
+    func recover(_ step:String, key:String, project:Project, gate:SessionGate) throws -> [[String:String]] {
+        guard recovery, ["worker.preflight","worker.restart","worker.verify"].contains(step),
+              key.utf8.count == 64, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { throw LabError.invalid }
+        return try perform(step == "worker.restart" ? step+" "+key : step,project:project,gate:gate)
+    }
+
+    private func perform(_ operation:String, project:Project, gate:SessionGate? = nil) throws -> [[String:String]] {
+        guard server.isRunning, let link, project.terminals == [.ssh(link)],
               let host = catalog?.host(link), host.environment == .local,
               host.address == "investigator@127.0.0.1", host.forwarding == nil,
               try SSHIdentity.digest(identity) == key, try SSHIdentity.digest(hosts) == known else {
@@ -69,7 +82,7 @@ final class InvestigationService {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        try process.run()
+        if let gate { try gate.dispatch(process) } else { try process.run() }
         DispatchQueue.global().asyncAfter(deadline:.now()+2.5) {
             if process.isRunning { process.terminate() }
         }

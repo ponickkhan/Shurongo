@@ -74,13 +74,13 @@ struct InvestigationClient: Equatable {
 
 @MainActor
 enum InvestigationApproval {
-    static func present(_ client: InvestigationClient, project: Project, folder: URL, details: String? = nil) -> Bool {
+    static func present(_ client: InvestigationClient, project: Project, folder: URL, details: String? = nil, recovery: Bool = false) -> Bool {
         let alert = NSAlert()
         #if OLONGHON_WORKSPACE
         if let url = Bundle.main.url(forResource:"Olonghon",withExtension:"svg"),
            let icon = NSImage(contentsOf:url) { alert.icon = icon }
         #endif
-        alert.messageText = "Allow \(client.kind.title) to read the local lab?"
+        alert.messageText = recovery ? "Allow \(client.kind.title) to restart the lab worker?" : "Allow \(client.kind.title) to read the local lab?"
         alert.informativeText = """
         \(project.name) · Verified \(client.kind.title) (PID \(client.pid))
 
@@ -92,7 +92,7 @@ enum InvestigationApproval {
             alert.informativeText = "\(project.name) · Verified \(client.kind.title)\n\n" + details
         }
         let deny = alert.addButton(withTitle: "Deny")
-        let allow = alert.addButton(withTitle: "Allow once")
+        let allow = alert.addButton(withTitle: recovery ? "Restart once" : "Allow once")
         deny.keyEquivalent = "\r"
         allow.keyEquivalent = ""
         alert.window.title = "Shurongo · Agent access"
@@ -109,7 +109,7 @@ enum InvestigationApproval {
             #if OLONGHON_WORKSPACE
             WorkspaceTest.prompts += 1
             let test = WorkspaceTest.deny ? "test-deny" : "test-allow"
-            let capture = WorkspaceTest.index == 0 ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
+            let capture = recovery ? WorkspaceTest.output.appendingPathComponent("restart-approval.png") : WorkspaceTest.trial.name == "extra" ? WorkspaceTest.output.appendingPathComponent("approval.png") : nil
             #else
             let test = CommandLine.arguments.last
             #endif

@@ -2,12 +2,13 @@
 import Foundation
 
 enum DiagnosticSource: String, CaseIterable, Codable {
-    case health = "server.health", log = "logs.search", jobs = "jobs.history"
+    case health = "server.health", log = "logs.search", jobs = "jobs.history", restart = "worker.restart"
     var title: String {
         switch self {
         case .health: return "Worker health"
         case .log: return "Sync error log"
         case .jobs: return "Job history"
+        case .restart: return "Restart worker"
         }
     }
     var evidence: String {
@@ -15,6 +16,7 @@ enum DiagnosticSource: String, CaseIterable, Codable {
         case .health: return "h7"
         case .log: return "l9"
         case .jobs: return "j42"
+        case .restart: return ""
         }
     }
 }
@@ -29,7 +31,9 @@ struct InvestigationPolicy: Codable, Equatable {
     var health: InvestigationRule = .ask
     var log: InvestigationRule = .ask
     var jobs: InvestigationRule = .ask
-    static let blocked = Self(health:.block,log:.block,jobs:.block)
+    // Absence in a previous preview never confers write access.
+    var restart: InvestigationRule?
+    static let blocked = Self(health:.block,log:.block,jobs:.block,restart:.block)
 
     subscript(source: DiagnosticSource) -> InvestigationRule {
         get {
@@ -37,6 +41,7 @@ struct InvestigationPolicy: Codable, Equatable {
             case .health: return health
             case .log: return log
             case .jobs: return jobs
+            case .restart: return restart ?? .ask
             }
         }
         set {
@@ -44,6 +49,7 @@ struct InvestigationPolicy: Codable, Equatable {
             case .health: health = newValue
             case .log: log = newValue
             case .jobs: jobs = newValue
+            case .restart: restart = newValue == .ask ? nil : newValue
             }
         }
     }
@@ -67,10 +73,18 @@ struct InvestigationPolicy: Codable, Equatable {
 enum AgentOperation: String, Codable, CaseIterable {
     case health = "Check worker health"
     case investigation = "Investigate nightly sync"
+    case recovery = "Restart failed worker"
 
-    var sources: [DiagnosticSource] { self == .health ? [.health] : DiagnosticSource.allCases }
+    var sources: [DiagnosticSource] {
+        switch self {
+        case .health: return [.health]
+        case .investigation: return [.health,.log,.jobs]
+        case .recovery: return [.health,.restart]
+        }
+    }
     var prompt: String {
         switch self {
+        case .recovery: return "Restart only the failed sync worker in the disposable North lab. Call worker.restart exactly once with empty arguments. Report only the verified outcome. Do not retry, replay jobs or call other tools."
         case .health: return "Check only the current app and worker health in the disposable North lab. Report both statuses."
         case .investigation: return "Investigate the failed nightly sync in the disposable North lab."
         }
@@ -87,12 +101,17 @@ struct InvestigationPlan {
     init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation) {
         self.operation = operation
         self.policy = policy
+        if operation == .recovery && operation.sources.contains(where:{ policy[$0] == .block || (!includeAsk && policy[$0] == .ask) }) {
+            allowed = []; extra = []; sources = []
+            return
+        }
         allowed = operation.sources.filter { policy[$0] == .allow }
         extra = operation.sources.filter { includeAsk && policy[$0] == .ask }
         sources = operation.sources.filter { policy[$0] == .allow || (includeAsk && policy[$0] == .ask) }
     }
     var capabilities: [String] { sources.map(\.rawValue) }
     var budget: String {
+        if operation == .recovery { return "1 restart · 2 health checks · 5 min" }
         let n = sources.count
         return "\(n) \(n == 1 ? "read" : "reads") · \(n) KiB · 5 min"
     }
@@ -100,7 +119,11 @@ struct InvestigationPlan {
         var lines = [operation.rawValue, "Allow once · " + extra.map(\.title).joined(separator:", ")]
         if !allowed.isEmpty { lines.append("Already allowed · " + allowed.map(\.title).joined(separator:", ")) }
         lines.append("Filtered results may go to the AI provider. Denying cancels this run.")
-        lines.append(budget + ". Read only. No shell, files or saved connections.")
+        if operation == .recovery {
+            lines.append(budget + ". Starts one replacement only if the worker is offline. No saved connections or job replay. Revoking cannot undo a dispatched restart.")
+        } else {
+            lines.append(budget + ". Read only. No shell, files or saved connections.")
+        }
         return lines.joined(separator:"\n\n")
     }
 }
