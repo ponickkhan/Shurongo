@@ -14,15 +14,36 @@ Open a saved project and select **Agents**. Select **Use Claude Code** or **Use 
 | Uptime, root disk usage, service status | Allow | Allow | Allow |
 | Service error count over 15 minutes | Allow | Allow | Ask |
 | Active PostgreSQL sessions | Allow | Ask | Ask |
+| SQL reads and terminal diagnostics | Ask | Ask | Block |
 | Recover a failed service | Ask | Ask | Block |
 
 These are defaults after enabling access. **Allow** applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
+
+### Ask a question without adding another tool
+
+Choose **Agents → Action permissions**, select the environment and review the hosts. **SQL reads** and **Terminal diagnostics** each have one rule for that environment, project and agent. Enable access and reconnect your linked chat. Try “Use Shurongo to count jobs by state on staging” or “Show the five busiest processes on development by CPU.” The agent can compose a fresh request each time.
+
+```sql
+SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state
+```
+
+```sh
+ps -eo pid,comm,pcpu --sort=-pcpu | head -n 6
+```
+
+**Ask** previews the destination and the compiled request. **Allow** skips that dialog for supported reads. A stricter disk, uptime or service status rule also applies to the corresponding terminal command, even inside a pipeline. For example, blocking disk usage stops `df -h / | head -n 1` even when terminal diagnostics are allowed. Unsupported input is refused before approval. The agent cannot supply an environment, database connection, or credentials.
+
+**PostgreSQL setup.** In **SQL scope…**, select an existing database and schema. The defaults are `postgres` and `agent_read`. Every enabled host in the selected environment uses these names. Changing the scope resets SQL Allow to Ask. Use a dedicated SSH login with a matching, restricted PostgreSQL role. The host needs `/usr/bin/psql` and passwordless local access through `/var/run/postgresql`. Shurongo does not provision roles, schemas or tables. Expose only reviewed views or tables and columns that this agent may share. Avoid untrusted functions, data types or views with side effects.
+
+- SQL accepts one SELECT of up to 480 ASCII bytes. Use lowercase identifiers, optional AS aliases, comparisons, AND/OR, IS NULL, up to three equality joins (inner or left), count, sum, min, max, avg, GROUP BY, ORDER BY and LIMIT 1–25. Table names are bound to the selected schema. Shurongo rebuilds the query and sends it through standard input in a read-only transaction with a 2.5 second statement timeout. No writes, extra statements, arbitrary function calls or psql commands.
+- Terminal accepts up to 384 ASCII bytes. Start with `uname`, `arch`, `nproc`, `free`, `date`, `uptime`, `df`, `ps -eo` with selected columns, or `systemctl is-active NAME.service`. Combine with up to four filters using pipes. Supported filters include `head -n N`, `tail -n N`, `sort`, `uniq`, `wc -l`, `grep -F WORD` and `cut -c RANGE`. Only selected options are accepted. The host needs the corresponding programs under `/usr/bin` and Bash for pipelines. No script execution, redirects, substitutions, file inputs or process argument listings.
+- Results go to the selected AI provider. Data is not automatically masked. The limits of 25 SQL rows and 4 KiB of output per call do not limit the cumulative amount shared over multiple calls. Oversized output is withheld. Activity records decisions and dispatches without recording the SQL scope, command, query or result text. The chat provider may retain the conversation.
 
 ### What discovery covers
 
 - Shurongo reads saved project references locally. It does not connect to discover hosts. Added or changed SSH routes need review. Missing or conflicting environment labels, missing keys, forwarding profiles and stale project links prevent automatic access. Up to 64 SSH hosts per project are supported. File connections and tunnels are counted only. They do not authorize access to files or databases.
 - This adapter expects Linux, OpenSSH public-key access without an interactive prompt, an explicit saved key and an already trusted host key. SSH configuration aliases, jump hosts, forwarded credentials, password prompts and privilege escalation are unsupported. The adapter does not install software or test host capabilities during discovery. Missing commands or permissions can cause a call to fail.
-- Service actions use systemd and a bare service name such as `sync`. Error counts use journalctl. PostgreSQL activity uses the remote host’s psql client, local PostgreSQL socket and a fixed read-only count. No general SQL, shell input, individual log records, secret access, deployment or database edits are exposed.
+- Service actions use systemd and a bare service name such as `sync`. Error counts use journalctl. PostgreSQL activity uses the remote host’s psql client, local PostgreSQL socket and a fixed read-only count. SQL reads and terminal diagnostics have separate permissions and limits described above.
 - The environment is the saved label. Classify each host correctly and avoid giving the same resource conflicting identities. Shurongo controls this connection only. External tools, shells and APIs use their own access. External MCP tools keep their separate permissions and cannot inherit these defaults from a tool name or a read-only hint.
 
 ## Optional external tool server
@@ -60,7 +81,7 @@ Shurongo discovers tools when you open Agents or connect a server. Use the refre
 
 - The rules apply to tools routed through Shurongo in Agents or linked local Claude Code and Codex CLI sessions. Direct API access, terminals and separately configured tools have independent access. Web, mobile and desktop chat apps are unverified. Give the server only the credentials and privileges it needs.
 - One optional external tool server per project. No shell commands, startup arguments, inherited credentials, remote URLs or automatic execution of files in a repository. The server runs outside the agent and may have its own access. Its behavior is not isolated by the permission UI.
-- Up to 64 external tools. In-app requests have a 24-call, five-minute limit. A linked chat can remain connected until disconnect or revocation. Shurongo checks access before dispatch and before releasing a result. Arguments must match a supported object schema and fit in 2 KiB. Approval previews over 512 bytes are refused. Results are limited to 16 KiB of text or JSON per call. Direct tool results are not automatically redacted.
+- Up to 64 external tools. In-app requests have a 24-call, five-minute limit. A linked chat can remain connected until disconnect or revocation. Shurongo checks access before dispatch and before releasing a result. Arguments must match a supported object schema and fit in 2 KiB. For external tools, approval arguments over 512 bytes are refused and results are limited to 16 KiB of text or JSON per call. Direct tool results are not automatically redacted.
 - A tool may make changes. Revocation cannot undo a dispatched operation. Shurongo never automatically retries an uncertain call. Generic tools have no automatic outcome verification or deduplication guarantee.
 
 ## Maintainers
@@ -68,3 +89,5 @@ Shurongo discovers tools when you open Agents or connect a server. Use the refre
 The standard build compiles the bridge in ThirdParty/Olonghon and the private relay, signs both and embeds them inside the app. The preview builds the sample service and legacy SSH examples from the separate Olonghon checkout. Use `OLONGHON_SOURCE` at revision `22187b9` or a compatible revision for those tests.
 
 Run `scripts/workspace-test.sh "$(scripts/workspace-build.sh test)" tools` for signed Claude Code and Codex sessions with synthetic inputs. Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)"` from the repository root to exercise both clients outside the workspace. Registration uses temporary profiles and the signed-in clients receive the same command for those runs only. Pass `--resources` to run signed clients against three disposable loopback SSH appliances per client, using synthetic metric replies and a real replacement test worker. This mode requires no live SSH server or production credentials. Pass `--workspace-resources` to test the same environment policy through the in-app composer with two signed-in clients. Both resource suites are restricted to disposable loopback targets in the test app. Pass `--resume-only` after the test app path to save and resume two new synthetic conversations in client history. This variant verifies that a chat started before linking can retain its context and use a newly connected tool. These checks use synthetic data and may incur provider usage. Run the suites separately. Only the isolated test build automatically exercises approval controls.
+
+For SQL and terminal reads, run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)" --dynamic`. This requires both signed-in clients, Docker Desktop and a cached `public.ecr.aws/docker/library/postgres:17-alpine` image. The temporary SSH endpoints accept exact compiled fixture requests and run equivalent Linux commands and SQL against synthetic data in a container with no network. The test checks development Allow, staging approval and refusal, production Block, a blocked disk pipeline, SSH receipts, journal privacy and cleanup. The fixture does not test the authentication configuration or installed programs of a real saved host.

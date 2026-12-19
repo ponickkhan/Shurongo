@@ -86,7 +86,7 @@ import AppKit
     }
     func decide(_ event:WorkflowEvent)->Bool {
         if event.Phase == "rejected" {
-            log("Blocked unavailable action or invalid input",.stopped)
+            log(event.rejectionLabel,.stopped)
             return false
         }
         guard valid(), (try? client.revalidate()) == true, let rule = offered[event.Name],
@@ -98,10 +98,11 @@ import AppKit
         switch event.Phase {
         case "request":
             guard pending == nil, sent == nil, let args = event.Arguments else { stop("Invalid request");return false }
-            if rule.Mode == .ask {
-                guard args.utf8.count <= 512, log("Asked for " + name) else { return false }
+            let asks = rule.Mode == .ask || event.requiresApproval
+            if asks {
                 let resource = inventory?.tools.first(where:{ $0.Name == name })?.resource
-                let details = resource?.details(args) ?? "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
+                guard args.utf8.count <= (resource?.action.dynamic == true ? 2048 : 512), log("Asked for " + name) else { return false }
+                let details = resource?.details(args,policy:policy.resources) ?? "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
                 asking = true
                 NSApp.setActivationPolicy(.accessory)
                 let ok = InvestigationApproval.present(client,project:project,folder:URL(fileURLWithPath:link.folder),
@@ -110,7 +111,7 @@ import AppKit
                 NSApp.setActivationPolicy(.prohibited)
                 guard ok, valid() else { log("Approval declined or expired",.stopped);return false }
             }
-            guard log(name + (rule.Mode == .ask ? " · Approved once" : " · Allowed by project"),.success) else { stop("Audit failed");return false }
+            guard log(name + (asks ? " · Approved once" : " · Allowed by project"),.success) else { stop("Audit failed");return false }
             pending = name
         case "dispatch":
             guard pending == name, sent == nil, log("Dispatch · " + name),valid() else { stop("Dispatch blocked");return false }

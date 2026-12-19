@@ -5,6 +5,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	flow "github.com/ponickkhan/olonghon/internal/mcpworkflow"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -12,6 +13,8 @@ func TestEnvironmentDispatch(t *testing.T) {
 	ctx := context.Background()
 	rules := map[string]flow.Rule{
 		"shurongo.development_0123456789.restart_failed": {Mode: "Ask", Digest: "dev"},
+		"shurongo.development_0123456789.terminal":       {Mode: "Allow", Digest: "dev"},
+		"shurongo.development_0123456789.sql":            {Mode: "Ask", Digest: "dev"},
 		"shurongo.production_0123456789.uptime":          {Mode: "Allow", Digest: "prod"},
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
@@ -19,6 +22,16 @@ func TestEnvironmentDispatch(t *testing.T) {
 	approve := make(chan bool, 2)
 	if err := addActions(server, rules, func(_ context.Context, e flow.Event) (bool, string) {
 		events <- e.Phase
+		if strings.HasSuffix(e.Name, ".terminal") {
+			switch {
+			case e.Phase == "request" && strings.Contains(e.Arguments, "df -h"):
+				return false, "policy"
+			case e.Phase == "request" && strings.Contains(e.Arguments, "unsupported"):
+				return false, "unsupported"
+			case e.Phase == "dispatch" && strings.Contains(e.Arguments, "uname"):
+				return false, ""
+			}
+		}
 		if e.Phase == "request" && e.Mode == "Ask" {
 			return <-approve, ""
 		}
@@ -37,7 +50,7 @@ func TestEnvironmentDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	call := func(args map[string]string, reject bool, expected ...string) {
+	call := func(args map[string]string, reject bool, expected ...string) string {
 		t.Helper()
 		result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "project_action", Arguments: args})
 		if err != nil || result.IsError != reject {
@@ -50,7 +63,28 @@ func TestEnvironmentDispatch(t *testing.T) {
 		if !slices.Equal(got, expected) {
 			t.Fatalf("got %v want %v", got, expected)
 		}
+		return result.Content[0].(*mcp.TextContent).Text
 	}
+	// An Allow rule on the envelope cannot override a native rejection.
+	for command, prefix := range map[string]string{
+		"df -h | head -n 1": "Blocked by an environment rule",
+		"unsupported":       "Unsupported read syntax",
+		"uname":             "Outcome uncertain",
+	} {
+		expected := []string{"request"}
+		if command == "uname" {
+			expected = append(expected, "dispatch")
+		}
+		reply := call(map[string]string{"target": "development_0123456789", "action": "terminal", "command": command}, true, expected...)
+		if !strings.HasPrefix(reply, prefix) {
+			t.Fatalf("unexpected response %q", reply)
+		}
+	}
+	sql := map[string]string{"target": "development_0123456789", "action": "sql", "query": "select count(*) from jobs"}
+	approve <- false
+	call(sql, true, "request")
+	approve <- true
+	call(sql, false, "request", "dispatch", "result")
 	// Both values exist in the schema, but this pair must never dispatch.
 	args := map[string]string{"action": "restart_failed", "target": "production_0123456789", "service": "sync"}
 	call(args, true, "rejected")
@@ -66,4 +100,28 @@ func TestEnvironmentDispatch(t *testing.T) {
 	approve <- true
 	call(args, false, "request", "dispatch", "result")
 	call(map[string]string{"action": "uptime", "target": "production_0123456789"}, false, "request", "dispatch", "result")
+}
+
+func TestReadEnvelopes(t *testing.T) {
+	rules := map[string]flow.Rule{
+		"shurongo.development_0123456789.sql":      {Mode: "Ask", Digest: "dev"},
+		"shurongo.development_0123456789.terminal": {Mode: "Allow", Digest: "dev"},
+		"shurongo.production_0123456789.sql":       {Mode: "Block", Digest: "prod"},
+	}
+	for _, test := range []struct {
+		input   string
+		allowed bool
+	}{
+		{`{"target":"development_0123456789","action":"sql","query":"select count(*) from jobs"}`, true},
+		{`{"target":"development_0123456789","action":"terminal","command":"free -m"}`, true},
+		{`{"target":"production_0123456789","action":"sql","query":"select * from jobs"}`, false},
+		{`{"target":"development_0123456789","action":"sql","query":"select * from jobs","database":"extra"}`, false},
+		{`{"target":"development_0123456789","action":"terminal","query":"uname"}`, false},
+		{`{"target":"production_0123456789","action":"terminal","command":"uname","environment":"development"}`, false},
+		{`{"target":"development_0123456789","action":"sql","query":"  "}`, false},
+	} {
+		if _, ok := actionRule([]byte(test.input), rules); ok != test.allowed {
+			t.Fatalf("bad envelope decision %q", test.input)
+		}
+	}
 }

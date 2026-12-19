@@ -12,10 +12,11 @@ export COPYFILE_DISABLE=1
 umask 077
 mkdir -p build
 name=ShurongoWorkspace
+labtags=manual
 flags=(-D OLONGHON_WORKSPACE -D OLONGHON_PREVIEW)
 case "${1:-manual}" in
     manual) ;;
-    test) name=ShurongoWorkspaceTest; flags+=(-D OLONGHON_DIALOG_TEST) ;;
+    test) name=ShurongoWorkspaceTest; labtags=shurongo_test; flags+=(-D OLONGHON_DIALOG_TEST) ;;
     *) exit 2 ;;
 esac
 root=$(mktemp -d "$PWD/build/workspace.XXXXXXXX")
@@ -37,7 +38,7 @@ swiftc -target "$target" -Onone -whole-module-optimization -import-objc-header S
 (cd ThirdParty/Olonghon && go build -trimpath -o "$bin/olonghon-mcp" ./cmd/olonghon-mcp)
 (cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/project-service" ./examples/mcp-workflow)
 (cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/policy-mcp" ./examples/shurongo-investigation)
-(cd Tools/InvestigationLab && go build -trimpath -o "$bin/lab-ssh" . && go build -trimpath -o "$bin/investigation-relay" ./relay)
+(cd Tools/InvestigationLab && go build -tags "$labtags" -trimpath -o "$bin/lab-ssh" . && go build -trimpath -o "$bin/investigation-relay" ./relay)
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

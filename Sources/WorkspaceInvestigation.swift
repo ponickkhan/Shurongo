@@ -121,6 +121,9 @@ private struct InvestigationAudit: Decodable {
         if old.resources != policy.resources {
             let change = AgentEvent(project:project,agent:client.title,policy:policy,operation:.workflow)
             let before = old.resources ?? ResourcePolicy(), after = policy.resources ?? ResourcePolicy()
+            for env in SessionEnvironment.allCases where before.scope(env) != after.scope(env) {
+                guard journal.append(env.rawValue+" · SQL scope changed",change) else { return }
+            }
             if before.routes != after.routes {
                 guard journal.append("Project SSH access · "+String(after.routes.count)+" hosts",change) else { return }
             }
@@ -400,7 +403,7 @@ private struct InvestigationAudit: Decodable {
 
     private func handleTool(_ event:WorkflowEvent,id:UUID,client:InvestigationClient,folder:URL)->Bool {
         if event.Phase == "rejected" {
-            log("Blocked unavailable action or invalid input",.stopped)
+            log(event.rejectionLabel,.stopped)
             return false
         }
         guard id == runID, valid, canStop, let active, let plan, let expires, expires > Date(),
@@ -411,8 +414,9 @@ private struct InvestigationAudit: Decodable {
         case "request":
             guard pendingTool == nil, dispatchedTool == nil, requestedTools.count < 24, let args = event.Arguments else { return false }
             requestedTools.append(name)
-            if plan.policy[tool] == .ask {
-                guard args.utf8.count <= 512 else {
+            let asks = plan.policy[tool] == .ask || event.requiresApproval
+            if asks {
+                guard args.utf8.count <= (tool.resource?.action.dynamic == true ? 2048 : 512) else {
                     workflowFailed = true
                     log("Approval details too long · " + name,.stopped)
                     return false
@@ -421,14 +425,14 @@ private struct InvestigationAudit: Decodable {
                 connection = .approval
                 state = "Awaiting approval"
                 guard log("Asked for " + name) else { return false }
-                let details = tool.resource?.details(args) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
+                let details = tool.resource?.details(args,policy:plan.policy.resources) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
                 guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:tool.resource?.action.label) else {
                     declined = true
                     log("Approval declined or expired",.stopped)
                     return false
                 }
             }
-            guard valid, canStop, expires > Date(), log("\(name) · " + (plan.policy[tool] == .ask ? "Approved once" : "Allowed by project"),.success) else { return false }
+            guard valid, canStop, expires > Date(), log("\(name) · " + (asks ? "Approved once" : "Allowed by project"),.success) else { return false }
             pendingTool = name
             connection = .active
             state = "Using " + tool.label

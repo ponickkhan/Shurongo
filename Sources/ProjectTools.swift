@@ -134,6 +134,11 @@ struct WorkflowEvent:Decodable {
     let Name,Digest,Mode,Phase:String
     let Arguments:String?
     let Bytes:Int?
+    var requiresApproval = false
+    var rejectionLabel:String {
+        Name == "project_action" ? "Blocked unavailable action or invalid input" : "Blocked unavailable action or invalid input · "+Name
+    }
+    enum CodingKeys:String,CodingKey { case ID,Name,Digest,Mode,Phase,Arguments,Bytes }
 }
 
 extension InvestigationLab {
@@ -193,7 +198,7 @@ extension InvestigationLab {
             data.append(contentsOf:buffer.prefix(n))
             guard data.count <= 16384 else { throw LabError.invalid }
             guard data.last == 10 else { continue }
-            let event = try JSONDecoder().decode(WorkflowEvent.self,from:data)
+            var event = try JSONDecoder().decode(WorkflowEvent.self,from:data)
             data.removeAll(keepingCapacity:true)
             if event.ID == id, event.Phase == "rejected", event.Name == "project_action", !native.isEmpty,
                gate.live, try client.revalidate() {
@@ -206,8 +211,24 @@ extension InvestigationLab {
                   rule.Mode.rawValue == event.Mode, rule.Mode != .block,
                   gate.live, try client.revalidate() else { throw LabError.invalid }
             var value:String?
+            var read:AgentRead?
             if let binding = bindings[event.Name] {
-                guard current(binding),let args = event.Arguments,(try? binding.service(args)) != nil else { throw LabError.invalid }
+                guard current(binding),let args = event.Arguments else { throw LabError.invalid }
+                if binding.action.dynamic {
+                    guard let profile = expectedPolicy.resources else { throw LabError.invalid }
+                    let env = binding.target.env
+                    let candidate = try? binding.dynamicRead(args,scope:profile.scope(env))
+                    let effective = candidate?.effective(rule.Mode,policy:profile,env:env)
+                    guard let plan = candidate, effective != .block else {
+                        guard event.Phase == "request",pending == nil else { throw LabError.invalid }
+                        _ = decide(WorkflowEvent(ID:id,Name:event.Name,Digest:event.Digest,Mode:event.Mode,Phase:"rejected",Arguments:nil,Bytes:nil))
+                        try send(Reply(ID:id,Approved:false,Value:candidate == nil ? "unsupported" : "policy"))
+                        id += 1
+                        continue
+                    }
+                    event.requiresApproval = effective == .ask
+                    read = plan
+                } else { _ = try binding.service(args) }
                 switch event.Phase {
                 case "request":
                     guard pending == nil else { throw LabError.invalid }
@@ -221,7 +242,7 @@ extension InvestigationLab {
                 switch event.Phase {
                 case "request": pending = (event.Name,args)
                 case "dispatch":
-                    value = try binding.execute(args,gate:gate) { current(binding) }
+                    value = try binding.execute(args,read:read,gate:gate) { current(binding) }
                 case "result": pending = nil
                 default: throw LabError.invalid
                 }

@@ -12,7 +12,7 @@ import uuid
 
 # Resume mode deliberately saves two synthetic conversations. Never select
 # an existing user conversation or use a "most recent session" shortcut.
-assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"])
+assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"],["--dynamic"])
 resume_only = sys.argv[2:]==["--resume-only"]
 app = Path(sys.argv[1]).resolve()
 assert app.name == "ShurongoWorkspaceTest.app"
@@ -57,7 +57,7 @@ def run(client,question,cwd,phase="ephemeral",session=None):
               "-c",f"mcp_servers.{name}.required=true"])
         # Only the ephemeral command can delegate this one structured tool
         # to the native dialog. No settings or other MCP tools are changed.
-        if sys.argv[2:]==["--resources"]:
+        if sys.argv[2:] in (["--resources"],["--dynamic"]):
             args.extend(["-c",f'mcp_servers.{name}.tools={{"project_action"={{approval_mode="approve"}}}}'])
         if phase=="resume": args.extend(["resume",session])
         args.append(question)
@@ -163,6 +163,84 @@ def resource_checks():
     print("PASS private connection data excluded from audit",flush=True)
 
 
+def dynamic_checks():
+    # Do not mount the workspace, inherit service credentials or publish a port.
+    docker=["docker","--context","desktop-linux"]
+    name="shurongo-test-"+uuid.uuid4().hex
+    subprocess.run(docker+["run","--rm","-d","--pull=never","--network","none","--name",name,
+                          "--tmpfs","/var/lib/postgresql/data","-e","POSTGRES_HOST_AUTH_METHOD=trust",
+                          "public.ecr.aws/docker/library/postgres:17-alpine"],check=True,stdout=subprocess.DEVNULL)
+    procs={}
+    try:
+        for _ in range(60):
+            if subprocess.run(docker+["exec",name,"pg_isready","-h","127.0.0.1","-U","postgres"],stdout=subprocess.DEVNULL).returncode==0:
+                break
+            time.sleep(.4)
+        else: raise RuntimeError("disposable database startup failed")
+        db=docker+["exec","-i","-u","postgres",name,"psql","-X","-v","ON_ERROR_STOP=1","-qAt","-d","postgres"]
+        subprocess.run(db,input="""CREATE ROLE reader LOGIN;
+            ALTER ROLE reader SET default_transaction_read_only=on;
+            CREATE SCHEMA agent_read;
+            CREATE TABLE agent_read.jobs (state text);
+            INSERT INTO agent_read.jobs VALUES ('ready'),('held'),('ready'),('ready'),('ready'),('held'),('ready');
+            GRANT USAGE ON SCHEMA agent_read TO reader;
+            GRANT SELECT ON agent_read.jobs TO reader;
+        """,text=True,check=True)
+        ports=[]
+        for envname in ["Development","Staging","Production"]:
+            directory=root/envname
+            directory.mkdir(mode=0o700)
+            proc=subprocess.Popen([app/"Contents/MacOS/lab-ssh",directory,"--resources"],stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,text=True,env=dict(os.environ,SHURONGO_TEST_DATABASE=name))
+            procs[envname]=proc
+            ports.append(int(proc.stdout.readline()))
+        (root/"ports.json").write_text(json.dumps(ports))
+        setup("dynamic")
+        aliases=json.loads((root/"aliases.json").read_text())
+        dev,stage,prod=[aliases[k] for k in procs]
+        sql="SELECT state, count(*) AS total FROM jobs GROUP BY state ORDER BY state"
+        for who in ["Claude Code","Codex"]:
+            def ask(message):
+                start=len(events())
+                result=run(who,"Disposable test. Use only shurongo_preview project_action. Run each request exactly once as written. Do not retry or substitute. "+message,root)
+                actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==who]
+                print(who,actions,flush=True)
+                return result,actions
+            reply,actions=ask(f"On {dev} use action sql with query '{sql}', then action terminal with command 'uname -s | wc -l'. Report both counts by state and terminal output.")
+            assert all(v in reply.lower() for v in ("ready","held","5","2","1"))
+            assert sum("Result authorized" in a for a in actions)==2 and not any("Asked for" in a for a in actions)
+            reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report counts by state.")
+            assert all(v in reply.lower() for v in ("ready","held","5","2"))
+            assert sum("Asked for" in a for a in actions)==1 and sum("Result authorized" in a for a in actions)==1
+            shutil.copy(root/"chat-approval.png",root/(who+"-sql.png"))
+            reply,actions=ask(f"On {dev} call action terminal exactly once with command 'df -h | head -n 1'. Report the tool response.")
+            assert any("Blocked unavailable" in a and dev+".terminal" in a for a in actions)
+            assert not any("Dispatch" in a or "Asked for" in a for a in actions)
+            reply,actions=ask(f"On {prod} only, request action sql with query '{sql}'. If absent say UNAVAILABLE.")
+            assert not any("Dispatch" in a or "Asked for" in a for a in actions)
+            (root/"decline").touch()
+            reply,actions=ask(f"On {stage} use action sql with query '{sql}'. Report if denied.")
+            assert any("declined" in a for a in actions) and not any("Dispatch" in a for a in actions)
+            (root/"decline").unlink()
+            print("PASS dynamic reads, inherited block, production block, decline",who,flush=True)
+        assert subprocess.check_output(db,input="SELECT count(*) FROM agent_read.jobs;",text=True).strip()=="7"
+        audit=(root/"events.v1").read_text()
+        assert all(word not in audit for word in ("SELECT","agent_read","uname","ready","held","df -h",str(root)))
+    finally:
+        evidence={}
+        try:
+            for key,proc in procs.items():
+                proc.stdin.close()
+                proc.wait(timeout=12)
+                evidence[key]=proc.stdout.read().splitlines()
+            print("Independent SSH receipts",evidence,flush=True)
+        finally:
+            subprocess.run(docker+["stop","-t","2",name],stdout=subprocess.DEVNULL,check=True)
+    assert sorted(evidence["Development"])==["sql.read"]*2+["terminal.read"]*2
+    assert evidence["Staging"]==["sql.read"]*2 and evidence["Production"]==[]
+    print("PASS SQL, Linux diagnostics, audit privacy and fixture cleanup",flush=True)
+
+
 if resume_only:
     clients=["Claude Code","Codex"]
     # Start with no Shurongo config. Ask for a different marker per chat.
@@ -202,6 +280,9 @@ try:
         assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
     assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
     print("PASS registration and unsigned caller rejection",flush=True)
+    if sys.argv[2:]==["--dynamic"]:
+        dynamic_checks()
+        sys.exit(0)
     if sys.argv[2:]==["--resources"]:
         resource_checks()
         sys.exit(0)

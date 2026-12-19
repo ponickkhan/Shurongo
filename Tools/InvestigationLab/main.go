@@ -189,6 +189,8 @@ func keys(folder string) (appliance, error) {
 	return out, nil
 }
 
+var dynamicRequest func(ssh.Channel, *ssh.Request, string) bool
+
 func serve(c net.Conn, config *ssh.ServerConfig, read func(string) ([]byte, error)) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(3 * time.Second))
@@ -213,6 +215,9 @@ func serve(c net.Conn, config *ssh.ServerConfig, read func(string) ([]byte, erro
 			if req.Type != "exec" || ssh.Unmarshal(req.Payload, &arg) != nil {
 				req.Reply(false, nil)
 				continue
+			}
+			if dynamicRequest != nil && dynamicRequest(s, req, arg.Command) {
+				return
 			}
 			data, err := read(arg.Command)
 			if err != nil || len(data) > 4096 || (!json.Valid(data) && string(data) != "active" && string(data) != "failed") {

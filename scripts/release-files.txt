@@ -21,6 +21,7 @@ Sources/Activity.swift
 Sources/ActivityView.swift
 Sources/AgentAudit.swift
 Sources/AgentDesign.swift
+Sources/AgentQueries.swift
 Sources/AgentResourceView.swift
 Sources/AgentResources.swift
 Sources/Appearance.swift
@@ -135,6 +136,7 @@ ThirdParty/Olonghon/go.sum
 ThirdParty/Olonghon/internal/mcpworkflow/bridge.go
 ThirdParty/Olonghon/internal/mcpworkflow/bridge_test.go
 ThirdParty/croc-LICENSE
+Tools/InvestigationLab/dynamic.go
 Tools/InvestigationLab/go.mod
 Tools/InvestigationLab/go.sum
 Tools/InvestigationLab/main.go

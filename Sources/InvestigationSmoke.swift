@@ -5,7 +5,7 @@ import AppKit
 // only the bundled disposable service, using isolated CLI config folders.
 extension ChatHost {
     // Only synthetic loopback targets can be used by the dialog test build.
-    @MainActor static func testResources(_ root:URL,ports:[Int])throws {
+    @MainActor static func testResources(_ root:URL,ports:[Int],dynamic:Bool = false)throws {
         let id = WorkspaceInvestigation.sampleID
         guard var project = ProjectStore.shared.find(id),ports.count == 3,
               ports.allSatisfy({ (1024...65535).contains($0) }) else { throw LabError.invalid }
@@ -20,6 +20,11 @@ extension ChatHost {
         guard catalog.hosts.count == 3 else { throw LabError.invalid }
         var policy = InvestigationPolicy()
         policy.resources = ResourcePolicy(routes:Set(catalog.hosts.map(\.route)))
+        if dynamic {
+            policy.resources?[.development,.sql] = .allow
+            policy.resources?[.development,.terminal] = .allow
+            policy.resources?[.development,.disk] = .block
+        }
         for kind in InvestigationClient.Kind.allCases { policy.save(id,kind) }
         UserDefaults.standard.synchronize()
         let aliases = Dictionary(uniqueKeysWithValues:catalog.hosts.map { ($0.env.rawValue,$0.alias) })
@@ -42,8 +47,8 @@ extension ChatHost {
               root.lastPathComponent.hasPrefix("chat-test."),
               let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
               provider.Checksum.isEmpty else { throw LabError.invalid }
-        if action == "resources" {
-            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))))
+        if action == "resources" || action == "dynamic" {
+            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))),dynamic:action == "dynamic")
             return
         }
         if action == "remove" || action == "register" { try clearResources() }
@@ -185,7 +190,7 @@ extension ChatHost {
         rules[.development,.restart_failed] = .allow
         policy.resources = rules
         precondition(policy[restart.tool] == .allow && rules[.production,.restart_failed] == .block)
-        for action in ResourceAction.allCases {
+        for action in ResourceAction.allCases where !action.dynamic {
             let b = ResourceBinding(target:target,action:action)
             var args = ["target":target.alias,"action":action.rawValue]
             if action.service { args["service"] = "sync" }
@@ -198,6 +203,16 @@ extension ChatHost {
             precondition((try? b.command(serialize())) == nil)
             precondition((try? b.filtered(Data("untrusted content".utf8))) == nil)
         }
+        let sql = ResourceBinding(target:target,action:.sql)
+        let terminal = ResourceBinding(target:target,action:.terminal)
+        _ = try sql.filtered(Data("[{\"n\":1}]".utf8))
+        for invalid in ["[1]","{}",String(repeating:" ",count:4096)+"[]",
+                        "["+Array(repeating:"{}",count:26).joined(separator:",")+"]"] {
+            precondition((try? sql.filtered(Data(invalid.utf8))) == nil)
+        }
+        precondition((try? terminal.filtered(Data(repeating:65,count:4097))) == nil)
+        precondition((try? terminal.filtered(Data([27,91,65]))) == nil)
+        try verifyDynamicReads()
         print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
     }
     static func verifyRules() {

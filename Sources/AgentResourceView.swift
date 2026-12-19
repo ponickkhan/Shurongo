@@ -10,6 +10,8 @@ struct AgentResourceView:View {
     @ObservedObject private var journal = AgentAudit.shared
     @State private var selected:SessionEnvironment?
     @State private var confirm = false
+    @State private var editing = false
+    @State private var draft = QueryScope()
     private var profile:ResourcePolicy { policy.resources ?? ResourcePolicy() }
     private var env:SessionEnvironment {
         if let selected, catalog.environments.contains(selected) { return selected }
@@ -63,6 +65,16 @@ struct AgentResourceView:View {
                     }
                 }
             }.padding(12).directoryPanel()
+            HStack {
+                Image(systemName:"cylinder").foregroundStyle(Ink.quiet)
+                Text(profile.scope(env).database+" / "+profile.scope(env).schema)
+                    .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("SQL scope…") { draft = profile.scope(env); editing = true }
+                    .buttonStyle(AgentButtonStyle(quiet:true))
+            }
+            Text("Query rows and command output are shared with "+client.title+".")
+                .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             VStack(spacing:0) {
                 HStack(spacing:0) {
                     Text("Action")
@@ -84,8 +96,6 @@ struct AgentResourceView:View {
                     }.frame(minHeight:41)
                 }
             }
-            Text("Applies to every enabled host in "+env.rawValue+". Only counts and status go to "+client.title+".")
-                .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             if profile[env,.restart_failed] == .allow {
                 Text("Allow can restart any failed systemd service accessible to the SSH account without asking.")
                     .font(.callout).foregroundStyle(Ink.warning).fixedSize(horizontal:false,vertical:true)
@@ -97,6 +107,29 @@ struct AgentResourceView:View {
             }.buttonStyle(AgentButtonStyle(quiet:true))
         }
         .disabled(model.busy || journal.warning != nil || policy.invalid == true)
+        .sheet(isPresented:$editing) {
+            VStack(alignment:.leading,spacing:16) {
+                Text("PostgreSQL · "+env.rawValue).font(.title2.bold())
+                Text("Use a schema containing only data this agent may see. Each enabled host uses the same database and schema names.")
+                    .fixedSize(horizontal:false,vertical:true)
+                Grid(alignment:.leading,horizontalSpacing:14,verticalSpacing:12) {
+                    GridRow { Text("Database"); TextField("postgres",text:$draft.database) }
+                    GridRow { Text("Schema"); TextField("agent_read",text:$draft.schema) }
+                }
+                Text(draft.valid ? "Up to 25 rows and 4 KB per read. Changing scope resets Allow to Ask. Use a restricted database role." : "Use lowercase letters, numbers and underscores. Choose a user schema.")
+                    .foregroundStyle(draft.valid ? Ink.quiet : Ink.warning).fixedSize(horizontal:false,vertical:true)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        var next = profile
+                        next.setScope(draft,environment:env)
+                        save(next)
+                        editing = false
+                    }.keyboardShortcut(.defaultAction).disabled(!draft.valid)
+                }
+            }.padding(24).frame(width:410)
+        }
         .alert("Enable "+env.rawValue+" for "+client.title+"?",isPresented:$confirm) {
             Button("Cancel",role:.cancel) {}
             Button("Enable access") {
@@ -107,7 +140,7 @@ struct AgentResourceView:View {
         } message: {
             let endpoints = hosts.map { $0.host.address+":"+($0.host.port.isEmpty ? "22" : $0.host.port) }.joined(separator:"\n")
             let silent = ResourceAction.allCases.filter { profile[env,$0] == .allow }.map(\.label).joined(separator:", ")
-            Text(endpoints+"\n\nRuns without asking · "+(silent.isEmpty ? "None" : silent)+"\n\nApplies to this project and linked chats. Host aliases and results can reach your AI provider.")
+            Text(endpoints+"\n\nRuns without asking · "+(silent.isEmpty ? "None" : silent)+"\n\nApplies to this project and linked chats. Host aliases, query rows and terminal output can reach your AI provider.")
         }
     }
 }

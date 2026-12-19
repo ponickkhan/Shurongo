@@ -3,12 +3,15 @@ import Foundation
 import CryptoKit
 import Darwin
 
-// Typed actions only. Never infer safety from a tool description or parse
-// model-generated command text. Environment and endpoint come from the store.
+// The saved host determines the environment. The model can request a read
+// using a constrained language but cannot choose a policy or connection.
 enum ResourceAction:String,CaseIterable {
+    case sql, terminal
     case uptime, disk, service_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
+        case .sql: return "SQL reads"
+        case .terminal: return "Terminal diagnostics"
         case .uptime: return "Host uptime"
         case .disk: return "Root disk usage"
         case .service_status: return "Service status"
@@ -17,9 +20,11 @@ enum ResourceAction:String,CaseIterable {
         case .restart_failed: return "Restart failed service"
         }
     }
+    var dynamic:Bool { self == .sql || self == .terminal }
     var service:Bool { [.service_status,.error_count,.restart_failed].contains(self) }
     func baseline(_ environment:SessionEnvironment)->InvestigationRule {
         switch self {
+        case .sql,.terminal: return environment == .production ? .block : .ask
         case .restart_failed: return environment == .production ? .block : .ask
         case .database_activity: return [.production,.staging].contains(environment) ? .ask : .allow
         case .error_count: return environment == .production ? .ask : .allow
@@ -33,6 +38,15 @@ enum ResourceAction:String,CaseIterable {
 struct ResourcePolicy:Codable,Equatable {
     var routes:Set<String> = []
     var overrides:[String:InvestigationRule] = [:]
+    var scopes:[String:QueryScope]?
+    func scope(_ env:SessionEnvironment)->QueryScope { scopes?[env.rawValue] ?? QueryScope() }
+    mutating func setScope(_ scope:QueryScope,environment:SessionEnvironment) {
+        guard scope.valid, scope != self.scope(environment) else { return }
+        if scopes == nil { scopes = [:] }
+        scopes?[environment.rawValue] = scope
+        // Changing the data source must not silently move an Allow grant.
+        if self[environment,.sql] == .allow { self[environment,.sql] = .ask }
+    }
     static func key(_ environment:SessionEnvironment,_ action:ResourceAction)->String {
         environment.rawValue+"."+action.rawValue
     }
@@ -108,7 +122,22 @@ struct ResourceBinding:Equatable {
         let hash = SHA256.hash(data:Data(("v1."+name+"."+target.route).utf8)).map { String(format:"%02x",$0) }.joined()
         return ProjectTool(Name:name,Digest:hash,Description:action.label,ReadOnly:action != .restart_failed,resource:self)
     }
+    func dynamicRead(_ arguments:String,scope:QueryScope)throws ->AgentRead {
+        let args = try JSONDecoder().decode([String:String].self,from:Data(arguments.utf8))
+        guard args.count == 3, args["action"] == action.rawValue, args["target"] == target.alias else { throw LabError.invalid }
+        switch action {
+        case .sql:
+            guard let query = args["query"],query.utf8.count <= 480 else { throw LabError.invalid }
+            var parser = try AgentSelect(query,scope:scope)
+            return .sql(try parser.compile(),scope)
+        case .terminal:
+            guard let source = args["command"] else { throw LabError.invalid }
+            return .terminal(try AgentCommand(source))
+        default: throw LabError.invalid
+        }
+    }
     func service(_ arguments:String)throws ->String {
+        guard !action.dynamic else { throw LabError.invalid }
         let args = try JSONDecoder().decode([String:String].self,from:Data(arguments.utf8))
         guard args["target"] == target.alias, args["action"] == action.rawValue,
               args.count == (action.service ? 3 : 2) else { throw LabError.invalid }
@@ -116,7 +145,11 @@ struct ResourceBinding:Equatable {
         guard let unit = args["service"],unit.range(of:#"\A[A-Za-z0-9][A-Za-z0-9_-]{0,62}\z"#,options:.regularExpression) != nil else { throw LabError.invalid }
         return unit
     }
-    func details(_ arguments:String)->String? {
+    func details(_ arguments:String,policy:ResourcePolicy?)->String? {
+        if action.dynamic {
+            guard let policy, let read = try? dynamicRead(arguments,scope:policy.scope(target.env)) else { return nil }
+            return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.address):\(target.host.port.isEmpty ? "22" : target.host.port)\n\n"+read.preview+"\n\nThe result goes to the AI provider. It may contain sensitive data."
+        }
         guard let unit = try? service(arguments) else { return nil }
         let label = action.label + (unit.isEmpty ? "" : " · "+unit+".service")
         let effect = action == .restart_failed ? "Starts the service only if it is failed. This can’t be undone." : "Returns a status or count only."
@@ -127,6 +160,7 @@ struct ResourceBinding:Equatable {
         let unit = try service(arguments)+".service"
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
+        case .sql,.terminal: throw LabError.invalid
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
         case .service_status: return system+" show -p ActiveState --value "+unit
@@ -139,6 +173,14 @@ struct ResourceBinding:Equatable {
         }
     }
     func filtered(_ bytes:Data)throws ->String {
+        if action.dynamic {
+            guard bytes.count <= 4096, let text = String(data:bytes,encoding:.utf8),
+                  text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || [9,10,13].contains($0.value) }) else { throw LabError.invalid }
+            if action == .sql {
+                guard let rows = try JSONSerialization.jsonObject(with:bytes) as? [[String:Any]],rows.count <= 25 else { throw LabError.invalid }
+            }
+            return text
+        }
         guard bytes.count <= 64, let text = String(data:bytes,encoding:.utf8) else { throw LabError.invalid }
         let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
         switch action {
@@ -161,7 +203,7 @@ struct ResourceBinding:Equatable {
 
     // Called off the main actor after authorization. Use an explicit identity,
     // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
-    func execute(_ arguments:String,gate:SessionGate,current:()->Bool)throws ->String {
+    func execute(_ arguments:String,read:AgentRead?,gate:SessionGate,current:()->Bool)throws ->String {
         let host = target.host
         try checkHost(host.address)
         let path:String
@@ -181,22 +223,43 @@ struct ResourceBinding:Equatable {
         args += ["-oGlobalKnownHostsFile=/dev/null","-oUserKnownHostsFile=\""+known+"\""]
         #endif
         args += try SSHIdentity.fileOptions(path)
-        process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,try command(arguments)]
-        process.standardInput = FileHandle.nullDevice
+        guard action.dynamic == (read != nil) else { throw LabError.invalid }
+        let remote = try read?.remote ?? command(arguments)
+        process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,remote]
+        if let sql = read?.input {
+            let input = Pipe()
+            guard sql.utf8.count < 4096 else { throw LabError.invalid }
+            try input.fileHandleForWriting.write(contentsOf:Data(sql.utf8))
+            try input.fileHandleForWriting.close()
+            process.standardInput = input
+        } else { process.standardInput = FileHandle.nullDevice }
         process.standardError = FileHandle.nullDevice
         process.standardOutput = pipe
-        guard current() else { throw LabError.invalid }
+        let reader = pipe.fileHandleForReading
+        defer { try? reader.close() }
+        let fd = reader.fileDescriptor
+        guard fcntl(fd,F_SETFL,O_NONBLOCK) != -1, current() else { throw LabError.invalid }
         try gate.dispatch(process)
+        defer { if process.isRunning { process.terminate() } }
         let deadline = ProcessInfo.processInfo.systemUptime + 10
-        while process.isRunning {
-            if !gate.live || ProcessInfo.processInfo.systemUptime > deadline {
-                process.terminate()
-                throw LabError.service
+        let limit = action.dynamic ? 4096 : 64
+        var bytes = Data(), buffer = [UInt8](repeating:0,count:limit+1)
+        var eof = false
+        while !eof || process.isRunning {
+            guard gate.live, ProcessInfo.processInfo.systemUptime <= deadline else { throw LabError.service }
+            if !eof {
+                let n = Darwin.read(fd,&buffer,buffer.count)
+                if n > 0 {
+                    guard bytes.count+n <= limit else { throw LabError.service }
+                    bytes.append(contentsOf:buffer.prefix(n))
+                    continue
+                }
+                if n == 0 { eof = true }
+                else if errno != EAGAIN && errno != EINTR { throw LabError.service }
             }
             usleep(20_000)
         }
-        guard process.terminationStatus == 0, current(),
-              let bytes = try pipe.fileHandleForReading.read(upToCount:65) else { throw LabError.service }
+        guard process.terminationStatus == 0, current() else { throw LabError.service }
         return try filtered(bytes)
     }
 }

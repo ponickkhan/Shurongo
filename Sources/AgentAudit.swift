@@ -9,7 +9,7 @@ import Darwin
 struct AgentEvent: Codable {
     let project: UUID
     let agent: String
-    let policy: InvestigationPolicy
+    var policy: InvestigationPolicy
     var run: UUID?
     var operation: AgentOperation?
     var source: DiagnosticSource?
@@ -142,8 +142,10 @@ struct AgentEvent: Codable {
     @discardableResult func append(_ action:String,_ details:AgentEvent,_ outcome:ActivityEvent.Outcome = .info,
                                    at date:Date = Date()) -> Bool {
         guard warning == nil else { return false }
+        var redacted = details
+        redacted.policy.resources?.scopes = nil
         let event = ActivityEvent(id:UUID(),date:date,area:.agents,action:action,target:details.label,
-                                  outcome:outcome,audit:details)
+                                  outcome:outcome,audit:redacted)
         do {
             let handle = try locked()
             defer { try? handle.close() }
