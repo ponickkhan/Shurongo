@@ -6,6 +6,8 @@ import Combine
 struct ProjectProvider:Codable,Equatable {
     let Command:String
     let Checksum:String
+    var builtIn:Bool { Command.isEmpty }
+    var title:String { builtIn ? "Project connections" : Checksum.isEmpty ? "Disposable project service" : URL(fileURLWithPath:Command).lastPathComponent }
     static func key(_ id:UUID)->String { "agents.provider.v1." + id.uuidString }
     static func selected(_ id:UUID)->Self? {
         if let data = UserDefaults.standard.data(forKey:key(id)) {
@@ -13,6 +15,7 @@ struct ProjectProvider:Codable,Equatable {
                   saved.Checksum.count == 64 else { return nil }
             return saved
         }
+        if !ResourceCatalog.load(id).hosts.isEmpty { return Self(Command:"",Checksum:"") }
         #if OLONGHON_PREVIEW
         guard id == UUID(uuidString:"218A157A-8D43-4676-970F-AB942D421E42"),
               let path = Bundle.main.url(forAuxiliaryExecutable:"project-service")?.path else { return nil }
@@ -30,6 +33,7 @@ struct ProjectProvider:Codable,Equatable {
         return Self(Command:file.path,Checksum:SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined())
     }
     func discover() throws -> [ProjectTool] {
+        if builtIn { return [] }
         guard let url = Bundle.main.url(forAuxiliaryExecutable:"olonghon-mcp") else { throw LabError.launch }
         let job = Process(), pipe = Pipe()
         job.executableURL = url
@@ -49,6 +53,8 @@ struct ProjectProvider:Codable,Equatable {
 struct ProjectTool:Decodable,Identifiable,Equatable {
     let Name,Digest,Description:String
     let ReadOnly:Bool
+    enum CodingKeys:String,CodingKey { case Name,Digest,Description,ReadOnly }
+    var resource:ResourceBinding?
     var id:String { Digest }
     var label:String { Name.replacingOccurrences(of:"_",with:" ").replacingOccurrences(of:".",with:" ").capitalized }
 }
@@ -60,6 +66,15 @@ struct ProjectInventory:Equatable {
     let project:UUID
     let provider:ProjectProvider
     let tools:[ProjectTool]
+    let catalog:ResourceCatalog
+    var external:[ProjectTool] { tools.filter { $0.resource == nil } }
+    init(project:UUID,provider:ProjectProvider,tools:[ProjectTool]) {
+        self.project = project
+        self.provider = provider
+        self.catalog = ResourceCatalog.load(project)
+        // Reserve the native namespace even for an otherwise trusted MCP server.
+        self.tools = tools.filter { !$0.Name.hasPrefix("shurongo.") && $0.Name != "project_action" } + catalog.tools
+    }
     func selection(_ policy:InvestigationPolicy)->[String:ToolRule] {
         Dictionary(uniqueKeysWithValues:tools.compactMap { tool in
             let mode = policy[tool]
@@ -125,8 +140,8 @@ extension InvestigationLab {
     // MCP and the host decision stream never share a descriptor.
     static func workflow(_ inventory:ProjectInventory, rules:[String:ToolRule], client:InvestigationClient,
                          transport:Int32?, gate:SessionGate, decide:(WorkflowEvent)->Bool) throws {
-        struct Config:Encodable { let Provider:ProjectProvider; let Rules:[String:ToolRule] }
-        struct Reply:Encodable { let ID:Int; let Approved:Bool }
+        struct Config:Encodable { let Provider:ProjectProvider; let Rules:[String:ToolRule]; let Native:[String:ToolRule] }
+        struct Reply:Encodable { let ID:Int; let Approved:Bool; var Value:String? }
         guard gate.live, !rules.isEmpty, try client.revalidate() else { throw LabError.client }
         var pair = [Int32](repeating:-1,count:2)
         guard socketpair(AF_UNIX,SOCK_STREAM,0,&pair) == 0 else { throw LabError.launch }
@@ -139,6 +154,8 @@ extension InvestigationLab {
         }
         var status:Int32 = 0
         defer {
+            // Interrupt a bridge waiting for a failed dispatch reply before reaping it.
+            shutdown(pair[0],SHUT_RDWR)
             if waitpid(child,&status,WNOHANG) == 0 { kill(child,SIGTERM); waitpid(child,&status,0) }
         }
         let channel = FileHandle(fileDescriptor:pair[0],closeOnDealloc:false)
@@ -147,7 +164,22 @@ extension InvestigationLab {
             data.append(10)
             try gate.deliver(data,to:channel)
         }
-        try send(Config(Provider:inventory.provider,Rules:rules))
+        let native = rules.filter { $0.key.hasPrefix("shurongo.") }
+        let bindings = Dictionary(uniqueKeysWithValues:inventory.tools.compactMap { $0.resource.map { ($0.name,$0) } })
+        try send(Config(Provider:inventory.provider,Rules:rules.filter { native[$0.key] == nil },Native:native))
+        let initialLink = transport == nil ? ChatLink.current(client.kind) : nil
+        let expectedPolicy = InvestigationPolicy.load(inventory.project,client.kind)
+        var pending:(String,String)?
+        func current(_ binding:ResourceBinding)->Bool {
+            let defaults = UserDefaults.standard
+            guard defaults.synchronize(),gate.live,(try? client.revalidate()) == true,
+                  ProjectMCP.enabled(inventory.project,client.kind),
+                  ProjectProvider.selected(inventory.project) == inventory.provider,
+                  ResourceCatalog.load(inventory.project).hosts.contains(binding.target),
+                  InvestigationPolicy.load(inventory.project,client.kind) == expectedPolicy,
+                  expectedPolicy[binding.tool] == rules[binding.name]?.Mode else { return false }
+            return transport != nil || (initialLink?.project == inventory.project && ChatLink.current(client.kind) == initialLink)
+        }
         var id = 1
         var data = Data()
         // FileHandle.read(upToCount:) can wait for a full buffer on macOS.
@@ -163,12 +195,39 @@ extension InvestigationLab {
             guard data.last == 10 else { continue }
             let event = try JSONDecoder().decode(WorkflowEvent.self,from:data)
             data.removeAll(keepingCapacity:true)
+            if event.ID == id, event.Phase == "rejected", event.Name == "project_action", !native.isEmpty,
+               gate.live, try client.revalidate() {
+                _ = decide(event)
+                try send(Reply(ID:id,Approved:false))
+                id += 1
+                continue
+            }
             guard event.ID == id, let rule = rules[event.Name], rule.Digest == event.Digest,
                   rule.Mode.rawValue == event.Mode, rule.Mode != .block,
                   gate.live, try client.revalidate() else { throw LabError.invalid }
+            var value:String?
+            if let binding = bindings[event.Name] {
+                guard current(binding),let args = event.Arguments,(try? binding.service(args)) != nil else { throw LabError.invalid }
+                switch event.Phase {
+                case "request":
+                    guard pending == nil else { throw LabError.invalid }
+                case "dispatch","result":
+                    guard pending?.0 == event.Name,pending?.1 == args else { throw LabError.invalid }
+                default: throw LabError.invalid
+                }
+            }
             let allowed = decide(event)
+            if allowed,let binding = bindings[event.Name],let args = event.Arguments {
+                switch event.Phase {
+                case "request": pending = (event.Name,args)
+                case "dispatch":
+                    value = try binding.execute(args,gate:gate) { current(binding) }
+                case "result": pending = nil
+                default: throw LabError.invalid
+                }
+            } else { pending = nil }
             guard gate.live, try client.revalidate() else { throw LabError.client }
-            try send(Reply(ID:id,Approved:allowed))
+            try send(Reply(ID:id,Approved:allowed,Value:value))
             id += 1
         }
         if !gate.live {

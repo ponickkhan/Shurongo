@@ -26,13 +26,14 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--sync-worker" {
 		os.Exit(workerMain())
 	}
+	resources := len(os.Args) == 3 && os.Args[2] == "--resources"
 	recovery := len(os.Args) == 3 && os.Args[2] == "--recovery"
-	if (!recovery && len(os.Args) != 2) || run(os.Args[1], recovery) != nil {
+	if (!resources && !recovery && len(os.Args) != 2) || run(os.Args[1], recovery, resources) != nil {
 		os.Exit(1)
 	}
 }
 
-func run(folder string, recovery bool) error {
+func run(folder string, recovery, resources bool) error {
 	dir, err := os.Lstat(folder)
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 {
 		return errors.New("invalid directory")
@@ -77,6 +78,40 @@ func run(folder string, recovery bool) error {
 	lab := new(recoveryLab)
 	defer lab.close()
 	read := func(command string) ([]byte, error) {
+		if resources {
+			const ctl = "/usr/bin/systemctl --no-pager --no-ask-password"
+			switch command {
+			case "/usr/bin/cut -d. -f1 /proc/uptime":
+				fmt.Println("read.uptime")
+				return []byte("731"), nil
+			case `/usr/bin/env PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=2500' /usr/bin/psql -X -w -A -t -h /var/run/postgresql -d postgres -c "SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE state = 'active' AND pid <> pg_catalog.pg_backend_pid()"`:
+				fmt.Println("read.database")
+				return []byte("3"), nil
+			case ctl + " show -p ActiveState --value sync.service":
+				lab.Lock()
+				defer lab.Unlock()
+				fmt.Println("read.status")
+				if lab.cmd != nil {
+					return []byte("active"), nil
+				}
+				return []byte("failed"), nil
+			case ctl + " is-failed --quiet sync.service && " + ctl + " start sync.service && " + ctl + " is-active --quiet sync.service && /usr/bin/printf 1":
+				fmt.Println("attempt.restart")
+				if _, err := lab.execute("worker.preflight"); err != nil {
+					return nil, err
+				}
+				if _, err := lab.execute("worker.restart " + strings.Repeat("a", 64)); err != nil {
+					return nil, err
+				}
+				if _, err := lab.execute("worker.verify"); err != nil {
+					return nil, err
+				}
+				fmt.Println("verified.restart")
+				return []byte("1"), nil
+			}
+			fmt.Println("unexpected.command")
+			return nil, errors.New("denied")
+		}
 		if recovery {
 			return lab.execute(command)
 		}
@@ -180,7 +215,7 @@ func serve(c net.Conn, config *ssh.ServerConfig, read func(string) ([]byte, erro
 				continue
 			}
 			data, err := read(arg.Command)
-			if err != nil || len(data) > 4096 || !json.Valid(data) {
+			if err != nil || len(data) > 4096 || (!json.Valid(data) && string(data) != "active" && string(data) != "failed") {
 				req.Reply(false, nil)
 				return
 			}

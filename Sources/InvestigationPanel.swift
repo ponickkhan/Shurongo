@@ -53,6 +53,7 @@ struct AgentsPage: View {
     @State private var legacy = false
     private var inventory:ProjectInventory? { discovery.inventories[item.id] }
     private var workflow:Bool { !legacy }
+    private var resources:ResourceCatalog { inventory?.catalog ?? ResourceCatalog.load(item.id) }
     private var action:AgentOperation { workflow ? .workflow : .custom }
     @State private var question = ""
     @FocusState private var enteringQuestion:Bool
@@ -151,7 +152,12 @@ struct AgentsPage: View {
                                 recentRuns.padding(.top,25)
                             }.frame(maxWidth:.infinity,alignment:.leading)
                             VStack(alignment:.leading,spacing:15) {
-                                permissions
+                                if workflow && !resources.hosts.isEmpty {
+                                    AgentResourceView(project:item.id,client:client,catalog:resources,policy:policy)
+                                    if let inventory, !inventory.external.isEmpty {
+                                        DisclosureGroup("External tool permissions") { permissions.padding(.top,14) }
+                                    }
+                                } else { permissions }
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
                                     Text(workflow ? "These rules also apply to linked chats. Direct connections to the service have separate access." : "Only lab tools use these rules. Saved connections and other terminals stay outside this session.")
@@ -202,7 +208,8 @@ struct AgentsPage: View {
             }.padding(12).background(Ink.panel,in:RoundedRectangle(cornerRadius:9))
                 .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(enteringQuestion ? Ink.mint : Ink.line) }
             Group {
-                if workflow && inventory == nil { Text("Connect a trusted tool server in MCP settings.") }
+                if workflow && inventory == nil { Text("Add a saved SSH host to the project or connect a tool server.") }
+                else if blocked && workflow && !resources.hosts.isEmpty { Text("Enable an environment and choose the actions your agent can use.") }
                 else if blocked { Text("Set a tool to Allow or Ask to send a request.") }
                 else if question.utf8.count > 1000 { Text("Shorten your question to 1,000 bytes or less.") }
                 else if running && model.plan?.operation == action { Text(model.state) }
@@ -230,19 +237,32 @@ struct AgentsPage: View {
                 HStack(spacing:12) {
                     Image(systemName:"server.rack").font(.system(size:18)).foregroundStyle(Ink.symbol)
                     VStack(alignment:.leading,spacing:4) {
-                        Text(inventory.provider.Checksum.isEmpty ? "Disposable project service" : URL(fileURLWithPath:inventory.provider.Command).lastPathComponent).fontWeight(.medium)
+                        Text(inventory.provider.title).fontWeight(.medium)
                         Text("\(inventory.tools.count) discovered · \(inventory.selection(policy).count) available to \(client.title)").foregroundStyle(Ink.quiet).font(.callout)
                     }
                     Spacer()
                     Button { Task { await discovery.refresh(item.id) } } label: { Image(systemName:"arrow.clockwise") }
                         .buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy).help("Refresh tools")
                 }
-                if inventory.provider.Checksum.isEmpty {
+                if inventory.provider.builtIn {
+                    Button("Try a request") { question = "Check uptime and disk usage for the available hosts."; enteringQuestion = true }
+                        .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
+                } else if inventory.provider.Checksum.isEmpty {
                     Button("Try a request") { question = "How many messages are in the mail queue and how many API builds failed?"; enteringQuestion = true }
                         .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
                 }
             } else {
                 Button("Connect a local MCP server…") { discovery.change(item.id) }.disabled(model.busy)
+            }
+            if resources.hosts.isEmpty && resources.unavailable == 0 {
+                Text("Add a saved SSH host with an environment and a key to this project to enable action permissions.").font(.callout).foregroundStyle(Ink.quiet)
+                Button("Edit project…") { tabs.editingProject = item }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy)
+            }
+            if resources.unavailable > 0 {
+                Text("\(resources.unavailable) SSH connections unavailable. Check the saved key, environment and project links.").foregroundStyle(Ink.warning).font(.callout)
+            }
+            if resources.files + resources.tunnels > 0 {
+                Text("\(resources.files) file connections · \(resources.tunnels) tunnels · Discovery only").foregroundStyle(Ink.quiet).font(.callout)
             }
         }
     }
@@ -413,6 +433,7 @@ struct AgentsPage: View {
                 Spacer()
                 Button("Reset to Ask") {
                     var next = workflow ? policy : InvestigationPolicy()
+                    next.resources = policy.resources
                     next.tools = workflow ? nil : policy.tools
                     next.invalid = nil
                     model.setPolicy(next,project:item.id,client:client)
@@ -429,7 +450,7 @@ struct AgentsPage: View {
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:28)
             if workflow {
-                ForEach(inventory?.tools ?? []) { tool in
+                ForEach(inventory?.external ?? []) { tool in
                     Rectangle().fill(Ink.line).frame(height:1)
                     HStack(spacing:0) {
                         VStack(alignment:.leading,spacing:4) {

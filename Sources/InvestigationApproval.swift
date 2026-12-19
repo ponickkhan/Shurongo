@@ -74,7 +74,7 @@ struct InvestigationClient: Equatable {
 
 @MainActor
 enum InvestigationApproval {
-    static func present(_ client: InvestigationClient, project: Project, folder: URL, details: String? = nil, recovery: Bool = false, tool:String? = nil) -> Bool {
+    static func present(_ client: InvestigationClient, project: Project, folder: URL, details: String? = nil, recovery: Bool = false, tool:String? = nil, actionLabel:String? = nil) -> Bool {
         let alert = NSAlert()
         #if OLONGHON_WORKSPACE
         if let url = Bundle.main.url(forResource:"Olonghon",withExtension:"svg"),
@@ -92,6 +92,7 @@ enum InvestigationApproval {
             alert.informativeText = "\(project.name) · Verified \(client.kind.title)\n\n" + details
         }
         if let tool { alert.messageText = "Allow \(client.kind.title) to call \(tool)?" }
+        if let actionLabel { alert.messageText = actionLabel+" with "+client.kind.title+"?" }
         let deny = alert.addButton(withTitle: "Deny")
         let allow = alert.addButton(withTitle: recovery ? "Restart once" : "Allow once")
         deny.keyEquivalent = "\r"

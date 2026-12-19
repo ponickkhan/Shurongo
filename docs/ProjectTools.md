@@ -2,7 +2,30 @@
 
 Open a saved project and select **Agents**. Select **Use Claude Code** or **Use Codex**. You only need the one you use. Install and sign in to that command-line app on your Mac. Shurongo checks the installation and signature, and the client handles account access. You can keep using your regular chat or send a request from Agents.
 
-## Set up a project
+## Use your saved SSH connections
+
+1. In Connections, save the SSH host with its actual address, login, key and environment. Add that saved connection as an SSH terminal in the project. The SSH account must already have the permissions needed for the selected actions. Use a dedicated, limited account.
+2. Open **Agents → Action permissions**. Select an environment, review its hosts and defaults, and choose **Enable access…**. This enables the displayed routes for your chosen agent. Other agents, projects and environments remain separate. No external tool server is required.
+3. Ask “Check uptime and disk usage on the production hosts.” In a linked chat, reconnect MCP after changing access. When there are several hosts, use the alias shown under the host’s name to select a specific one. The agent sees aliases and allowed actions, never a connection address or key from this adapter.
+4. To pause an environment, select **Turn off**. To change a rule, choose **Allow**, **Ask** or **Block** on its row. **Restore defaults** resets the selected environment's rules. Check **Activity log → Agents** for decisions and dispatches.
+
+| Action | Local or development | Staging | Production |
+| --- | --- | --- | --- |
+| Uptime, root disk usage, service status | Allow | Allow | Allow |
+| Service error count over 15 minutes | Allow | Allow | Ask |
+| Active PostgreSQL sessions | Allow | Ask | Ask |
+| Recover a failed service | Ask | Ask | Block |
+
+These are defaults after enabling access. **Allow** applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
+
+### What discovery covers
+
+- Shurongo reads saved project references locally. It does not connect to discover hosts. Added or changed SSH routes need review. Missing or conflicting environment labels, missing keys, forwarding profiles and stale project links prevent automatic access. Up to 64 SSH hosts per project are supported. File connections and tunnels are counted only. They do not authorize access to files or databases.
+- This adapter expects Linux, OpenSSH public-key access without an interactive prompt, an explicit saved key and an already trusted host key. SSH configuration aliases, jump hosts, forwarded credentials, password prompts and privilege escalation are unsupported. The adapter does not install software or test host capabilities during discovery. Missing commands or permissions can cause a call to fail.
+- Service actions use systemd and a bare service name such as `sync`. Error counts use journalctl. PostgreSQL activity uses the remote host’s psql client, local PostgreSQL socket and a fixed read-only count. No general SQL, shell input, individual log records, secret access, deployment or database edits are exposed.
+- The environment is the saved label. Classify each host correctly and avoid giving the same resource conflicting identities. Shurongo controls this connection only. External tools, shells and APIs use their own access. External MCP tools keep their separate permissions and cannot inherit these defaults from a tool name or a read-only hint.
+
+## Optional external tool server
 
 1. Open **MCP settings** and choose **Connect…**. Select a trusted local MCP server executable that speaks stdio without startup arguments. Confirm the exact program. Discovery starts it with your macOS permissions. Only connect software you trust.
 2. Shurongo lists the server's tools. Hover over a tool to inspect its original name and description. The read-only hint comes from the server.
@@ -25,7 +48,7 @@ Projects from earlier previews keep clients with a saved rule, explicit access s
 
 The link adds one local MCP entry to the chosen client's default user settings, named `shurongo` (`shurongo_preview` for the preview). The client starts a helper from the app on demand. No daemon or separate Olonghon installation is required. Each project can link one folder per client. Unlink before moving the app. Shurongo refuses to replace an unrelated registration with the same name.
 
-**Allow** runs without a Shurongo prompt. **Ask** opens a native dialog on the Mac. **Block** hides the tool. The client can still ask for its own approval. The location comes from the local client's working directory at connection time. The signed client and folder identify the project, not an individual person or conversation.
+**Allow** runs without a Shurongo prompt. **Ask** opens a native dialog on the Mac. **Block** hides the tool. The client can still ask for its own approval. In the Shurongo composer, Codex hands off approval of the reserved project_action tool to Shurongo for that run. An independently launched noninteractive Codex client may refuse the action if it cannot show its own prompt. The location comes from the local client's working directory at connection time. The signed client and folder identify the project, not an individual person or conversation.
 
 To stop linked calls, turn off the client in **MCP settings** or choose **Unlink**. Unlinking the last folder removes the app's registration for that client. Changes to project access, rules or provider invalidate a connected session. Reconnect MCP to pick up the new selection. Locking or sleeping the Mac ends active sessions. Use **Activity log → Agents** to inspect chat decisions and dispatches. The run indicator and **Revoke access** in Agents control requests launched inside Shurongo.
 
@@ -36,12 +59,12 @@ Shurongo discovers tools when you open Agents or connect a server. Use the refre
 ## Limits
 
 - The rules apply to tools routed through Shurongo in Agents or linked local Claude Code and Codex CLI sessions. Direct API access, terminals and separately configured tools have independent access. Web, mobile and desktop chat apps are unverified. Give the server only the credentials and privileges it needs.
-- One trusted local executable per project. No shell commands, startup arguments, inherited credentials, remote URLs or automatic execution of files in a repository. The server runs outside the agent and may have its own access. Its behavior is not isolated by the permission UI.
-- Up to 64 discovered tools. In-app requests have a 24-call, five-minute limit. A linked chat can remain connected until disconnect or revocation. Shurongo checks access before dispatch and before releasing a result. Arguments must match a supported object schema and fit in 2 KiB. Approval previews over 512 bytes are refused. Results are limited to 16 KiB of text or JSON per call. Direct tool results are not automatically redacted.
+- One optional external tool server per project. No shell commands, startup arguments, inherited credentials, remote URLs or automatic execution of files in a repository. The server runs outside the agent and may have its own access. Its behavior is not isolated by the permission UI.
+- Up to 64 external tools. In-app requests have a 24-call, five-minute limit. A linked chat can remain connected until disconnect or revocation. Shurongo checks access before dispatch and before releasing a result. Arguments must match a supported object schema and fit in 2 KiB. Approval previews over 512 bytes are refused. Results are limited to 16 KiB of text or JSON per call. Direct tool results are not automatically redacted.
 - A tool may make changes. Revocation cannot undo a dispatched operation. Shurongo never automatically retries an uncertain call. Generic tools have no automatic outcome verification or deduplication guarantee.
 
 ## Maintainers
 
 The standard build compiles the bridge in ThirdParty/Olonghon and the private relay, signs both and embeds them inside the app. The preview builds the sample service and legacy SSH examples from the separate Olonghon checkout. Use `OLONGHON_SOURCE` at revision `22187b9` or a compatible revision for those tests.
 
-Run `scripts/workspace-test.sh "$(scripts/workspace-build.sh test)" tools` for signed Claude Code and Codex sessions with synthetic inputs. Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)"` from the repository root to exercise both clients outside the workspace. Registration uses temporary profiles and the signed-in clients receive the same command for those runs only. Pass `--resume-only` after the test app path to save and resume two new synthetic conversations in client history. This variant verifies that a chat started before linking can retain its context and use a newly connected tool. These checks use synthetic data and may incur provider usage. Run the suites separately. Only the isolated test build automatically exercises approval controls.
+Run `scripts/workspace-test.sh "$(scripts/workspace-build.sh test)" tools` for signed Claude Code and Codex sessions with synthetic inputs. Run `python3 -I Tests/LinkedChats.py "$(scripts/workspace-build.sh test)"` from the repository root to exercise both clients outside the workspace. Registration uses temporary profiles and the signed-in clients receive the same command for those runs only. Pass `--resources` to run signed clients against three disposable loopback SSH appliances per client, using synthetic metric replies and a real replacement test worker. This mode requires no live SSH server or production credentials. Pass `--workspace-resources` to test the same environment policy through the in-app composer with two signed-in clients. Both resource suites are restricted to disposable loopback targets in the test app. Pass `--resume-only` after the test app path to save and resume two new synthetic conversations in client history. This variant verifies that a chat started before linking can retain its context and use a newly connected tool. These checks use synthetic data and may incur provider usage. Run the suites separately. Only the isolated test build automatically exercises approval controls.

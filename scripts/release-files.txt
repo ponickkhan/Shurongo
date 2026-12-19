@@ -21,6 +21,8 @@ Sources/Activity.swift
 Sources/ActivityView.swift
 Sources/AgentAudit.swift
 Sources/AgentDesign.swift
+Sources/AgentResourceView.swift
+Sources/AgentResources.swift
 Sources/Appearance.swift
 Sources/Browser.swift
 Sources/ChatHost.swift
@@ -125,6 +127,8 @@ Tests/TunnelSmoke.swift
 Tests/UpdateSmoke.swift
 ThirdParty/Olonghon/LICENSE
 ThirdParty/Olonghon/README.md
+ThirdParty/Olonghon/cmd/olonghon-mcp/actions.go
+ThirdParty/Olonghon/cmd/olonghon-mcp/actions_test.go
 ThirdParty/Olonghon/cmd/olonghon-mcp/main.go
 ThirdParty/Olonghon/go.mod
 ThirdParty/Olonghon/go.sum

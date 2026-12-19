@@ -50,6 +50,7 @@ import AppKit
     var timer:Timer?
     var signals:[DispatchSourceSignal] = []
     var asking = false
+    var inventory:ProjectInventory?
     var offered = [String:ToolRule]()
 
     init(_ project:Project,_ link:ChatLink,_ client:InvestigationClient,_ provider:ProjectProvider) {
@@ -62,6 +63,7 @@ import AppKit
     func valid()->Bool {
         let defaults = UserDefaults.standard
         defaults.synchronize()
+        if let inventory, ResourceCatalog.load(project.id) != inventory.catalog { return false }
         guard gate.live, getppid() == client.pid, ChatLink.current(client.kind) == link,
               ProjectMCP.enabled(project.id,client.kind),
               ProjectProvider.selected(project.id) == provider,
@@ -83,6 +85,10 @@ import AppKit
         log(reason,.stopped)
     }
     func decide(_ event:WorkflowEvent)->Bool {
+        if event.Phase == "rejected" {
+            log("Blocked unavailable action or invalid input",.stopped)
+            return false
+        }
         guard valid(), (try? client.revalidate()) == true, let rule = offered[event.Name],
               rule.Digest == event.Digest,rule.Mode.rawValue == event.Mode,rule.Mode != .block else {
             stop("Access changed")
@@ -94,11 +100,12 @@ import AppKit
             guard pending == nil, sent == nil, let args = event.Arguments else { stop("Invalid request");return false }
             if rule.Mode == .ask {
                 guard args.utf8.count <= 512, log("Asked for " + name) else { return false }
-                let details = "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
+                let resource = inventory?.tools.first(where:{ $0.Name == name })?.resource
+                let details = resource?.details(args) ?? "Linked chat · \(URL(fileURLWithPath:link.folder).lastPathComponent)\n\nServer · \(URL(fileURLWithPath:provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThe tool can affect the service. Results go to \(client.kind.title)."
                 asking = true
                 NSApp.setActivationPolicy(.accessory)
                 let ok = InvestigationApproval.present(client,project:project,folder:URL(fileURLWithPath:link.folder),
-                                                        details:details,tool:name)
+                                                        details:details,tool:name,actionLabel:resource?.action.label)
                 asking = false
                 NSApp.setActivationPolicy(.prohibited)
                 guard ok, valid() else { log("Approval declined or expired",.stopped);return false }
@@ -160,6 +167,7 @@ import AppKit
                         self.stop("No tools available")
                         Self.empty()
                     }
+                    self.inventory = inventory
                     self.offered = rules
                 }
                 try InvestigationLab.workflow(inventory,rules:rules,client:client,transport:nil,gate:gate) { event in

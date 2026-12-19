@@ -21,7 +21,16 @@ struct AgentEvent: Codable {
 
     var rules: String {
         let tools = (policy.tools ?? [:]).sorted { $0.key < $1.key }.map { $0.key + " · " + $0.value.Mode.rawValue }
-        if operation == .workflow { return (tools + ["Other tools · Ask"]).joined(separator:"   /   ") }
+        if operation == .workflow {
+            var rules = tools
+            if let profile = policy.resources {
+                rules.append("SSH hosts · "+String(profile.routes.count))
+                for name in profile.overrides.keys.sorted() {
+                    if let mode = profile.overrides[name] { rules.append(name+" · "+mode.rawValue) }
+                }
+            }
+            return (rules + ["Other external tools · Ask"]).joined(separator:"   /   ")
+        }
         return DiagnosticSource.allCases.map { $0.title + " · " + policy[$0].rawValue }.joined(separator:"   /   ")
     }
     var search: String {

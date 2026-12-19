@@ -34,7 +34,8 @@ target="$(uname -m)-apple-macosx14.0"
 clang -target "$target" -c Sources/PTY.c -o "$root/pty.o"
 swiftc -target "$target" -Onone -whole-module-optimization -import-objc-header Sources/PTY.h "$root/pty.o" -swift-version 5 -parse-as-library \
     -module-name Shurongo "${flags[@]}" Sources/*.swift -o "$bin/Shurongo"
-(cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/olonghon-mcp" ./cmd/olonghon-mcp && go build -trimpath -o "$bin/project-service" ./examples/mcp-workflow)
+(cd ThirdParty/Olonghon && go build -trimpath -o "$bin/olonghon-mcp" ./cmd/olonghon-mcp)
+(cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/project-service" ./examples/mcp-workflow)
 (cd "$OLONGHON_SOURCE" && go build -trimpath -o "$bin/policy-mcp" ./examples/shurongo-investigation)
 (cd Tools/InvestigationLab && go build -trimpath -o "$bin/lab-ssh" . && go build -trimpath -o "$bin/investigation-relay" ./relay)
 cat > "$app/Contents/Info.plist" <<PLIST

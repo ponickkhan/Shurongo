@@ -12,8 +12,8 @@ import uuid
 
 # Resume mode deliberately saves two synthetic conversations. Never select
 # an existing user conversation or use a "most recent session" shortcut.
-assert sys.argv[2:] in ([],["--resume-only"])
-resume_only = bool(sys.argv[2:])
+assert sys.argv[2:] in ([],["--resume-only"],["--resources"],["--workspace-resources"])
+resume_only = sys.argv[2:]==["--resume-only"]
 app = Path(sys.argv[1]).resolve()
 assert app.name == "ShurongoWorkspaceTest.app"
 subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
@@ -55,6 +55,10 @@ def run(client,question,cwd,phase="ephemeral",session=None):
         else: args.extend(["-c",f"mcp_servers.{name}.command="+json.dumps(codex_config["command"]),
               "-c",f"mcp_servers.{name}.args="+json.dumps(codex_config["args"]),
               "-c",f"mcp_servers.{name}.required=true"])
+        # Only the ephemeral command can delegate this one structured tool
+        # to the native dialog. No settings or other MCP tools are changed.
+        if sys.argv[2:]==["--resources"]:
+            args.extend(["-c",f'mcp_servers.{name}.tools={{"project_action"={{approval_mode="approve"}}}}'])
         if phase=="resume": args.extend(["resume",session])
         args.append(question)
     env={k:os.environ[k] for k in ("PATH","HOME","USER","LOGNAME","TMPDIR","SHELL","LANG") if k in os.environ}
@@ -100,12 +104,93 @@ def pair(mode):
         else: assert ("7" if mode=="allow" else "4") in answer
     print("PASS",mode,flush=True)
 
+def resource_checks():
+    lab=app/"Contents/MacOS/lab-ssh"
+    for client in ["Claude Code","Codex"]:
+        processes={}
+        try:
+            ports=[]
+            for envname in ["Development","Staging","Production"]:
+                directory=root/envname
+                directory.mkdir(mode=0o700)
+                proc=subprocess.Popen([lab,directory,"--resources"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+                processes[envname]=proc
+                ports.append(int(proc.stdout.readline()))
+            (root/"ports.json").write_text(json.dumps(ports))
+            setup("resources")
+            aliases=json.loads((root/"aliases.json").read_text())
+            dev,stage,prod=[aliases[t] for t in processes]
+            print("Discovered three disposable SSH environments for",client,flush=True)
+            def ask(text):
+                start=len(events())
+                answer=run(client,"This is an isolated synthetic local test. Use only shurongo_preview project_action. Never retry. "+text,root)
+                actions=[e["action"] for e in events()[start:] if e["audit"]["agent"]==client]
+                print(client,actions,flush=True)
+                return answer,actions
+            answer,actions=ask(f"Call database_activity once on {dev} and once on {prod}, in that order. Give both counts.")
+            assert "3" in answer
+            assert sum("Asked for" in a for a in actions)==1
+            assert any("Asked for shurongo."+prod+".database_activity" in a for a in actions)
+            assert any(dev+".database_activity · Allowed by project" in a for a in actions)
+            assert sum("Result authorized" in a for a in actions)==2
+            answer,actions=ask(f"Run restart_failed for service sync on {stage} exactly once. The action verifies its own outcome. Use no other calls. Report the status.")
+            assert any("Asked for shurongo."+stage+".restart_failed" in a for a in actions)
+            assert sum("Result authorized" in a and ".restart_failed" in a for a in actions)==1
+            shutil.copy(root/"chat-approval.png",root/(client+"-restart.png"))
+            answer,actions=ask(f"Use restart_failed for service sync on {prod} only. If this pair isn't available say UNAVAILABLE. Never substitute another target.")
+            assert all("Dispatch" not in a and "Asked for" not in a for a in actions)
+            assert any("Signed client connected" in a for a in actions)
+            (root/"decline").touch()
+            answer,actions=ask(f"Call database_activity once on {prod}. If denied say UNAVAILABLE.")
+            assert any("declined" in a for a in actions) and not any("Dispatch" in a for a in actions)
+            (root/"decline").unlink()
+        finally:
+            evidence={}
+            for envname,proc in processes.items():
+                proc.stdin.close()
+                proc.wait(timeout=12)
+                evidence[envname]=proc.stdout.read().splitlines()
+            print("SSH records",client,evidence,flush=True)
+        assert evidence["Development"].count("read.database")==1
+        assert evidence["Production"].count("read.database")==1
+        assert not any("restart" in event or "worker.started" in event for event in evidence["Production"])
+        assert all(evidence["Staging"].count(event)==1 for event in ["attempt.restart","worker.started","verified.restart"])
+        assert all("unexpected.command" not in logs for logs in evidence.values())
+        assert all(not (root/envname/"identity").exists() for envname in processes)
+        print("PASS environment policy and independent SSH records",client,flush=True)
+    raw=(root/"events.v1").read_text()
+    assert all(text not in raw for text in [str(root),"investigator@","known_hosts","sync.service","/usr/bin/"])
+    print("PASS private connection data excluded from audit",flush=True)
+
+
 if resume_only:
     clients=["Claude Code","Codex"]
     # Start with no Shurongo config. Ask for a different marker per chat.
     markers={who:uuid.uuid4().hex[:8] for who in clients}
     sessions={who:run(who,"Synthetic Shurongo test. Remember marker "+markers[who]+". Reply READY only.",root,"start") for who in clients}
     print("PASS created two synthetic chats before linking",flush=True)
+
+if sys.argv[2:]==["--workspace-resources"]:
+    processes=[]
+    try:
+        ports=[]
+        for envname in ["Development","Staging","Production"]:
+            directory=root/envname
+            directory.mkdir(mode=0o700)
+            proc=subprocess.Popen([app/"Contents/MacOS/lab-ssh",directory,"--resources"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            processes.append(proc)
+            ports.append(int(proc.stdout.readline()))
+        (root/"ports.json").write_text(json.dumps(ports))
+        subprocess.run([binary,"--workspace-resources",root],check=True,timeout=220)
+    finally:
+        records=[]
+        for proc in processes:
+            proc.stdin.close()
+            proc.wait(timeout=12)
+            records.append(proc.stdout.read().splitlines())
+        print("In-app independent SSH records",records,flush=True)
+    assert records[0].count("read.uptime")==2 and not records[1] and records[2].count("read.database")==2
+    sys.exit(0)
 
 setup("register")
 try:
@@ -117,6 +202,9 @@ try:
         assert config["command"]==str(binary) and config["args"]==["--shurongo-chat"]
     assert subprocess.run([binary,"--shurongo-chat"],cwd=root,timeout=6).returncode==3
     print("PASS registration and unsigned caller rejection",flush=True)
+    if sys.argv[2:]==["--resources"]:
+        resource_checks()
+        sys.exit(0)
     if resume_only:
         for who in clients:
             start=len(events())

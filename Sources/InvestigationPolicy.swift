@@ -42,11 +42,16 @@ struct InvestigationPolicy: Codable, Equatable {
     // Absence in a previous preview never confers write access.
     var restart: InvestigationRule?
     var tools:[String:ToolRule]?
+    var resources:ResourcePolicy?
     var invalid:Bool?
     static let blocked = Self(health:.block,log:.block,jobs:.block,restart:.block,invalid:true)
     subscript(tool:ProjectTool) -> InvestigationRule {
         get {
             if invalid == true { return .block }
+            if let binding = tool.resource {
+                guard let resources, resources.routes.contains(binding.target.route) else { return .block }
+                return resources[binding.target.env,binding.action]
+            }
             guard let saved = tools?[tool.Name] else { return .ask }
             if saved.Mode == .block { return .block }
             return saved.Digest == tool.Digest ? saved.Mode : .ask

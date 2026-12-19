@@ -69,34 +69,51 @@ func run(ctx context.Context, args []string) error {
 		dec := json.NewDecoder(conn)
 		dec.DisallowUnknownFields()
 		conn.SetDeadline(time.Now().Add(8 * time.Second))
-		if dec.Decode(&p) != nil {
+		var config struct {
+			flow.Policy
+			Native map[string]flow.Rule
+		}
+		if dec.Decode(&config) != nil {
 			return invalid
 		}
+		p = config.Policy
 		enc := json.NewEncoder(conn)
 		var seq int
-		check = func(call context.Context, e flow.Event) bool {
+		send := func(call context.Context, e flow.Event) (bool, string) {
 			seq++
 			if call.Err() != nil || ctx.Err() != nil {
-				return false
+				return false, ""
 			}
 			if conn.SetDeadline(time.Now().Add(50*time.Second)) != nil || enc.Encode(struct {
 				ID int
 				flow.Event
 			}{seq, e}) != nil {
 				stop()
-				return false
+				return false, ""
 			}
 			var reply struct {
 				ID       int
 				Approved bool
+				Value    string
 			}
 			if dec.Decode(&reply) != nil || reply.ID != seq {
 				stop()
-				return false
+				return false, ""
 			}
-			return reply.Approved && call.Err() == nil && ctx.Err() == nil
+			return reply.Approved && call.Err() == nil && ctx.Err() == nil, reply.Value
 		}
-		return serve(ctx, p, check, true)
+		check = func(call context.Context, e flow.Event) bool { ok, _ := send(call, e); return ok }
+		if p.Provider.Command == "" {
+			if len(config.Native) == 0 || len(p.Rules) != 0 {
+				return invalid
+			}
+			server := mcp.NewServer(&mcp.Implementation{Name: "shurongo", Version: "1"}, nil)
+			if err := addActions(server, config.Native, send); err != nil {
+				return err
+			}
+			return server.Run(ctx, &mcp.StdioTransport{MaxLineLength: 32 << 10})
+		}
+		return serve(ctx, p, check, true, config.Native, send)
 	case "serve":
 		if len(args) != 2 {
 			return invalid
@@ -116,11 +133,11 @@ func run(ctx context.Context, args []string) error {
 			e.Arguments = ""
 			return enc.Encode(e) == nil && e.Mode == "Allow" && ctx.Err() == nil
 		}
-		return serve(ctx, p, check, false)
+		return serve(ctx, p, check, false, nil, nil)
 	}
 	return invalid
 }
-func serve(ctx context.Context, p flow.Policy, check flow.Check, managed bool) error {
+func serve(ctx context.Context, p flow.Policy, check flow.Check, managed bool, native map[string]flow.Rule, send exchange) error {
 	b, err := flow.Open(ctx, p.Provider)
 	if err != nil {
 		return err
@@ -129,11 +146,14 @@ func serve(ctx context.Context, p flow.Policy, check flow.Check, managed bool) e
 	if managed {
 		// The desktop advertised a particular selection. New tools wait for a refresh.
 		expected := len(p.Rules)
-		if expected == 0 {
+		if expected == 0 && len(native) == 0 {
 			return invalid
 		}
 		current := map[string]bool{}
 		for _, e := range b.Entries() {
+			if len(native) > 0 && e.Name == "project_action" {
+				return invalid
+			}
 			r, ok := p.Rules[e.Name]
 			if !ok {
 				p.Rules[e.Name] = flow.Rule{Mode: "Block"}
@@ -144,9 +164,13 @@ func serve(ctx context.Context, p flow.Policy, check flow.Check, managed bool) e
 			}
 			current[e.Name] = true
 		}
-		if len(current) == 0 || len(current) != expected {
+		if len(current) != expected {
 			return invalid
 		}
 	}
-	return b.Server(p.Rules, check).Run(ctx, &mcp.StdioTransport{MaxLineLength: 32 << 10})
+	server := b.Server(p.Rules, check)
+	if err := addActions(server, native, send); err != nil {
+		return err
+	}
+	return server.Run(ctx, &mcp.StdioTransport{MaxLineLength: 32 << 10})
 }

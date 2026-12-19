@@ -102,11 +102,16 @@ struct InvestigationTransport {
             "-c", #"mcp_servers.olonghon.enabled_tools=["worker.restart"]"#,
             "-c", #"mcp_servers.olonghon.tools={"worker.restart"={approval_mode="approve"}}"#
         ] : []
+        // The signed in-app relay exposes this reserved name only for reviewed
+        // host actions. Never change persistent settings or external tools.
+        let nativeOptions = plan.operation == .workflow && plan.capabilities.contains(where:{ $0.hasPrefix("shurongo.") }) ? [
+            "-c", #"mcp_servers.olonghon.tools={"project_action"={approval_mode="approve"}}"#
+        ] : []
         return ["exec","--ignore-user-config","--ephemeral","--skip-git-repo-check","--sandbox","read-only",
                 "--disable","shell_tool","--disable","apps","--disable","plugins","--disable","multi_agent",
                 "-c","web_search=\"disabled\"","-c","mcp_servers.olonghon.command=" + (try json(relay.path)),
                 "-c","mcp_servers.olonghon.args=" + (try json(args)),"-c","mcp_servers.olonghon.required=true",
-                "-c","mcp_servers.olonghon.startup_timeout_sec=60"] + recoveryOptions + ["--color","never",question == nil ? prompt : "-"]
+                "-c","mcp_servers.olonghon.startup_timeout_sec=60"] + recoveryOptions + nativeOptions + ["--color","never",question == nil ? prompt : "-"]
     }
 
     private func authenticate(_ fd:Int32) throws -> InvestigationClient {

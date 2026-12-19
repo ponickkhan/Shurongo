@@ -4,11 +4,49 @@ import AppKit
 // This entry is compiled only into the separate test app. It can bind
 // only the bundled disposable service, using isolated CLI config folders.
 extension ChatHost {
+    // Only synthetic loopback targets can be used by the dialog test build.
+    @MainActor static func testResources(_ root:URL,ports:[Int])throws {
+        let id = WorkspaceInvestigation.sampleID
+        guard var project = ProjectStore.shared.find(id),ports.count == 3,
+              ports.allSatisfy({ (1024...65535).contains($0) }) else { throw LabError.invalid }
+        let hosts = zip([SessionEnvironment.development,.staging,.production],ports).map { env,port in
+            Host(name:"North · "+env.rawValue,address:"investigator@127.0.0.1",port:String(port),
+                 keyPath:root.appendingPathComponent(env.rawValue).appendingPathComponent("identity").path,environment:env)
+        }
+        UserDefaults.standard.set(try JSONEncoder().encode(hosts),forKey:"savedHosts.v1")
+        project.terminals = [.local(path:"/tmp",studio:false)] + hosts.map { .ssh(.ssh($0)) }
+        try ProjectStore.shared.save(project)
+        let catalog = ResourceCatalog.load(id)
+        guard catalog.hosts.count == 3 else { throw LabError.invalid }
+        var policy = InvestigationPolicy()
+        policy.resources = ResourcePolicy(routes:Set(catalog.hosts.map(\.route)))
+        for kind in InvestigationClient.Kind.allCases { policy.save(id,kind) }
+        UserDefaults.standard.synchronize()
+        let aliases = Dictionary(uniqueKeysWithValues:catalog.hosts.map { ($0.env.rawValue,$0.alias) })
+        try JSONEncoder().encode(aliases).write(to:root.appendingPathComponent("aliases.json"))
+    }
+    static func clearResources()throws {
+        guard var project = ProjectStore.shared.find(WorkspaceInvestigation.sampleID) else { return }
+        project.terminals = [.local(path:"/tmp",studio:false)]
+        try ProjectStore.shared.save(project)
+        UserDefaults.standard.removeObject(forKey:"savedHosts.v1")
+        for kind in InvestigationClient.Kind.allCases {
+            UserDefaults.standard.removeObject(forKey:InvestigationPolicy.key(project.id,kind))
+        }
+        UserDefaults.standard.synchronize()
+    }
+
+
     static func fixture(_ root:URL,_ action:String)throws {
         guard root.path.hasPrefix(FileManager.default.temporaryDirectory.path) || root.path.contains("/build/chat-test."),
               root.lastPathComponent.hasPrefix("chat-test."),
               let id = WorkspaceInvestigation.sample(), let provider = ProjectProvider.selected(id),
               provider.Checksum.isEmpty else { throw LabError.invalid }
+        if action == "resources" {
+            try testResources(root,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:root.appendingPathComponent("ports.json"))))
+            return
+        }
+        if action == "remove" || action == "register" { try clearResources() }
         let home = root.appendingPathComponent("home")
         let tools = try provider.discover()
         for client in InvestigationClient.Kind.allCases {
@@ -67,7 +105,7 @@ extension ChatHost {
     static var setupChecked = false
     static var installationChecked = false
     static var prompts = 0
-    static let toolsOnly = ["--workspace-tools","--verify-tools-audit"].contains(CommandLine.arguments[1])
+    static let toolsOnly = ["--workspace-tools","--workspace-resources","--verify-tools-audit"].contains(CommandLine.arguments[1])
     static let mcpOnly = ["--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1])
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
         if toolsOnly {
@@ -116,7 +154,54 @@ extension ChatHost {
     }
     static var trial: Trial { cases[index] }
     static var deny: Bool { trial.outcome == "Denied" }
+    static func verifyResources() throws {
+        let server = Host(name:"web",address:"developer@fixture.invalid",keyPath:"/unread",environment:.development)
+        let link = ProjectLink.ssh(server)
+        let project = Project(name:"Synthetic",terminals:[.ssh(link),.ssh(link)])
+        func hosts(_ saved:Host)->[ResourceHost] {
+            ResourceCatalog.resolve(project,.init(hosts:[saved],files:[],tunnels:[])).hosts
+        }
+        guard let target = hosts(server).first else { throw LabError.invalid }
+        precondition(hosts(server).count == 1)
+        var drift = server
+        drift.environment = .production
+        precondition(hosts(drift).isEmpty)
+        drift = server
+        drift.address = "another.invalid"
+        precondition(hosts(drift).isEmpty)
+        let unknown = Host(address:"missing.invalid",keyPath:"/unread")
+        let missing = Project(name:"Unknown",terminals:[.ssh(.ssh(unknown))])
+        precondition(ResourceCatalog.resolve(missing,.init(hosts:[unknown],files:[],tunnels:[])).hosts.isEmpty)
+        precondition(ResourceCatalog.resolve(project,.init(hosts:[],files:[],tunnels:[])).hosts.isEmpty)
+        var rules = ResourcePolicy()
+        var policy = InvestigationPolicy()
+        let restart = ResourceBinding(target:target,action:.restart_failed)
+        precondition(policy[restart.tool] == .block)
+        rules.routes.insert(target.route)
+        policy.resources = rules
+        precondition(policy[restart.tool] == .ask)
+        precondition(rules[.production,.restart_failed] == .block)
+        precondition(rules[.development,.database_activity] == .allow && rules[.production,.database_activity] == .ask)
+        rules[.development,.restart_failed] = .allow
+        policy.resources = rules
+        precondition(policy[restart.tool] == .allow && rules[.production,.restart_failed] == .block)
+        for action in ResourceAction.allCases {
+            let b = ResourceBinding(target:target,action:action)
+            var args = ["target":target.alias,"action":action.rawValue]
+            if action.service { args["service"] = "sync" }
+            func serialize()throws -> String { String(decoding:try JSONEncoder().encode(args),as:UTF8.self) }
+            _ = try b.command(serialize())
+            args["environment"] = "development"
+            precondition((try? b.command(serialize())) == nil)
+            args["environment"] = nil
+            args["service"] = "other /etc"
+            precondition((try? b.command(serialize())) == nil)
+            precondition((try? b.filtered(Data("untrusted content".utf8))) == nil)
+        }
+        print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
+    }
     static func verifyRules() {
+        try! verifyResources()
         precondition(!InvestigationPlan.validQuestion(" \n") && !InvestigationPlan.validQuestion(String(repeating:"x",count:1001)))
         let id = UUID(), other = UUID()
         let mcpKey = ProjectMCP.key(id,.claude)
@@ -260,7 +345,7 @@ extension ChatHost {
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, ["--workspace-tools","--verify-tools-audit","--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
+        guard CommandLine.arguments.count == 3, ["--workspace-tools","--workspace-resources","--verify-tools-audit","--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
         if CommandLine.arguments[1].hasPrefix("--verify-") {
@@ -278,6 +363,7 @@ extension ChatHost {
             tabs = switcher.active
             return
         }
+        try! ChatHost.clearResources()
         verifyRules()
         for kind in InvestigationClient.Kind.allCases {
             let id = WorkspaceInvestigation.sampleID
@@ -288,8 +374,31 @@ extension ChatHost {
             UserDefaults.standard.removeObject(forKey:ChatLink.key(kind))
         }
         tabs = switcher.active
+        if CommandLine.arguments[1] == "--workspace-resources" {
+            try! ChatHost.testResources(output,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:output.appendingPathComponent("ports.json"))))
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { runResourceCheck() }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
     }
+    static func runResourceCheck() {
+        guard let tabs else { exit(3) }
+        let kind = InvestigationClient.Kind.allCases[index]
+        UserDefaults.standard.set(kind.rawValue,forKey:"olonghon.preferredClient")
+        tabs.selected = "Agents"
+        Task { @MainActor in
+            let id = WorkspaceInvestigation.sampleID
+            await ProjectDiscovery.shared.refresh(id)
+            try? await Task.sleep(for:.milliseconds(800))
+            let resources = ResourceCatalog.load(id)
+            guard let dev = resources.hosts.first(where:{ $0.env == .development }),
+                  let prod = resources.hosts.first(where:{ $0.env == .production }) else { exit(6) }
+            prompts = 0
+            WorkspaceInvestigation.shared.start(kind,in:tabs,includeAsk:true,operation:.workflow,
+                question:"Use project_action. Get uptime once on "+dev.alias+" and database_activity once on "+prod.alias+". Report both numbers. Do not make any other calls.")
+        }
+    }
+
     static func capture(_ name:String) {
         guard let view = tabs?.window?.contentView ?? NSApp.windows.first(where:{$0.isVisible && $0.frame.width > 800})?.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { return }
@@ -404,6 +513,13 @@ extension ChatHost {
         model.setMCP(true,project:id,client:.codex)
         await settle()
         print("PASS setup, each single agent, pause, both, removal and saved rules")
+        try! ChatHost.testResources(output,ports:[44011,44012,44013])
+        await ProjectDiscovery.shared.refresh(id)
+        await settle()
+        capture("action-permissions")
+        try! ChatHost.clearResources()
+        await ProjectDiscovery.shared.refresh(id)
+        await settle()
         captureCompactLayout(tabs)
     }
 
@@ -470,6 +586,21 @@ extension ChatHost {
         }
     }
     static func finished(_ row:InvestigationRecord, closed:Bool, cleaned:Bool) {
+        if CommandLine.arguments[1] == "--workspace-resources" {
+            let answer = WorkspaceInvestigation.shared.answer ?? ""
+            let ok = closed && cleaned && row.outcome == "Completed" && row.delivered == 2 && prompts == 1 &&
+                row.prompted?.first?.contains("production_") == true && answer.contains("731") && answer.contains("3")
+            print(ok ? "PASS" : "FAIL",row.client,"in-app actions",row.outcome,row.reads,"prompts",prompts)
+            fflush(stdout)
+            guard ok else { exit(11) }
+            index += 1
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                capture("results-"+row.client)
+                if index == 2 { try! ChatHost.clearResources(); exit(0) }
+                runResourceCheck()
+            }
+            return
+        }
         let mode = trial.outcome
         var ok = row.operation == trial.operation && row.outcome == mode && row.project == WorkspaceInvestigation.sampleID && row.client == trial.client.title
         if trial.name == "dynamic-revoke" {

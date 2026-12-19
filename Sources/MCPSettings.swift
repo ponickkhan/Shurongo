@@ -206,7 +206,7 @@ struct MCPSettings: View {
                 VStack(alignment:.leading,spacing:4) {
                     Text("Project tool server").fontWeight(.medium)
                     if let provider = ProjectProvider.selected(project.id) {
-                        Text(provider.Checksum.isEmpty ? "Disposable project service" : URL(fileURLWithPath:provider.Command).lastPathComponent).foregroundStyle(Ink.quiet).lineLimit(1)
+                        Text(provider.title).foregroundStyle(Ink.quiet).lineLimit(1)
                     } else { Text("No server connected").foregroundStyle(Ink.quiet) }
                 }
                 Spacer()

@@ -118,6 +118,18 @@ private struct InvestigationAudit: Decodable {
     func setPolicy(_ policy: InvestigationPolicy, project: UUID, client: InvestigationClient.Kind) {
         guard !busy else { return }
         let old = InvestigationPolicy.load(project,client)
+        if old.resources != policy.resources {
+            let change = AgentEvent(project:project,agent:client.title,policy:policy,operation:.workflow)
+            let before = old.resources ?? ResourcePolicy(), after = policy.resources ?? ResourcePolicy()
+            if before.routes != after.routes {
+                guard journal.append("Project SSH access · "+String(after.routes.count)+" hosts",change) else { return }
+            }
+            for env in SessionEnvironment.allCases {
+                for action in ResourceAction.allCases where before[env,action] != after[env,action] {
+                    guard journal.append(env.rawValue+" · "+action.label+" · "+before[env,action].rawValue+" → "+after[env,action].rawValue,change) else { return }
+                }
+            }
+        }
         for name in Set((old.tools ?? [:]).keys).union((policy.tools ?? [:]).keys).sorted() where old.tools?[name] != policy.tools?[name] {
             let change = AgentEvent(project:project,agent:client.title,policy:policy,operation:.workflow,previous:old.tools?[name]?.Mode ?? .ask)
             guard journal.append("\(name) · \(old.tools?[name]?.Mode.rawValue ?? "Ask") → \(policy.tools?[name]?.Mode.rawValue ?? "Ask")",change) else { return }
@@ -184,7 +196,10 @@ private struct InvestigationAudit: Decodable {
     private var valid: Bool {
         guard let tabs, let active, let currentClient, let plan, ProjectMCP.enabled(active.id,currentClient),
               InvestigationPolicy.load(active.id,currentClient) == plan.policy else { return false }
-        if plan.operation == .workflow, ProjectProvider.selected(active.id) != plan.inventory?.provider { return false }
+        if plan.operation == .workflow {
+            guard ProjectProvider.selected(active.id) == plan.inventory?.provider,
+                  ResourceCatalog.load(active.id) == plan.inventory?.catalog else { return false }
+        }
         return tabs.workspaceID == owner && tabs.isForeground && tabs.projectID == active.id &&
             tabs.projectStore.find(active.id) == active
     }
@@ -343,6 +358,9 @@ private struct InvestigationAudit: Decodable {
             if operation == .workflow {
                 DispatchQueue.main.sync {
                     self.workflowClosed = complete
+                    if let sent = self.dispatchedTool, sent.hasPrefix("shurongo.") {
+                        self.log("Check action outcome · " + sent,.failed)
+                    }
                     let result = self.declined ? "Denied" : !complete || self.workflowFailed || self.dispatchedTool != nil || self.pendingTool != nil ? "Tool session interrupted" :
                         self.reads.isEmpty ? "No tools used" : answer == nil ? "Answer unavailable" : "Completed"
                     self.finish(id,result,self.reads,nil,answer)
@@ -381,6 +399,10 @@ private struct InvestigationAudit: Decodable {
     }
 
     private func handleTool(_ event:WorkflowEvent,id:UUID,client:InvestigationClient,folder:URL)->Bool {
+        if event.Phase == "rejected" {
+            log("Blocked unavailable action or invalid input",.stopped)
+            return false
+        }
         guard id == runID, valid, canStop, let active, let plan, let expires, expires > Date(),
               !declined, !workflowFailed, let inventory = plan.inventory, let tool = inventory.tools.first(where:{ $0.Name == event.Name && $0.Digest == event.Digest }),
               plan.policy[tool].rawValue == event.Mode, plan.policy[tool] != .block else { return false }
@@ -399,8 +421,8 @@ private struct InvestigationAudit: Decodable {
                 connection = .approval
                 state = "Awaiting approval"
                 guard log("Asked for " + name) else { return false }
-                let details = "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
-                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name) else {
+                let details = tool.resource?.details(args) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
+                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:tool.resource?.action.label) else {
                     declined = true
                     log("Approval declined or expired",.stopped)
                     return false
