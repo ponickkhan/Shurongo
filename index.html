@@ -25,8 +25,8 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 </script>
 <!-- Keep the page styled even if secondary requests return an empty response. -->
 <style>
-:root{color-scheme:light;--paper:#fbfcfc;--surface:white;--ink:#13242b;--muted:#425760;--quiet:#526770;--line:#d8e3e3;--fill:#edf3f3;--blue:#086d64;--button:#06685f;--glass:#ffffffbd;--rim:#ffffffef;--sky:#e0eeef;--mist:#d8eee7;--shadow:0 25px 56px -18px #1c386441,0 3px 9px #14203e12}
-:root[data-theme=dark]{color-scheme:dark;--paper:#101619;--surface:#151e21;--ink:#f1f7f6;--muted:#bed0cf;--quiet:#a0b8b7;--line:#2e4042;--fill:#203033;--blue:#75dfc9;--button:#096b62;--glass:#1b2230bd;--rim:#ffffff21;--sky:#193139;--mist:#15352f;--shadow:0 28px 58px -14px #0009,0 3px 9px #0003}
+:root{color-scheme:light;--paper:#f6f8fb;--surface:white;--ink:#1b2638;--muted:#475972;--quiet:#55657c;--line:#d6dfe9;--fill:#e9eef5;--blue:#245ec1;--button:#215dca;--glass:#ffffffbd;--rim:#ffffffef;--sky:#bdcff1;--mist:#bdeded;--shadow:0 25px 56px -18px #1c386441,0 3px 9px #14203e12}
+:root[data-theme=dark]{color-scheme:dark;--paper:#10131b;--surface:#171c26;--ink:#f5f7fb;--muted:#bec9d9;--quiet:#a7b5c9;--line:#303a4b;--fill:#232c3b;--blue:#97bcff;--button:#285ecc;--glass:#1b2230bd;--rim:#ffffff21;--sky:#223e73;--mist:#143b46;--shadow:0 28px 58px -14px #0009,0 3px 9px #0003}
 *{box-sizing:border-box}
 body{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;letter-spacing:-.015em;color:var(--ink);background:var(--paper);margin:0;-webkit-font-smoothing:antialiased}
 button{font:inherit;letter-spacing:inherit;border:0;color:inherit;background:none;cursor:pointer;padding:0}
@@ -155,13 +155,6 @@ header.wrap{width:96%}.brand img{width:29px;height:29px}.brand{font-size:16px}.t
 #story{overflow-wrap:anywhere}
 
 /* Project walkthrough */
-header.glass{background:transparent;box-shadow:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;padding-inline:0}
-.intro:before{background:linear-gradient(180deg,transparent 30%,var(--sky) 78%,var(--mist));inset:0}
-.intro{padding-block:40px clamp(48px,6vw,90px)}
-h1{font-size:clamp(38px,5.55vw,79px);letter-spacing:-.055em}
-.lead p{max-width:720px}
-.actions>*{border-radius:11px}
-.hero-art{box-shadow:none;background:none;border:0;padding:0}
 .eyebrow{color:var(--blue);font-size:16px;font-weight:600}
 .agent-story h2{margin-top:12px}
 .summary{margin:18px 0 40px;font-size:clamp(17px,1.6vw,21px);max-width:70ch}
@@ -188,19 +181,15 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
  .stage{width:100%}.stage-label span:last-child{display:none}
 }
 @media(max-width:640px){
- .intro{padding-top:24px}.hero-art{width:94%}
  .scope{grid-template-columns:1fr;gap:20px;margin-top:30px}
  .summary{margin-bottom:23px}
  .steps{gap:0 10px}.steps button{padding:10px 0;line-height:1.35}
  .steps b:before{display:none}.steps b{font-size:14px}
  .steps span{font-size:13px}.stage-label{margin-top:12px}
- nav a[href="#new"]{display:inline}
- nav a.github{display:none}
 }
 .linking{margin:20px 0 16px}.linking p{max-width:75ch;margin-top:10px}
 .stage a{grid-template: minmax(0,1fr) / minmax(0,1fr)}
 #large{width:auto;max-width:100%;margin:auto}
-@media(max-width:365px){h1{font-size:34px}}
 </style>
 </head>
 <body id="top">
