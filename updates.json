@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.13",
-      "notes": "- Repair a missing SSH key, environment or project link directly in Agents without losing your question.\n- Check Laravel Horizon with a read-only process count when Supervisor denies access. A running master alone cannot confirm queue health.\n- Install publisher-signed updates directly in Shurongo, even if you installed with Homebrew. Beta 13 reads updates.json without a GitHub API request.\n- Read long questions without the text overlapping the result status.",
-      "bytes": 34197261
+      "tag": "v0.1.1-beta.14",
+      "notes": "- Monitor CPU, RAM, disk, network and processes on Linux over SSH. No server installation is needed.\n- In Agents, ask Codex or Claude Code for a fresh reading under your project rules. Follow up in separate tabs and save chats encrypted on your Mac.\n- Press ⌘K to find a snippet, fill in variables and preview the command and server. Insert it at the prompt and press Return to run.",
+      "bytes": 34785411
     }
   ]
 }

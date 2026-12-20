@@ -106,7 +106,7 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
 document.querySelectorAll('#watch,.replay').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal.showModal) return;
   event.preventDefault();
-  video.poster = asset('projects','png');
+  video.poster = asset('overview','png');
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
