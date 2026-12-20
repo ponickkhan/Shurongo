@@ -86,7 +86,7 @@ for mode in ["dark","light"] {
         let src = "preview.src.endsWith('\(feature)\(suffix).png')"
         expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
     }
-    for step in ["policy","approval","audit","agents"] {
+    for step in ["agents","horizon","audit","policy","approval","repair"] {
         _ = js("document.querySelector('[data-step=\(step)]').click()")
         expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
     }
@@ -97,7 +97,7 @@ for mode in ["dark","light"] {
     }
     expect("document.querySelector('#watch').href.endsWith('tour\(suffix).mp4') && document.querySelector('.replay').href.endsWith('tour\(suffix).mp4') && document.querySelector('#tour ol').children.length>0","workflow and text alternative")
     _ = js("document.querySelector('#watch').click()")
-    expect("modal.open && !video.hidden && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
+    expect("modal.open && !video.hidden && video.controls && !video.muted && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
     print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, agent walkthrough, seven gallery images, zoom and tour link")
 }
