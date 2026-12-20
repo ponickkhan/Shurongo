@@ -9,6 +9,23 @@ struct AgentTurn: Codable, Identifiable {
     let question: String
     let answer: String?
     let record: InvestigationRecord
+
+    var sourceTitle: String {
+        if record.outcome == "Discussion only" { return "From chat · No live check" }
+        guard record.outcome == "Completed" else { return record.outcome }
+        guard record.reads.count == 1, let name = record.reads.first else {
+            return record.reads.isEmpty ? record.outcome : "\(record.reads.count) tool results"
+        }
+        let parts = name.split(separator:".",omittingEmptySubsequences:false)
+        guard parts.count == 3, parts[0] == "shurongo",
+              let action = ResourceAction(rawValue:String(parts[2])) else { return "Tool result" }
+        let host = parts[1].split(separator:"_",omittingEmptySubsequences:false)
+        guard host.count == 2, host[1].count == 10, host[1].allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let environment = SessionEnvironment.allCases.first(where:{ $0.rawValue.lowercased() == host[0] })
+        else { return "Tool result" }
+        // The process fallback can succeed even when Supervisor denies status.
+        return environment.rawValue + " · " + (action == .horizon_status ? "Horizon status" : action.label)
+    }
 }
 
 struct AgentChat: Codable, Identifiable {
@@ -20,20 +37,37 @@ struct AgentChat: Codable, Identifiable {
     var label: String { title.isEmpty ? "New chat" : title }
     var number: String { String(id.uuidString.prefix(6)) }
 
+    var requestCount: String { turns.count == 1 ? "1 request" : "\(turns.count) requests" }
+
+    func matchingTurn(_ query:String) -> AgentTurn? {
+        guard !query.isEmpty else { return nil }
+        return turns.last { $0.question.localizedCaseInsensitiveContains(query) ||
+            ($0.answer?.localizedCaseInsensitiveContains(query) ?? false) }
+    }
+
+    struct Exchange: Codable, Equatable {
+        let mode, at, question, answer: String
+    }
+
     // No history in argv, no tool output, and no history from unsuccessful runs.
-    func context() -> String {
-        var recent = [[String:String]]()
+    func exchanges() -> [Exchange] {
+        var recent = [Exchange]()
         let clock = ISO8601DateFormatter()
         for turn in turns.reversed() {
             guard turn.record.project == project, turn.record.client == client,
                   ["Completed","Discussion only"].contains(turn.record.outcome), turn.record.auditClosed == true,
                   let answer = turn.answer else { continue }
-            let pair = ["mode":turn.record.outcome,"at":clock.string(from:turn.record.date),"question":turn.question,"answer":String(answer.prefix(1600))]
+            let pair = Exchange(mode:turn.record.outcome, at:clock.string(from:turn.record.date), question:turn.question, answer:String(answer.prefix(1600)))
             let proposed = [pair] + recent
             guard let raw = try? JSONEncoder().encode(proposed), raw.count <= 12000 else { break }
             recent = proposed
             if recent.count == 8 { break }
         }
+        return recent
+    }
+
+    func context() -> String {
+        let recent = exchanges()
         guard !recent.isEmpty, let data = try? JSONEncoder().encode(recent) else { return "" }
         return String(decoding:data,as:UTF8.self)
     }
@@ -114,6 +148,23 @@ struct AgentChatVault {
     func list(_ scope:Scope) -> [AgentChat] {
         threads.values.filter{$0.project==scope.project && $0.client==scope.client}
             .sorted{($0.turns.last?.record.date ?? .distantPast)>($1.turns.last?.record.date ?? .distantPast)}
+    }
+    func history(_ scope:Scope, savedOnly:Bool = false, query:String = "") -> [AgentChat] {
+        list(scope).filter { chat in
+            let stored = saved.contains(chat.id)
+            guard (!savedOnly || stored),
+                  stored || !chat.turns.isEmpty || !(drafts[chat.id] ?? "").isEmpty else { return false }
+            return query.isEmpty || chat.label.localizedCaseInsensitiveContains(query) || chat.matchingTurn(query) != nil
+        }
+    }
+    func reopen(_ id:UUID, in scope:Scope) {
+        guard let chat=threads[id],chat.project==scope.project,chat.client==scope.client else { return }
+        let previous=current(scope)
+        select(id)
+        if let previous,previous.id != id,previous.turns.isEmpty,previous.title.isEmpty,
+           !saved.contains(previous.id),(drafts[previous.id] ?? "").isEmpty {
+            close(previous.id)
+        }
     }
     func tabs(_ s:Scope) -> [AgentChat] {
         open.compactMap { threads[$0] }.filter { $0.project==s.project && $0.client==s.client }

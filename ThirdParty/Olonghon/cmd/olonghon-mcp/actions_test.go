@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEnvironmentDispatch(t *testing.T) {
@@ -206,6 +207,22 @@ func TestReadEnvelopes(t *testing.T) {
 	} {
 		if _, ok := actionRule([]byte(test.input), rules); ok != test.allowed {
 			t.Fatalf("bad envelope decision %q", test.input)
+		}
+	}
+}
+
+func TestHostLimit(t *testing.T) {
+	if d, err := hostLimit(nil); err != nil || d != 5*time.Minute {
+		t.Fatal("missing limit must keep the previous default")
+	}
+	for _, n := range []int{1, 5, 10, 15} {
+		if d, err := hostLimit(&n); err != nil || d != time.Duration(n)*time.Minute {
+			t.Fatalf("wrong host deadline for %d", n)
+		}
+	}
+	for _, n := range []int{-1, 0, 2, 16, 999999} {
+		if _, err := hostLimit(&n); err == nil {
+			t.Fatalf("unexpected limit accepted: %d", n)
 		}
 	}
 }

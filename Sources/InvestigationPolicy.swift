@@ -124,7 +124,19 @@ enum AgentOperation: String, Codable, CaseIterable {
     }
 }
 
+enum ToolAccessLimit: Int, CaseIterable {
+    case one = 1, five = 5, ten = 10, fifteen = 15
+    var seconds: TimeInterval { TimeInterval(rawValue * 60) }
+    static func key(_ project: UUID, _ client: InvestigationClient.Kind) -> String {
+        "agents.toolAccessMinutes.\(project.uuidString).\(client.rawValue)"
+    }
+    static func load(_ project: UUID, _ client: InvestigationClient.Kind, defaults:UserDefaults = .standard) -> Self {
+        Self(rawValue:defaults.integer(forKey:key(project,client))) ?? .five
+    }
+}
+
 struct InvestigationPlan {
+    let accessLimit:ToolAccessLimit
     let inventory:ProjectInventory?
     let operation: AgentOperation
     let policy: InvestigationPolicy
@@ -132,7 +144,8 @@ struct InvestigationPlan {
     let extra: [DiagnosticSource]
     let sources: [DiagnosticSource]
 
-    init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation, inventory:ProjectInventory? = nil) {
+    init(_ policy: InvestigationPolicy, includeAsk: Bool, operation: AgentOperation = .investigation, inventory:ProjectInventory? = nil, accessLimit:ToolAccessLimit = .five) {
+        self.accessLimit = operation == .workflow ? accessLimit : .five
         self.inventory = inventory
         self.operation = operation
         self.policy = policy
@@ -153,7 +166,7 @@ struct InvestigationPlan {
         return sources.map(\.rawValue)
     }
     var budget: String {
-        if operation == .workflow { return "Up to 24 calls · 5 min" }
+        if operation == .workflow { return "Up to 24 calls · \(accessLimit.rawValue) min" }
         if operation == .recovery { return "1 restart · 2 health checks · 5 min" }
         let n = sources.count
         return "\(n) \(n == 1 ? "read" : "reads") · \(n) KiB · 5 min"

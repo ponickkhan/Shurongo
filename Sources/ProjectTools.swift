@@ -159,8 +159,8 @@ struct WorkflowEvent:Decodable {
 extension InvestigationLab {
     // MCP and the host decision stream never share a descriptor.
     static func workflow(_ inventory:ProjectInventory, rules:[String:ToolRule], client:InvestigationClient,
-                         transport:Int32?, gate:SessionGate, decide:(WorkflowEvent)->Bool) throws {
-        struct Config:Encodable { let Provider:ProjectProvider; let Rules:[String:ToolRule]; let Native:[String:ToolRule] }
+                         transport:Int32?, gate:SessionGate, accessLimit:ToolAccessLimit = .five, decide:(WorkflowEvent)->Bool) throws {
+        struct Config:Encodable { let Provider:ProjectProvider; let Rules:[String:ToolRule]; let Native:[String:ToolRule]; let AccessMinutes:Int? }
         struct Reply:Encodable { let ID:Int; let Approved:Bool; var Value:String? }
         guard gate.live, !rules.isEmpty, try client.revalidate() else { throw LabError.client }
         var pair = [Int32](repeating:-1,count:2)
@@ -186,7 +186,7 @@ extension InvestigationLab {
         }
         let native = rules.filter { $0.key.hasPrefix("shurongo.") }
         let bindings = Dictionary(uniqueKeysWithValues:inventory.tools.compactMap { $0.resource.map { ($0.name,$0) } })
-        try send(Config(Provider:inventory.provider,Rules:rules.filter { native[$0.key] == nil },Native:native))
+        try send(Config(Provider:inventory.provider,Rules:rules.filter { native[$0.key] == nil },Native:native,AccessMinutes:transport == nil ? nil : accessLimit.rawValue))
         let initialLink = transport == nil ? ChatLink.current(client.kind) : nil
         let expectedPolicy = InvestigationPolicy.load(inventory.project,client.kind)
         var pending:(String,String)?

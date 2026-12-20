@@ -46,6 +46,34 @@ struct AgentsShortcut: View {
     }
 }
 
+private struct RequestLimitMenu:View {
+    let client:InvestigationClient.Kind
+    @AppStorage private var minutes:Int
+
+    init(project:UUID,client:InvestigationClient.Kind) {
+        self.client=client
+        _minutes=AppStorage(wrappedValue:5,ToolAccessLimit.key(project,client))
+    }
+
+    var body:some View {
+        let limit=ToolAccessLimit(rawValue:minutes) ?? .five
+        Menu {
+            Text("Tool access per request")
+            Picker("Time limit",selection:Binding(get:{limit},set:{minutes=$0.rawValue})) {
+                ForEach(ToolAccessLimit.allCases,id:\.self) { value in
+                    Text(value == .one ? "1 minute" : "\(value.rawValue) minutes").tag(value)
+                }
+            }.pickerStyle(.inline).labelsHidden()
+            Divider()
+            Text("Future \(client.title) requests in this project")
+            Text("Chat history stays available")
+        } label:{
+            Label("\(limit.rawValue) min tool access",systemImage:"timer")
+        }.menuStyle(.borderlessButton).fixedSize()
+            .help("Maximum tool access for each new message in this project. This does not change active requests or close your chat.")
+    }
+}
+
 struct AgentsPage: View {
     let item: Project
     @EnvironmentObject private var tabs: Tabs
@@ -145,7 +173,11 @@ struct AgentsPage: View {
                 }
                 Rectangle().fill(Ink.line).frame(width:1,height:13)
                 #endif
-                Label("5 min per request",systemImage:"timer")
+                if workflow {
+                    RequestLimitMenu(project:item.id,client:client).id(scope)
+                } else {
+                    Label("5 min tool access",systemImage:"timer")
+                }
                 if workflow {
                     Button { inspecting.toggle() } label:{
                         Label("Access",systemImage:"sidebar.right")
@@ -566,7 +598,7 @@ struct AgentsPage: View {
     }
 }
 
-private extension InvestigationRecord {
+extension InvestigationRecord {
     // Earlier previews required a closed audit for these two outcomes,
     // but did not persist the closure flag separately.
     var confirmedClosed: Bool { auditClosed ?? (outcome == "Completed" || outcome == "Revoked") }

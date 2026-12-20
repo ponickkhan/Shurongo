@@ -27,6 +27,20 @@ func main() {
 
 var invalid = errors.New("invalid session")
 
+// Only the local parent supplies this value, never a tool argument.
+// Older hosts omit the field and retain their five-minute cap.
+func hostLimit(minutes *int) (time.Duration, error) {
+	if minutes == nil {
+		return 5 * time.Minute, nil
+	}
+	switch *minutes {
+	case 1, 5, 10, 15:
+		return time.Duration(*minutes) * time.Minute, nil
+	default:
+		return 0, invalid
+	}
+}
+
 func run(ctx context.Context, args []string) error {
 	if len(args) < 1 {
 		return invalid
@@ -49,13 +63,7 @@ func run(ctx context.Context, args []string) error {
 	case "host", "chat":
 		// A chat may remain idle for hours. Its signed host checks current
 		// permission before every request, dispatch and result.
-		var stop context.CancelFunc
-		if args[0] == "chat" {
-			ctx, stop = context.WithCancel(ctx)
-		} else {
-			ctx, stop = context.WithTimeout(ctx, 5*time.Minute)
-		}
-		defer stop()
+		started := time.Now()
 		f := os.NewFile(3, "parent")
 		if f == nil {
 			return invalid
@@ -71,11 +79,26 @@ func run(ctx context.Context, args []string) error {
 		conn.SetDeadline(time.Now().Add(8 * time.Second))
 		var config struct {
 			flow.Policy
-			Native map[string]flow.Rule
+			Native        map[string]flow.Rule
+			AccessMinutes *int
 		}
 		if dec.Decode(&config) != nil {
 			return invalid
 		}
+		var stop context.CancelFunc
+		if args[0] == "chat" {
+			if config.AccessMinutes != nil {
+				return invalid
+			}
+			ctx, stop = context.WithCancel(ctx)
+		} else {
+			limit, err := hostLimit(config.AccessMinutes)
+			if err != nil {
+				return err
+			}
+			ctx, stop = context.WithDeadline(ctx, started.Add(limit))
+		}
+		defer stop()
 		p = config.Policy
 		enc := json.NewEncoder(conn)
 		var seq int

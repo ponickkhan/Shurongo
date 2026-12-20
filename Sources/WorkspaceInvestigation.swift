@@ -260,7 +260,9 @@ private struct InvestigationAudit: Decodable {
         guard !busy, tabs.isForeground, let project = tabs.projectStore.find(tabs.projectID) else { return }
         let inventory = operation == .workflow ? ProjectDiscovery.shared.inventories[project.id] : nil
         guard operation != .workflow || (inventory != nil && inventory?.provider == ProjectProvider.selected(project.id)) else { return }
-        let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk,operation:operation,inventory:inventory)
+        // Snapshot once. Changing the menu must never extend an existing session.
+        let limit:ToolAccessLimit = chatID == nil ? .five : .load(project.id,kind)
+        let plan = InvestigationPlan(.load(project.id,kind),includeAsk:includeAsk,operation:operation,inventory:inventory,accessLimit:limit)
         workflowBytes = 0
         pendingTool = nil
         dispatchedTool = nil
@@ -339,14 +341,14 @@ private struct InvestigationAudit: Decodable {
                     guard self.valid, gate.live, (try? client.revalidate()) == true else { return false }
                     let basis = operation == .custom || operation == .workflow ? "Check each tool on request" : plan.extra.isEmpty ? "Project rules · no prompt" : "Approved once"
                     guard self.log(basis + " · " + plan.budget,.success) else { return false }
-                    self.expires = Date().addingTimeInterval(300)
+                    self.expires = Date().addingTimeInterval(plan.accessLimit.seconds)
                     self.connection = .starting
                     self.state = operation == .workflow ? "Selecting project tools…" : operation == .custom ? "Choosing lab tools…" : "Preparing access"
                     return true
                 }
                 if accepted, let inventory {
                     outcome = "Tool session interrupted"
-                    try InvestigationLab.workflow(inventory,rules:inventory.selection(plan.policy),client:client,transport:fd,gate:gate) { event in
+                    try InvestigationLab.workflow(inventory,rules:inventory.selection(plan.policy),client:client,transport:fd,gate:gate,accessLimit:plan.accessLimit) { event in
                         DispatchQueue.main.sync {
                             self.handleTool(event,id:id,client:client,folder:runner.root)
                         }

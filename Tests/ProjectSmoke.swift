@@ -750,6 +750,21 @@ import CryptoKit
         let secret=SymmetricKey(size:.bits256)
         let vault=AgentChatVault(root:directory,key:{secret})
         defer {try? FileManager.default.removeItem(at:directory)}
+        let suite="test.request-limits."+UUID().uuidString
+        let defaults=UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let project=UUID(), key=ToolAccessLimit.key(project,.codex)
+        precondition(ToolAccessLimit.load(project,.codex,defaults:defaults) == .five)
+        defaults.set(10,forKey:key)
+        let snapshot=InvestigationPlan(InvestigationPolicy(),includeAsk:true,operation:.workflow,
+                                       accessLimit:.load(project,.codex,defaults:defaults))
+        precondition(ToolAccessLimit.load(project,.claude,defaults:defaults) == .five)
+        precondition(ToolAccessLimit.load(UUID(),.codex,defaults:defaults) == .five)
+        defaults.set(999,forKey:key)
+        precondition(ToolAccessLimit.load(project,.codex,defaults:defaults) == .five)
+        precondition(snapshot.accessLimit.seconds==600 && snapshot.budget=="Up to 24 calls · 10 min")
+        precondition(InvestigationPlan(InvestigationPolicy(),includeAsk:true,operation:.recovery,accessLimit:.fifteen).accessLimit == .five)
+        print("PASS per-project access limits, client isolation, default, immutable active budget and lab cap")
         let chats=AgentChats(vault:vault)
         let scope=AgentChats.Scope(project:UUID(),client:"Codex")
         let other=AgentChats.Scope(project:scope.project,client:"Claude Code")
@@ -759,15 +774,31 @@ import CryptoKit
         chats.create(scope)
         let empty=chats.current(scope)!.id
         precondition(chats.drafts[empty]==nil && chats.drafts[id]=="Private draft")
-        func turn(_ name:String,closed:Bool=true,outcome:String="Completed")->AgentTurn {
+        func turn(_ name:String,closed:Bool=true,outcome:String="Completed",tool:String="count",answer:String="private answer")->AgentTurn {
             let record=InvestigationRecord(id:UUID(),project:scope.project,date:Date(),client:"Codex",outcome:outcome,
-                reads:["count"],delivered:1,bytes:4,auditClosed:closed,requested:["count"],prompted:[],operation:.workflow,workerStarts:nil)
-            return AgentTurn(question:name,answer:"private answer",record:record)
+                reads:[tool],delivered:1,bytes:4,auditClosed:closed,requested:[tool],prompted:[],operation:.workflow,workerStarts:nil)
+            return AgentTurn(question:name,answer:answer,record:record)
         }
+        let horizon="shurongo.production_75b4dba119.horizon_status"
+        precondition(turn("check",tool:horizon).sourceTitle=="Production · Horizon status")
+        precondition(turn("check",tool:"other.production_75b4dba119.horizon_status").sourceTitle=="Tool result")
+        precondition(turn("check",tool:"shurongo.production_invalid.disk").sourceTitle=="Tool result")
+        precondition(turn("check",outcome:"Denied",tool:horizon).sourceTitle=="Denied")
+        precondition(turn("check",outcome:"Discussion only").sourceTitle=="From chat · No live check")
+        var sample=AgentChat(id:UUID(),project:scope.project,client:scope.client,title:"")
+        sample.turns=[turn("recent",outcome:"Discussion only",answer:String(repeating:"é",count:2400))]
+        precondition(sample.requestCount=="1 request" && sample.exchanges().first?.answer.count==1600)
+        precondition(sample.context().utf8.count<=12000)
+        let foreign=AgentChat(id:UUID(),project:scope.project,client:other.client,title:"",turns:sample.turns)
+        precondition(foreign.exchanges().isEmpty)
+        precondition(chats.history(scope).map(\.id)==[id] && chats.history(scope,savedOnly:true).isEmpty)
         for n in 0..<10 {chats.finish(id,turn("observation-\(n)"))}
         chats.finish(id,turn("unverified",closed:false))
         chats.finish(id,turn("denied",outcome:"Denied"))
         let context=chats.threads[id]!.context()
+        let preview=chats.threads[id]!.exchanges()
+        let sent=try JSONDecoder().decode([AgentChat.Exchange].self,from:Data(context.utf8))
+        precondition(preview==sent && preview.count==8)
         precondition(!context.contains("observation-1") && context.contains("observation-2") && context.contains("observation-9"))
         precondition(!context.contains("unverified") && !context.contains("denied") && context.utf8.count<=12000)
         precondition(!FileManager.default.fileExists(atPath:directory.path))
@@ -785,6 +816,20 @@ import CryptoKit
         restored.prepare(scope)
         precondition(restored.threads[id]?.title=="Private issue" && restored.threads[id]?.turns.count==12)
         precondition(restored.list(other).count==1 && restored.drafts.isEmpty && restored.threads[empty]==nil)
+        let savedChats=restored.history(scope,savedOnly:true,query:"PRIVATE ANSWER")
+        precondition(savedChats.map(\.id)==[id] && savedChats[0].requestCount=="12 requests")
+        precondition(savedChats[0].matchingTurn("OBSERVATION-7")?.question=="observation-7")
+        precondition(restored.history(other,query:"Private").isEmpty)
+        restored.reopen(id,in:other)
+        precondition(restored.current(other)?.id != id)
+        restored.reopen(id,in:scope)
+        precondition(restored.tabs(scope).map(\.id)==[id])
+        restored.create(scope)
+        let draftID=restored.current(scope)!.id
+        restored.drafts[draftID]="work in progress"
+        restored.reopen(id,in:scope)
+        precondition(restored.tabs(scope).count==2 && restored.drafts[draftID]=="work in progress")
+        print("PASS source labels, scoped history, matching exchanges, draft-safe reopen and follow-up preview")
         var damaged=raw
         damaged[0] ^= 1
         try damaged.write(to:file)
