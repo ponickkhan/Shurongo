@@ -22,6 +22,8 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 
 Choose **Shurongo → Check for Updates** and then **Update Now**. Shurongo verifies the signed download. Finish transfers, stop tunnels and save your work before choosing **Install & Restart**.
 
+If Beta 12 restarts without updating, quit Shurongo, run `brew update` to fetch the corrected tap, then run `brew upgrade --cask ponickkhan/tap/shurongo`. Starting with Beta 13, the in-app updater works independently of Homebrew.
+
 The Homebrew receipt may still show the version originally installed. Use **About Shurongo** to check the running version.
 
 ## Remove
