@@ -26,16 +26,25 @@ The publisher packages the public Ed25519 key shipped in Beta 9 and 9.1. It neve
 
 Keep using the publishing Mac and its original login Keychain. Losing the key requires a manual update to establish a new trust anchor for direct downloads. No private signing key goes into Git, artifacts or a shell argument. This signature is independent of Developer ID and notarization.
 
-The publisher tests, builds both CPU architectures concurrently, checks the package and runs the sharing smoke test against a disposable loopback relay. It signs the final ZIP, creates a compressed DMG with an Applications link and verifies all five public assets before updating the cask and Pages. It never force-pushes. Repeating the command reuses a matching archive after validating the source fingerprint, signing key and package checksum. Keep the build cache and original release ZIP and DMG until publishing finishes. Never replace a public asset with a different build of the same version.
+The publisher tests, builds both CPU architectures concurrently, checks the package and runs the sharing smoke test against a disposable loopback relay. It signs the final ZIP, creates a compressed DMG with an Applications link and verifies all five public assets before publishing the website and update feed, followed by the Homebrew tap. It never force-pushes. Repeating the command reuses a matching archive after validating the source fingerprint, signing key and package checksum. Keep the build cache and original release ZIP and DMG until publishing finishes. Never replace a public asset with a different build of the same version.
 
 Production notarization remains optional. Set SHURONGO_SIGN_IDENTITY and SHURONGO_NOTARY_PROFILE only with a valid Developer ID certificate and configured notary profile. Update the signing disclosures in the release notes and website accordingly.
 
 Before distribution, test SSH, SFTP, S3, live sharing, Keychain prompts, upgrade and relaunch on clean Macs with test data. Review the manifest, Git diff, archived contents and licenses. Pattern scans cannot prove an archive is free of secrets.
 
+## Independent app updates
+
+The publisher generates `updates.json` at the root of the Pages site after verifying the public downloads. Schema 1 keeps the latest stable release and latest beta. Each entry includes `tag`, plain display input in `notes` and optional ZIP size in `bytes`. The publisher retains the other channel from the previous feed and rejects a version regression within a channel. Keep this file when editing Pages separately.
+
+Run `bash publish.sh --check` to preview the current entry in `build/site-preview/updates.json`. Run `python3 -I Tests/UpdateIntegration.py` from a macOS desktop to test download, verification, replacement and relaunch for direct and Homebrew-style installs. The test uses a disposable signing key and two temporary app bundles with a separate identifier. Only the test copies of the Swift sources use loopback URLs. It does not require GitHub or Homebrew.
+
+A user coming from Beta 12 must first install a release containing the new updater. The previous app still uses its original discovery and install logic. Keep the release assets, signatures and cask available for this transition.
+
 ## Homebrew 7 release checklist
 
 Edit the [cask template](../scripts/homebrew/Casks/shurongo.rb) and [tap README](../scripts/homebrew/README.md) together. The publisher fills in the release version, universal ZIP SHA-256 and release notes link after verifying the assets. A DMG has a different checksum.
 
+- Keep `auto_updates true` so Homebrew recognizes that Shurongo can update itself. Check the actual app version in About after an in-app update.
 - Use `depends_on macos: :sonoma` for macOS 14 or later. Homebrew 7 deprecates string comparisons such as `">= :sonoma"` and the `verified:` URL parameter.
 - Remove Ruby `preflight`, `postflight`, `uninstall_preflight` and `uninstall_postflight` blocks. Shurongo needs only the `app` artifact. For other requirements, review the [declarative steps in the Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).
 - Preserve Gatekeeper checks. Explain the macOS Open Anyway flow for verified copies and the ZIP signature check.

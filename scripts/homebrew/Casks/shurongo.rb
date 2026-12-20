@@ -7,6 +7,7 @@ cask "shurongo" do
   desc "SSH client with SFTP, Amazon S3 and port forwarding"
   homepage "https://ponickkhan.github.io/Shurongo/"
 
+  auto_updates true
   depends_on macos: :sonoma
 
   app "Shurongo.app"

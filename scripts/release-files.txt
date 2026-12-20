@@ -131,6 +131,7 @@ Tests/Smoke.swift
 Tests/StorageSmoke.swift
 Tests/TerminalViewport.js
 Tests/TunnelSmoke.swift
+Tests/UpdateIntegration.py
 Tests/UpdateSmoke.swift
 ThirdParty/Olonghon/LICENSE
 ThirdParty/Olonghon/README.md
@@ -184,6 +185,7 @@ scripts/release.sh
 scripts/share-helper-check.sh
 scripts/share-helper.sh
 scripts/site.sh
+scripts/update_feed.py
 scripts/workspace-build.sh
 scripts/workspace-test.sh
 site/account-light.png

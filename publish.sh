@@ -144,12 +144,13 @@ with tempfile.TemporaryDirectory() as work:
     run('swift','Tests/SitePreview.swift',pages,label='Checking light and dark layouts')
     note('✓ Source audit, both themes, screenshots and download links')
     if sys.argv[1:]:
+        run('python3','scripts/update_feed.py',tag,pages/'updates.json')
         preview=root/'build/site-preview'
         if preview.exists(): shutil.move(preview,tmp/'previous-preview')
         shutil.copytree(pages,preview)
         print(f'\nLocal checks passed in {elapsed(start)}. No network or Keychain access.')
         sys.exit(0)
-    for name in [repo,tap]: run('gh','api','repos/'+name,'--jq','.html_url',label='Checking GitHub access')
+    run('gh','api','repos/'+repo,'--jq','.html_url',label='Checking GitHub access')
     remote=git('ls-remote','origin','refs/tags/'+tag)
     require(not remote or remote.split()[0]==commit,'Tag already belongs to a different commit. Bump the version.')
     step(2,'Check signing permissions and prepare the universal build')
@@ -215,9 +216,9 @@ with tempfile.TemporaryDirectory() as work:
     require(git('rev-parse',tag)==commit,'Local tag mismatch.')
     run('git','push','--atomic','origin',commit+':refs/heads/main','refs/tags/'+tag)
     if sp.run(['gh','release','view',tag,'-R',repo],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
-        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag','--prerelease','--latest=false','--title',title+' for macOS','--notes-file',tmp/'notes')
+        run('gh','release','create',tag,*assets,'-R',repo,'--verify-tag',*(['--prerelease','--latest=false'] if '-beta.' in tag else []),'--title',title+' for macOS','--notes-file',tmp/'notes')
     status=json.loads(get('gh','release','view',tag,'-R',repo,'--json','isDraft,isPrerelease,assets'))
-    require(status['isPrerelease'] and not status['isDraft'],'Check the prerelease status on GitHub before retrying.')
+    require(status['isPrerelease'] == ('-beta.' in tag) and not status['isDraft'],'Check the prerelease status on GitHub before retrying.')
     existing={asset['name'] for asset in status['assets']}
     missing=[file for file in assets if file.name not in existing]
     if missing:
@@ -227,7 +228,17 @@ with tempfile.TemporaryDirectory() as work:
         run('curl','-fsSL','--retry','3','--retry-all-errors','--connect-timeout','20','--max-time','600','--proto','=https',base+'/releases/download/'+tag+'/'+asset.name,'-o',tmp/asset.name,label='Checking '+asset.name)
         require(digest(asset)==digest(tmp/asset.name),'Download mismatch. Tap unchanged.')
     note('✓ All five public files match the local release')
-    step(5,'Update the Homebrew tap')
+    step(5,'Publish the website and in-app update feed')
+    checkout=tmp/'web'
+    run('git','clone','--quiet','--depth','1','-b','gh-pages',base+'.git',checkout)
+    run('python3','scripts/update_feed.py',tag,pages/'updates.json','--archive',archive,'--previous',checkout/'updates.json')
+    for obsolete in ['picker.png','preview.js']:
+        if (checkout/obsolete).exists(): run('git','rm','--',obsolete,cwd=checkout)
+    for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
+    commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
+    run('git','push','origin','HEAD:gh-pages',cwd=checkout)
+    run('bash','scripts/github-about.sh','--apply',label='Checking GitHub About, website and topics')
+    step(6,'Update the Homebrew tap')
     checkout=tmp/'tap'
     run('git','clone','--quiet','--depth','1','https://github.com/'+tap+'.git',checkout)
     cask=checkout/'Casks/shurongo.rb'
@@ -241,15 +252,6 @@ with tempfile.TemporaryDirectory() as work:
     run('ruby','-c',cask)
     commit_files(checkout,['Casks/shurongo.rb','README.md'],'Update Shurongo to '+version)
     run('git','push','origin','HEAD:main',cwd=checkout)
-    step(6,'Publish the website and update GitHub About')
-    checkout=tmp/'web'
-    run('git','clone','--quiet','--depth','1','-b','gh-pages',base+'.git',checkout)
-    for obsolete in ['picker.png','preview.js']:
-        if (checkout/obsolete).exists(): run('git','rm','--',obsolete,cwd=checkout)
-    for f in pages.iterdir(): shutil.copyfile(f,checkout/f.name)
-    commit_files(checkout,[f.name for f in pages.iterdir()],'Publish Shurongo '+version)
-    run('git','push','origin','HEAD:gh-pages',cwd=checkout)
-    run('bash','scripts/github-about.sh','--apply',label='Checking GitHub About, website and topics')
     # Check the actual URLs visitors receive, including both theme variants.
     from concurrent.futures import ThreadPoolExecutor
     waiting={p.name:digest(p) for p in pages.iterdir() if p.name!='.nojekyll'}

@@ -79,7 +79,7 @@ MySQL checks read a single bounded packet from the configured loopback listener.
 
 ## Update checks
 
-By default, the active app checks the public Shurongo releases feed on api.github.com once a day and retries failed checks with increasing delays. GitHub receives normal network metadata such as your IP address. The app compares versions locally and sends no host list, activity history, keys or account credentials. Local preferences store check and retry times, the available version, release highlights, package size, and reminder and skip choices. Disable automatic requests in **Shurongo → Check for Updates**. Download and installation are manual.
+By default, the active app checks the public [Shurongo release list](https://ponickkhan.github.io/Shurongo/updates.json) on GitHub Pages once a day and retries failed checks with increasing delays. GitHub receives normal network metadata such as your IP address. The app compares versions locally and sends no host list, activity history, keys or account credentials. Local preferences store check and retry times, the available version, release highlights, package size, and reminder and skip choices. Disable automatic requests in **Shurongo → Check for Updates**. Download and installation are manual.
 
 ## Reporting issues
 
@@ -93,8 +93,10 @@ SFTP and S3 downloads use the listed file size as a ceiling. For a missing size 
 
 ## Installing app updates
 
-In-app updates require approval. Shurongo uses the installed Ed25519 public key to check a signature covering the release tag and ZIP digest. Direct installations verify the ZIP again in the helper and extract the verified bytes immediately before replacing the app.
+In-app updates require approval. The HTTPS feed provides release tags, display notes and optional archive sizes. It cannot select a download host, supply a signing key or run code. A stale or compromised feed can hide an update or present misleading notes. Shurongo constructs package and signature URLs from validated tags on its fixed GitHub Releases path.
 
-For in-app Homebrew upgrades, Shurongo checks the cached ZIP against the publisher signature and the cask URL, version and SHA-256. The helper repeats those checks before invoking Homebrew. Homebrew still controls cask execution and installation. A standalone brew command does not run Shurongo’s verification. Only use taps you trust.
+Shurongo verifies the Ed25519 signature over the release tag and ZIP digest with the public key embedded in the installed app. The helper verifies the bytes again before extraction, checks the staged bundle identity, version, public key and code signature, then swaps the apps. It attempts to restore the old copy if reopening fails.
+
+This path is the same for Homebrew and direct installs. The updater never calls Homebrew or edits its receipts. Installing or upgrading from the command line uses Homebrew’s own checks. Only use taps you trust.
 
 The initial download requires independent trust. Publisher signatures and Apple notarization serve different purposes.

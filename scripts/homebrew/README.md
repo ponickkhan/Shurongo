@@ -20,11 +20,9 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 
 ## Update
 
-Finish transfers, stop tunnels and quit Shurongo before upgrading.
+Choose **Shurongo → Check for Updates** and then **Update Now**. Shurongo verifies the signed download. Finish transfers, stop tunnels and save your work before choosing **Install & Restart**.
 
-```sh
-brew upgrade --cask ponickkhan/tap/shurongo
-```
+The Homebrew receipt may still show the version originally installed. Use **About Shurongo** to check the running version.
 
 ## Remove
 

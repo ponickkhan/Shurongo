@@ -20,53 +20,14 @@ enum ReleaseProof {
         return URL(string:"https://github.com/ponickkhan/Shurongo/releases/download/"+version.tag+"/"+package)!
     }
     // Read a private snapshot. A file-backed mapping could change after verification.
-    static func verifiedArchive(_ url:URL,signature:Data,key:Data,version:ReleaseVersion,cask:Data? = nil) throws -> Data {
+    static func verifiedArchive(_ url:URL,signature:Data,key:Data,version:ReleaseVersion) throws -> Data {
         let values = try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
         guard values.isRegularFile == true,let size = values.fileSize,size <= 512 * 1024 * 1024 else {
             throw UpgradeError("The downloaded update is not a supported ZIP.")
         }
         let bytes = try Data(contentsOf:url)
         try verify(bytes,signature:signature,key:key,version:version)
-        if let cask {
-            let digest = SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
-            guard caskMatches(cask,version:version),
-                  let json = try JSONSerialization.jsonObject(with:cask) as? [String:Any],
-                  let item = (json["casks"] as? [[String:Any]])?.first,
-                  item["sha256"] as? String == digest,
-                  item["url"] as? String == archiveURL(version).absoluteString else {
-                throw UpgradeError("The Homebrew cask does not match the signed release.")
-            }
-        }
         return bytes
-    }
-    static func verifyBrew(_ tool:String,runner:UpgradeProcess,version:ReleaseVersion,signature:Data,key:Data) throws {
-        let name = "ponickkhan/tap/shurongo"
-        let info = try runner.run(tool,["info","--json=v2","--cask",name],failure:"Couldn’t check the Homebrew tap.")
-        let cache = try runner.run(tool,["--cache","--cask",name],failure:"Couldn’t find the cached Homebrew ZIP.")
-        guard let path = String(data:cache,encoding:.utf8)?.trimmingCharacters(in:.newlines),
-              path.hasPrefix("/"), !path.contains("\n"),path.hasSuffix(archiveURL(version).lastPathComponent) else {
-            throw UpgradeError("Unexpected Homebrew cache location.")
-        }
-        _ = try verifiedArchive(URL(fileURLWithPath:path),signature:signature,key:key,version:version,cask:info)
-    }
-    static func caskMatches(_ data:Data,version:ReleaseVersion) -> Bool {
-        struct Info:Decodable {
-            struct Item:Decodable { let version:String; let tap:String; let token:String }
-            let casks:[Item]
-        }
-        guard let info = try? JSONDecoder().decode(Info.self,from:data),info.casks.count == 1,
-              let item = info.casks.first else { return false }
-        return item.tap == "ponickkhan/tap" && item.token == "shurongo" && "v"+item.version == version.tag
-    }
-    // A refresh can fail on an unrelated tap. Only the selected cask decides eligibility.
-    static func requireCask(_ version:ReleaseVersion,info:() throws -> Data,refresh:() throws -> Void) throws {
-        if caskMatches(try info(),version:version) { return }
-        do { try refresh() }
-        catch is CancellationError { throw CancellationError() }
-        catch { /* Recheck the cask even after a partial refresh. */ }
-        guard caskMatches(try info(),version:version) else {
-            throw UpgradeError("Homebrew doesn’t have this release yet. Try again later.")
-        }
     }
     static func validate(_ app:URL,version:ReleaseVersion,key:String) throws {
         let plist = app.appendingPathComponent("Contents/Info.plist")
@@ -99,13 +60,7 @@ final class UpgradeProcess:@unchecked Sendable {
         process.standardError = FileHandle.nullDevice
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         process.environment = ["HOME":FileManager.default.homeDirectoryForCurrentUser.path,
-            "PATH":"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-            "LANG":"en_US.UTF-8","HOMEBREW_NO_AUTO_UPDATE":"1","HOMEBREW_NO_ENV_HINTS":"1",
-            "HOMEBREW_NO_ANALYTICS":"1","HOMEBREW_NO_INSTALL_CLEANUP":"1","GIT_TERMINAL_PROMPT":"0"]
-        // Only an explicitly requested, stale cask lookup may refresh Homebrew metadata.
-        if args == ["outdated","--cask","ponickkhan/tap/shurongo"] {
-            process.environment?.removeValue(forKey:"HOMEBREW_NO_AUTO_UPDATE")
-        }
+            "PATH":"/usr/bin:/bin:/usr/sbin:/sbin","LANG":"en_US.UTF-8"]
         try lock.withLock {
             guard !cancelled else { throw CancellationError() }
             try process.run()
@@ -129,13 +84,62 @@ final class UpgradeProcess:@unchecked Sendable {
     }
 }
 
+// The app and updater use the same pinned key. Only the updater swaps bundles,
+// after its parent exits. Keep the old copy until the new one opens.
+enum SignedAppUpdate {
+    @MainActor static func install(app:URL,folder:URL,current:ReleaseVersion,target:ReleaseVersion,
+                                   key:String,signature:Data,reopen:() async throws -> Void) async throws {
+        let fm = FileManager.default
+        let parent = app.deletingLastPathComponent()
+        guard let raw = Data(base64Encoded:key),raw.count == 32,
+              target > current, current.beta != nil || target.beta == nil,
+              folder.deletingLastPathComponent().path == parent.path,
+              folder.lastPathComponent.hasPrefix(".shurongo-update-"),
+              UUID(uuidString:String(folder.lastPathComponent.dropFirst(".shurongo-update-".count))) != nil,
+              try folder.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false,
+              try app.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw UpgradeError("Couldn’t locate a compatible update for this copy of Shurongo.")
+        }
+        let fresh = parent.appendingPathComponent(".shurongo-install-"+UUID().uuidString)
+        let staged = fresh.appendingPathComponent("Shurongo.app")
+        let archive = folder.appendingPathComponent("update.zip")
+        try fm.createDirectory(at:fresh,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        var safeToRemove = true
+        defer {
+            if safeToRemove { try? fm.removeItem(at:fresh) }
+            try? fm.removeItem(at:archive)
+            _ = rmdir(folder.path)
+        }
+        try await Task.detached {
+            let bytes = try ReleaseProof.verifiedArchive(archive,signature:signature,key:raw,version:target)
+            let runner = UpgradeProcess()
+            try runner.run("/usr/bin/ditto",["-x","-k","-",fresh.path],input:bytes,failure:"Couldn’t extract the verified update.")
+            try ReleaseProof.validate(staged,version:target,key:key)
+            try runner.run("/usr/bin/codesign",["--verify","--strict","--deep",staged.path],failure:"The staged app failed verification.")
+        }.value
+        // An external upgrade during the download must never be overwritten.
+        try ReleaseProof.validate(app,version:current,key:key)
+        guard renamex_np(staged.path,app.path,UInt32(RENAME_SWAP)) == 0 else {
+            throw UpgradeError("Couldn’t replace the app. Check permissions in Applications.")
+        }
+        do {
+            try ReleaseProof.validate(app,version:target,key:key)
+            try await reopen()
+        } catch {
+            if renamex_np(staged.path,app.path,UInt32(RENAME_SWAP)) != 0 {
+                safeToRemove = false
+                throw UpgradeError("Couldn’t restore the previous app. It was kept at "+staged.path)
+            }
+            throw error
+        }
+    }
+}
+
 @MainActor final class UpdateInstaller:ObservableObject {
     static let shared = UpdateInstaller()
     enum Stage:String {
         case idle = ""
         case preparing = "Preparing update…"
-        case cask = "Checking the Homebrew cask…"
-        case fetch = "Downloading and verifying with Homebrew…"
         case signature = "Getting the publisher signature…"
         case downloading = "Downloading Shurongo…"
         case verifying = "Verifying the signed package…"
@@ -151,7 +155,6 @@ final class UpgradeProcess:@unchecked Sendable {
     private var work:Task<Void,Never>?
     private var executor:UpgradeProcess?
     private var folder:URL?
-    private var preparedPrefix:String?
     private var preparedSignature:Data?
     var running:Bool { stage != .idle }
     var publicKey:String? {
@@ -178,7 +181,6 @@ final class UpgradeProcess:@unchecked Sendable {
         executor = runner
         target = version
         stage = .preparing
-        preparedPrefix = BrewUpdate.prefix
         work = Task {
             defer { stage = .idle; progress = nil; work = nil; executor = nil }
             do {
@@ -197,25 +199,7 @@ final class UpgradeProcess:@unchecked Sendable {
                 guard (response as? HTTPURLResponse)?.statusCode == 200,signature.count == 64 else {
                     throw UpgradeError("The publisher signature is unavailable. Try again later.")
                 }
-                if let prefix = preparedPrefix {
-                    let path = prefix+"/bin/brew"
-                    stage = .cask
-                    try await Task.detached {
-                        try ReleaseProof.requireCask(version,info:{
-                            try runner.run(path,["info","--json=v2","--cask","ponickkhan/tap/shurongo"],failure:"Homebrew couldn’t read the Shurongo cask.")
-                        },refresh:{
-                            try runner.run(path,["outdated","--cask","ponickkhan/tap/shurongo"],failure:"Homebrew couldn’t refresh the Shurongo cask.")
-                        })
-                    }.value
-                    try Task.checkCancellation()
-                    stage = .fetch
-                    try await Task.detached {
-                        try runner.run(path,["fetch","--cask","ponickkhan/tap/shurongo"],failure:"Homebrew couldn’t download or verify the package. Try again.")
-                        try ReleaseProof.verifyBrew(path,runner:runner,version:version,signature:signature,key:raw)
-                    }.value
-                } else {
-                    try await prepareArchive(version,runner,session:session,signature:signature,key:raw)
-                }
+                try await prepareArchive(version,runner,session:session,signature:signature,key:raw)
                 try Task.checkCancellation()
                 preparedSignature = signature
                 ready = version
@@ -255,13 +239,13 @@ final class UpgradeProcess:@unchecked Sendable {
         }.value
     }
     func startHelper() throws {
-        guard let ready, let preparedSignature, BrewUpdate.prefix == preparedPrefix else { throw UpgradeError("The installation changed. Check for updates again.") }
+        guard let ready, let preparedSignature,let folder else { throw UpgradeError("The installation changed. Check for updates again.") }
         let helper = Process()
         helper.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ShurongoUpdater")
-        helper.arguments = [String(ProcessInfo.processInfo.processIdentifier),ready.tag,preparedPrefix ?? "",folder?.path ?? "",preparedSignature.base64EncodedString()]
+        helper.arguments = [String(ProcessInfo.processInfo.processIdentifier),ready.tag,folder.path,preparedSignature.base64EncodedString()]
         helper.standardInput = FileHandle.nullDevice
         try helper.run()
-        folder = nil
+        self.folder = nil
     }
 }
 

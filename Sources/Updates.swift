@@ -69,25 +69,32 @@ struct ReleaseVersion: Comparable {
     }
 
     static func newest(in data:Data,after current:Self) throws -> Self? {
-        struct Release:Decodable {
-            let tag_name:String
-            let draft:Bool
-            let prerelease:Bool
-            let body:String?
-            let assets:[Asset]
-            struct Asset:Decodable { let name:String; let state:String; let size:Int64? }
+        struct Manifest:Decodable {
+            let schema:Int
+            let releases:[Entry]
+            struct Entry:Decodable {
+                let tag:String
+                let notes:String
+                let bytes:Int64?
+            }
         }
-        let entries = try JSONDecoder().decode([Release].self,from:data)
-        return entries.compactMap { release -> Self? in
-            guard !release.draft, var version = Self(release.tag_name),version > current,
-                  release.prerelease == (version.beta != nil),
-                  current.beta != nil || version.beta == nil else { return nil }
-            let package = "Shurongo-"+version.tag.dropFirst()+"-macOS-universal.zip"
-            guard let zip = release.assets.first(where:{ $0.name == package && $0.state == "uploaded" }) else { return nil }
-            version.notes = highlights(release.body)
-            if let size = zip.size,size > 0 { version.archiveBytes = size }
-            return version
-        }.max()
+        guard data.count <= ReleaseRequest.limit,
+              let feed = try? JSONDecoder().decode(Manifest.self,from:data), feed.schema == 1,
+              (1...2).contains(feed.releases.count) else { throw UpdateCheckError.invalidFeed }
+        var channels = Set<Bool>()
+        var candidates = [Self]()
+        for entry in feed.releases {
+            guard var version = Self(entry.tag),channels.insert(version.beta != nil).inserted,
+                  entry.notes.utf8.count <= 32000,
+                  entry.bytes.map({ (1...536870912).contains($0) }) ?? true else {
+                throw UpdateCheckError.invalidFeed
+            }
+            guard version > current,current.beta != nil || version.beta == nil else { continue }
+            version.notes = highlights(entry.notes)
+            version.archiveBytes = entry.bytes
+            candidates.append(version)
+        }
+        return candidates.max()
     }
 }
 
@@ -101,29 +108,29 @@ enum UpdateCheckError:Error {
             switch issue {
             case .rateLimited(let until):
                 if let until,until > Date() {
-                    return "GitHub has limited update checks. Try again after "+until.formatted(date:.omitted,time:.shortened)+"."
+                    return "The update service is busy. Try again after "+until.formatted(date:.omitted,time:.shortened)+"."
                 }
-                return "GitHub has temporarily limited update checks. Try again later."
-            case .status(let code): return "GitHub returned HTTP \(code) for the release list. Try again later."
-            case .invalidFeed: return "Shurongo couldn’t read GitHub’s release list. Check the releases page for new versions."
+                return "The update service is busy. Try again later."
+            case .status(let code): return "The update service returned HTTP \(code) for the release list. Try again later."
+            case .invalidFeed: return "Shurongo couldn’t read the release list. Check the releases page for new versions."
             }
         }
         switch (error as? URLError)?.code {
         case .notConnectedToInternet: return "macOS reports that the network is offline. Reconnect and try again."
-        case .cannotFindHost,.dnsLookupFailed: return "Couldn’t resolve api.github.com. Check whether your DNS or VPN allows GitHub."
-        case .timedOut: return "GitHub took too long to respond. Try again in a moment."
+        case .cannotFindHost,.dnsLookupFailed: return "Couldn’t reach ponickkhan.github.io. Check your network or VPN."
+        case .timedOut: return "The update service took too long to respond. Try again in a moment."
         case .secureConnectionFailed,.serverCertificateHasBadDate,.serverCertificateUntrusted,
              .serverCertificateHasUnknownRoot,.serverCertificateNotYetValid:
-            return "Couldn’t verify the secure connection to GitHub. Check your Mac’s date and network settings."
-        default: return "Shurongo couldn’t reach GitHub’s release list. Try again or open the releases page."
+            return "Couldn’t verify the secure connection to the update service. Check your Mac’s date and network settings."
+        default: return "Shurongo couldn’t reach the update service. Try again or open the releases page."
         }
     }
 }
 
 final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
     static let releases = URL(string:"https://github.com/ponickkhan/Shurongo/releases")!
-    static let api = URL(string:"https://api.github.com/repos/ponickkhan/Shurongo/releases?per_page=100")!
-    static let tap = URL(string:"https://raw.githubusercontent.com/ponickkhan/homebrew-tap/main/Casks/shurongo.rb")!
+    static let feed = URL(string:"https://ponickkhan.github.io/Shurongo/updates.json")!
+    static let limit = 128 * 1024
     typealias Fetch = (URL) async throws -> Data
 
     func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
@@ -131,17 +138,15 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
 
     static func validate(_ response:HTTPURLResponse,now:Date = Date()) throws {
         if response.statusCode == 200 { return }
-        let delay = response.value(forHTTPHeaderField:"Retry-After").flatMap(TimeInterval.init)
-        if response.statusCode == 429 || (response.statusCode == 403 &&
-            (response.value(forHTTPHeaderField:"X-RateLimit-Remaining") == "0" || delay != nil)) {
-            let reset = response.value(forHTTPHeaderField:"X-RateLimit-Reset").flatMap(TimeInterval.init)
-            throw UpdateCheckError.rateLimited(delay.map { now.addingTimeInterval($0) } ?? reset.map { Date(timeIntervalSince1970:$0) })
+        let delay = response.value(forHTTPHeaderField:"Retry-After").flatMap(UInt32.init).map(TimeInterval.init)
+        if response.statusCode == 429 || (response.statusCode == 403 && delay != nil) {
+            throw UpdateCheckError.rateLimited(delay.map { now.addingTimeInterval($0) })
         }
         throw UpdateCheckError.status(response.statusCode)
     }
 
     static func fetch(_ url:URL) async throws -> Data {
-        guard url == api || url == tap else { throw URLError(.unsupportedURL) }
+        guard url == feed else { throw URLError(.unsupportedURL) }
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
@@ -150,39 +155,24 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
         let session = URLSession(configuration:config,delegate:ReleaseRequest(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url:url)
-        request.setValue(url == api ? "application/vnd.github+json" : "text/plain",forHTTPHeaderField:"Accept")
+        request.setValue("application/json",forHTTPHeaderField:"Accept")
         request.setValue("Shurongo-macOS",forHTTPHeaderField:"User-Agent")
-        let (data,response) = try await session.data(for:request)
+        let (bytes,response) = try await session.bytes(for:request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         try validate(http)
+        guard http.expectedContentLength <= Int64(limit) else { throw UpdateCheckError.invalidFeed }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw UpdateCheckError.invalidFeed }
+            data.append(byte)
+        }
         return data
     }
 
-    // Read only a version from the published cask. Never execute Ruby or follow URLs from it.
-    // A stale tap cannot establish that the app is up to date.
-    static func newerCask(_ data:Data,after current:ReleaseVersion) -> ReleaseVersion? {
-        guard data.count <= 32768,let source = String(data:data,encoding:.utf8) else { return nil }
-        let lines = source.split(whereSeparator:\.isNewline).map { $0.trimmingCharacters(in:.whitespaces) }
-        let versions = lines.filter { $0.hasPrefix("version ") }
-        guard lines.first == "cask \"shurongo\" do",versions.count == 1,let line = versions.first,
-              line.hasPrefix("version \""),line.hasSuffix("\""),
-              let version = ReleaseVersion("v"+line.dropFirst(9).dropLast()),version > current,
-              current.beta != nil || version.beta == nil else { return nil }
-        return version
-    }
-
     static func latest(after current:ReleaseVersion,fetch:Fetch) async throws -> ReleaseVersion? {
-        do {
-            let data = try await fetch(api)
-            do { return try ReleaseVersion.newest(in:data,after:current) }
-            catch { throw UpdateCheckError.invalidFeed }
-        } catch {
-            let code = (error as? URLError)?.code
-            if error is CancellationError || code == .cancelled || code == .notConnectedToInternet { throw error }
-            try Task.checkCancellation()
-            if let data = try? await fetch(tap),let version = newerCask(data,after:current) { return version }
-            throw error
-        }
+        let data = try await fetch(feed)
+        try Task.checkCancellation()
+        return try ReleaseVersion.newest(in:data,after:current)
     }
 }
 
@@ -198,6 +188,7 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
     @Published private(set) var checked:Date?
     @Published private(set) var retryAt:Date?
     private var failures = 0
+    private var cacheID:String? { installed.map { "manifest-v1/"+$0.tag } }
     static let day:TimeInterval = 24*60*60
     @Published private var skipped:String?
     @Published var automatic:Bool {
@@ -211,12 +202,12 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
         self.fetch = fetch
         automatic = defaults.object(forKey:"updates.automatic") as? Bool ?? true
         skipped = defaults.string(forKey:"updates.skip")
-        if let installed,defaults.string(forKey:"updates.retryBuild") == installed.tag {
+        if let cacheID,defaults.string(forKey:"updates.retryBuild") == cacheID {
             retryAt = defaults.object(forKey:"updates.retryAt") as? Date
             failures = defaults.integer(forKey:"updates.failures")
             if retryAt != nil { failure = "The last check didn’t finish. Try again to check for a new release." }
         }
-        if let installed,defaults.string(forKey:"updates.build") == installed.tag {
+        if let installed,defaults.string(forKey:"updates.build") == cacheID {
             checked = defaults.object(forKey:"updates.checked") as? Date
             if let tag = defaults.string(forKey:"updates.available"),var candidate = ReleaseVersion(tag),
                candidate > installed,installed.beta != nil || candidate.beta == nil {
@@ -275,7 +266,7 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
             defaults.set(latest?.notes,forKey:"updates.notes")
             defaults.set(latest?.archiveBytes,forKey:"updates.bytes")
             checked = now
-            defaults.set(installed.tag,forKey:"updates.build")
+            defaults.set(cacheID,forKey:"updates.build")
             defaults.set(now,forKey:"updates.checked")
             defaults.set(latest?.tag,forKey:"updates.available")
         } catch {
@@ -288,26 +279,9 @@ final class ReleaseRequest:NSObject,URLSessionTaskDelegate {
                 next = reset
             }
             retryAt = next
-            defaults.set(installed.tag,forKey:"updates.retryBuild")
+            defaults.set(cacheID,forKey:"updates.retryBuild")
             defaults.set(failures,forKey:"updates.failures")
             defaults.set(next,forKey:"updates.retryAt")
-        }
-    }
-}
-
-// Only offer a cask upgrade for this exact app bundle in the installed cask version.
-enum BrewUpdate {
-    static func linked(app:URL,version:ReleaseVersion,root:URL) -> Bool {
-        let fm = FileManager.default
-        let link = root.appendingPathComponent("Caskroom/shurongo/"+version.tag.dropFirst()+"/Shurongo.app")
-        guard fm.isExecutableFile(atPath:root.appendingPathComponent("bin/brew").path),
-              (try? fm.destinationOfSymbolicLink(atPath:link.path)) != nil else { return false }
-        return link.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
-    }
-    static var prefix:String? {
-        guard let version = ReleaseVersion.installed else { return nil }
-        return ["/opt/homebrew","/usr/local"].first {
-            linked(app:Bundle.main.bundleURL,version:version,root:URL(fileURLWithPath:$0))
         }
     }
 }

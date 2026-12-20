@@ -14,6 +14,7 @@ dmg="${name%.zip}.dmg"
 (cd dist && shasum -a 256 -c "$dmg.sha256")
 cp -X "dist/$dmg" "dist/$dmg.sha256" "dist/$name" "dist/$name.sha256" BETA.md SECURITY.md "$staging"/
 cp -X docs/Guide.md "$staging"/docs/
+python3 scripts/update_feed.py "v$version" "$staging/updates.json" --archive "dist/$name" --previous dist/pages/updates.json
 touch "$staging"/.nojekyll
 cp -X Terminal/LICENSE "$staging/Terminal/"
 if [[ -e dist/pages ]]; then

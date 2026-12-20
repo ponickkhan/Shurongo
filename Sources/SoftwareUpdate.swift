@@ -69,9 +69,8 @@ struct UpdatePanel:View {
     @ObservedObject var updates = UpdateCenter.shared
     @ObservedObject var install = UpdateInstaller.shared
     @Environment(\.dismiss) private var dismiss
-    private var brew:Bool { BrewUpdate.prefix != nil }
     private var available:ReleaseVersion? { install.target ?? updates.latest }
-    private var canInstall:Bool { brew || install.publicKey != nil }
+    private var canInstall:Bool { install.publicKey != nil }
     private var title:String {
         if install.running { return "Preparing update" }
         if install.ready != nil { return "Ready to install" }
@@ -106,7 +105,6 @@ struct UpdatePanel:View {
             } else if let message = install.failure {
                 VStack(alignment:.leading,spacing:12) {
                     Label(message,systemImage:"exclamationmark.circle").foregroundStyle(Ink.warning)
-                    if brew { manualUpgrade }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface(12,color:Ink.panel)
                 if let target = install.target { actions(target,retry:true) }
             } else if updates.checking {
@@ -124,7 +122,7 @@ struct UpdatePanel:View {
                 }
                 actions(version,retry:false)
             } else {
-                Text(updates.checked == nil ? "Check GitHub for the latest release of Shurongo." : "You have the latest release available for this Mac.")
+                Text(updates.checked == nil ? "Check for the latest release of Shurongo." : "You have the latest release available for this Mac.")
                     .foregroundStyle(Ink.quiet)
             }
             if !install.running && install.ready == nil {
@@ -200,8 +198,6 @@ struct UpdatePanel:View {
                     Spacer()
                     if let progress = install.progress {
                         Text(progress.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-                    } else if brew {
-                        Text(install.stage == .fetch ? "Step 2 of 2" : "Step 1 of 2").font(.callout).foregroundStyle(Ink.quiet)
                     }
                 }
                 ProgressView(value:install.progress).progressViewStyle(.linear)
@@ -257,21 +253,8 @@ struct UpdatePanel:View {
                 Text("Automatic retry after "+next.formatted(date:.omitted,time:.shortened)+" while Shurongo is active.")
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
-            if brew { manualUpgrade }
             Link("View releases on GitHub ↗",destination:ReleaseRequest.releases)
         }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface(12,color:Ink.panel)
-    }
-
-    private var manualUpgrade:some View {
-        let command = "brew upgrade --cask ponickkhan/tap/shurongo"
-        return VStack(alignment:.leading,spacing:7) {
-            Text("To update manually, quit Shurongo and run this in Terminal.").font(.callout).foregroundStyle(Ink.quiet)
-            HStack {
-                Text(verbatim:command).font(.system(size:12,design:.monospaced)).textSelection(.enabled)
-                Spacer(minLength:4)
-                CopyValueButton(value:command,label:"Copy command",iconOnly:true)
-            }.padding(.horizontal,10).padding(.vertical,4).background(Ink.canvas,in:RoundedRectangle(cornerRadius:8))
-        }
     }
 
     private var settings:some View {
