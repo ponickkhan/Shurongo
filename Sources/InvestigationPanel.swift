@@ -390,7 +390,8 @@ struct AgentsPage: View {
     private func runResult(_ result:InvestigationRecord) -> some View {
         VStack(alignment:.leading,spacing:10) {
             if result.operation == .custom || result.operation == .workflow, let question = model.lastQuestion {
-                Text(verbatim:question).fontWeight(.medium).lineLimit(4).textSelection(.enabled)
+                Text(verbatim:question).fontWeight(.medium)
+                    .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                 Rectangle().fill(Ink.line).frame(height:1)
             }
             InvestigationResult(row:result,answer:model.answer)
@@ -555,7 +556,7 @@ private extension InvestigationRecord {
     }
     var mode: String? {
         guard let prompted, let requested, !requested.isEmpty else { return nil }
-        if prompted.isEmpty { return confirmedClosed ? "No prompt" : nil }
+        if prompted.isEmpty { return confirmedClosed ? "No approval requested" : nil }
         return (operation == .custom || operation == .workflow) && prompted.count > 1 ? "Asked \(prompted.count) times" : "Asked once"
     }
     var explanation: String {
@@ -594,10 +595,10 @@ private struct InvestigationResult: View {
                 Spacer()
                 if row.confirmedClosed { Image(systemName:"lock").foregroundStyle(Ink.quiet).help("Access closed").accessibilityLabel("Access closed") }
                 Text(row.date,style:.time).foregroundStyle(Ink.quiet)
-            }.font(.callout)
+            }.font(.callout).fixedSize(horizontal:false,vertical:true)
             if let requested = row.requested, row.outcome == "Completed", row.operation != .recovery {
                 Text(row.operation == .workflow ? row.reads.joined(separator:" · ") : requested.compactMap { WorkspaceInvestigation.titles[$0] }.joined(separator:" · "))
-                    .font(.callout).foregroundStyle(Ink.quiet)
+                    .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             }
             // Model output is plain selectable text. Do not create clickable links.
             Text(verbatim:answer?.replacingOccurrences(of:"**",with:"")
