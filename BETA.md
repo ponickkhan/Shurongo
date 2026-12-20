@@ -1,10 +1,17 @@
-# Shurongo Beta 12
+# Shurongo Beta 13
 
-**0.1.1-beta.12** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.13** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
+
+- Repair a missing SSH key, environment or project link directly in Agents without losing your question.
+- Check Laravel Horizon with a read-only process count when Supervisor denies access. A running master alone cannot confirm queue health.
+- Install publisher-signed updates directly in Shurongo, even if you installed with Homebrew. Beta 13 reads updates.json without a GitHub API request.
+- Read long questions without the text overlapping the result status.
+
+## Using Agents
 
 Open **Agents** in a saved project and choose Claude Code or Codex. One signed-in client is enough. [Olonghon](https://github.com/ponickkhan/olonghon) powers agent permissions inside Shurongo. There’s no separate gateway to install. The rest of Shurongo still works without an AI account.
 
@@ -18,9 +25,9 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 ## Before updating
 
-You can upgrade directly from Beta 10. Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
+You can upgrade directly from Beta 12. Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
 
-Choose **Shurongo → Check for Updates** or quit and run `brew upgrade --cask ponickkhan/tap/shurongo`.
+Choose **Shurongo → Check for Updates** or quit and run `brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo`.
 
 ## Install
 
@@ -30,17 +37,17 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.12-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.12-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.12/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.13/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 

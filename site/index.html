@@ -208,11 +208,11 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
 <main>
 <section class="intro">
 <div class="wrap lead">
-<a class="release" href="#new">Beta 12 <span>Meet Agents →</span></a>
+<a class="release" href="#new">Beta 13 <span>What’s new →</span></a>
 <h1>SSH for you <em>and your agents.</em></h1>
 <p>Keep SSH terminals, files and tunnels together on your Mac. Give Claude Code or Codex access to a project on your terms.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 <a class="glass" id="watch" href="tour.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg>Watch the tour <span>1:00</span></a>
 </div>
 <small>macOS 14+ · Apple silicon &amp; Intel · <a href="#brew">Homebrew</a></small>
@@ -225,19 +225,21 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
 </div>
 </section>
 <section id="new" class="wrap showcase agent-story">
-<strong class="eyebrow">Agents in Beta 12</strong>
-<h2>Why are invoices running late?</h2>
-<p class="summary">Ask in Shurongo or a linked Claude Code or Codex CLI chat. In this sample project, the agent can find the worker on its own. Reading production logs needs your approval.</p>
+<strong class="eyebrow">Agents in Beta 13</strong>
+<h2>Is Horizon running in production?</h2>
+<p class="summary">Invoices are late. Check the worker with Codex or Claude Code, then decide whether to share logs. This example uses a sample project.</p>
 <div class="walk">
 <div class="steps" role="group" aria-label="Explore a sample agent request">
-<button data-step="agents" aria-pressed="true" aria-controls="example"><b>Choose the project</b><span>Connect the client you use. Ask it to check the queue worker and read the last 20 log lines.</span></button>
-<button data-step="policy" aria-pressed="false" aria-controls="example"><b>Set the production rules</b><span>Allow discovery, ask before sharing logs and keep commands and container changes blocked.</span></button>
-<button data-step="approval" aria-pressed="false" aria-controls="example"><b>Review the request</b><span>Check the host, container and time range on your Mac. Choose Allow once or Deny.</span></button>
-<button data-step="audit" aria-pressed="false" aria-controls="example"><b>Check the Activity log</b><span>See which action ran automatically, what you approved and when the session closed.</span></button>
+<button data-step="repair" aria-pressed="true" aria-controls="example"><b>Fix the SSH connection</b><span>Choose the missing key and environment without losing your question.</span></button>
+<button data-step="agents" aria-pressed="false" aria-controls="example"><b>Ask about Horizon</b><span>Use the saved worker. You don’t need an open terminal.</span></button>
+<button data-step="horizon" aria-pressed="false" aria-controls="example"><b>Read the evidence</b><span>Supervisor denied access. A read-only process check found eight workers.</span></button>
+<button data-step="audit" aria-pressed="false" aria-controls="example"><b>Check Activity log</b><span>Trace the decision, the result and the end of access.</span></button>
+<button data-step="policy" aria-pressed="false" aria-controls="example"><b>Set the log policy</b><span>Ask before sharing logs. Keep commands and changes off.</span></button>
+<button data-step="approval" aria-pressed="false" aria-controls="example"><b>Review a log request</b><span>Check the container and time range. Allow once or deny.</span></button>
 </div>
 <div class="stage">
-<a data-zoom href="agents.png"><img id="example" data-shot="agents" src="agents.png" loading="lazy" alt="Codex in Invoice service with a request to investigate delayed invoices and the production permissions beside it"></a>
-<div class="stage-label"><span id="step-caption" aria-live="polite">01 / 04 · Choose the project</span><span>Click to enlarge</span></div>
+<a data-zoom href="repair.png"><img id="example" data-shot="repair" src="repair.png" loading="lazy" alt="Agents shows the missing environment and SSH key for Queue worker alongside a Fix connection button"></a>
+<div class="stage-label"><span id="step-caption" aria-live="polite">01 / 06 · Fix the SSH connection</span><span>Click to enlarge</span></div>
 </div>
 </div>
 <div class="scope">
@@ -283,20 +285,19 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
 <p>Follow a delayed invoice from an agent request to the matching line in a terminal. This captioned tour uses sample data.</p>
 <a class="more replay" href="tour.mp4">Watch the 60-second tour →</a>
 <details><summary>Read the walkthrough</summary><ol>
-<li>Open Invoice service from Projects. Review its SSH hosts, folders and PostgreSQL tunnel.</li>
-<li>Open Agents. Ask Codex to check the production queue worker and read the last 20 log lines. Claude Code can use the same workflow with its own permissions.</li>
-<li>Review the production policy. Container discovery is allowed. Logs need approval. Commands and container changes stay off.</li>
-<li>Check the host, container and 15-minute window. Choose Allow once only if you’re comfortable sharing the output with the provider. Review the decision and result in Activity log.</li>
-<li>In a terminal, select job-8472 and press ⇧⌘L. The worker timed out, then delivered the invoice on the second attempt.</li>
-<li>Compare local exports with S3, or use SFTP to edit a remote file. Open a PostgreSQL tunnel and copy its local address from the menu bar.</li>
-<li>Use ⌘K to find a saved command or connection. Open Share to send a file by code while both devices are online.</li>
+<li>Invoices are late. In the Invoice service project, open Agents and fix the SSH key and production environment for the queue worker.</li>
+<li>Ask Codex whether Laravel Horizon is running. Supervisor declines the request. A read-only check finds one supervised master, three pools and eight workers. Queue health remains unknown.</li>
+<li>Review the project decision and session closure in Activity log. For a separate Docker log request, require approval and review the destination before allowing access once.</li>
+<li>Follow job-8472 across terminal sessions. An SMTP timeout delayed the first attempt. The second succeeded.</li>
+<li>Compare local exports and the S3 archive, forward PostgreSQL through SSH and send a file by code.</li>
+<li>Check for signed updates in Shurongo, including on Macs using Homebrew.</li>
 </ol></details>
 </section>
 <section class="band" id="install" aria-labelledby="install-title">
 <div class="wrap install">
   <div class="install-heading">
     <h2 id="install-title">Install on your Mac</h2>
-    <p>Beta 12 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
+    <p>Beta 13 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
     <p>No account required. Shurongo is open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. Encrypted backups can stay on your Mac or be uploaded manually with an optional account. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
   </div>
   <div id="brew">
@@ -310,19 +311,19 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
     </details>
     <details>
       <summary>Updating an existing install?</summary>
-      <p>You can update directly from Beta 10. Finish active transfers first. Save edits, stop tunnels and choose <strong>Shurongo → Check for Updates</strong>. To update in Terminal, quit Shurongo and run this command.</p>
-      <div class="command"><code>brew upgrade --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
+      <p>Starting in Beta 13, Shurongo checks for signed updates directly, including on Homebrew installs. Beta 12 still uses its previous updater. Finish active transfers first. Save edits, stop tunnels and choose <strong>Shurongo → Check for Updates</strong>. To update in Terminal, quit Shurongo and run this command.</p>
+      <div class="command"><code>brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
     </details>
   </div>
   <div id="dmg">
     <h3>Disk image or ZIP</h3>
     <ol>
-      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.12/Shurongo-0.1.1-beta.12-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
+      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
       <li>Verify the file in Terminal. Continue only if it reports <strong>OK</strong>.
         <details>
           <summary>Show SHA-256 commands</summary>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.12-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
-          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.12-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
         </details>
       </li>
       <li>Open the DMG or extract the ZIP. Drag <strong>Shurongo.app</strong> into <strong>Applications</strong>. Eject the disk image if you used one.</li>
@@ -355,10 +356,10 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
 <a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/ROADMAP.md">See the roadmap ↗</a>
 </section>
 </main>
-<footer class="wrap"><span>Shurongo for macOS</span><a href="#story">Story</a><a href="#privacy">Privacy</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Guide</a><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.12">Release notes</a><a href="../LICENSE">MIT license</a><a href="https://github.com/ponickkhan/Shurongo/issues/new/choose">Report an issue ↗</a></footer>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="#story">Story</a><a href="#privacy">Privacy</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Guide</a><a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.13">Release notes</a><a href="../LICENSE">MIT license</a><a href="https://github.com/ponickkhan/Shurongo/issues/new/choose">Report an issue ↗</a></footer>
 <dialog aria-label="Shurongo preview"><button class="close" aria-label="Close preview">×</button>
 <img id="large" alt="" hidden>
-<video controls playsinline muted preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden></video>
+<video controls playsinline preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden></video>
 <p id="description"></p></dialog>
 <script>
 for (const button of document.querySelectorAll('.command button')) {
@@ -490,7 +491,7 @@ const stepCaption = document.querySelector('#step-caption');
 steps.forEach((button,index) => button.addEventListener('click',() => {
   steps.forEach(item => item.setAttribute('aria-pressed',String(item === button)));
   const label = button.querySelector('b').textContent;
-  stepCaption.textContent = '0' + (index+1) + ' / 04 · ' + label;
+  stepCaption.textContent = '0' + (index+1) + ' / ' + String(steps.length).padStart(2,'0') + ' · ' + label;
   example.dataset.nextAlt = label + '. ' + button.querySelector('span').textContent;
   example.dataset.shot = button.dataset.step;
   paint(example);
