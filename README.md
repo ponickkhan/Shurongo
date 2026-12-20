@@ -60,7 +60,7 @@ Use **+** to start another conversation in the project. Check **Include history*
 
 1. Open the intended terminal. Press **⌘K**, choose **Snippets** and select **New snippet**. You can also use the snippet button in a terminal pane.
 2. Name it “Recent service logs” and enter `journalctl -u {{service}} -n {{lines:number}}`. Choose **Save & preview**.
-3. Check the project, terminal, environment and address. Enter `horizon` and `80`. The preview shows `journalctl -u 'horizon' -n 80`.
+3. Check the project, terminal, environment and address. Enter `queue-worker` and `80`. The preview shows `journalctl -u 'queue-worker' -n 80`.
 4. At an empty shell prompt, choose **Insert into terminal** or press **⌘Return**. Check the resulting line and press **Return** in the terminal to run it. Reopen the snippet with **⌘K** by searching its name or command.
 
 Use a separate space-delimited argument for each variable. Text values are quoted for POSIX-style shells. Repeated names share one field. Use `{{@host}}`, `{{@environment}}` or `{{@project}}` to insert a value from the selected session. Existing snippets stay literal unless you enable variables in **Edit**.

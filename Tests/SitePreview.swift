@@ -86,7 +86,7 @@ for mode in ["dark","light"] {
         let src = "preview.src.endsWith('\(feature)\(suffix).png')"
         expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
     }
-    for step in ["agents","chat","horizon","audit","policy","approval","monitor"] {
+    for step in ["agents","chat","queue","audit","policy","approval","monitor"] {
         _ = js("document.querySelector('[data-step=\(step)]').click()")
         expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
     }

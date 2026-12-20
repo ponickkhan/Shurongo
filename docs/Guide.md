@@ -21,7 +21,7 @@ Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check ag
 3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
 4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
 
-If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Is Laravel Horizon running under Supervisor on production?” The [Horizon check](ProjectTools.md#check-laravel-horizon-under-supervisor) follows **Service status** and only reads process states.
+If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Which processes are using the most memory on this server?” Open another tab to check a service without losing the first conversation.
 
 Use **Revoke access** for active in-app runs. Turn off the client or unlink its folder to stop linked calls. Already dispatched work may continue. Only requests made through Shurongo follow this policy. See the [project tools guide](ProjectTools.md) for supported commands, risk limits and data sharing.
 
@@ -156,7 +156,7 @@ For a local forward, select **MySQL** under **Manual destination check**, save a
 
 ## Reuse a command
 
-Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet**. Try `journalctl -u {{service}} -n {{lines:number}}` and choose **Save & preview**. Enter `horizon` and `80`. Confirm the environment, address and expanded command. Choose **Insert into terminal** only at an empty shell prompt. Press Return there to run it. A nested shell may have a different destination. Keep credentials out of saved snippets.
+Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet**. Try `journalctl -u {{service}} -n {{lines:number}}` and choose **Save & preview**. Enter `queue-worker` and `80`. Confirm the environment, address and expanded command. Choose **Insert into terminal** only at an empty shell prompt. Press Return there to run it. A nested shell may have a different destination. Keep credentials out of saved snippets.
 
 ## Terminal
 

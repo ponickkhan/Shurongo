@@ -231,21 +231,21 @@ figure:has(#preview:is([data-shot=snippets],[data-shot=palette])) .window{width:
 </section>
 <section id="new" class="wrap showcase agent-story">
 <strong class="eyebrow">Monitor and Agents in Beta 14</strong>
-<h2>Why was the invoice late?</h2>
-<p class="summary">Start with the server, then follow the job. In this sample project you can see what Codex checked and which questions still need evidence.</p>
+<h2>What’s using the most memory?</h2>
+<p class="summary">Check live resource use, ask Codex or Claude Code a follow-up question, and decide which logs to share. This example uses a Linux server and a background worker.</p>
 <div class="walk">
 <div class="steps" role="group" aria-label="Explore a sample agent request">
-<button data-step="monitor" aria-pressed="true" aria-controls="example"><b>Check the queue worker</b><span>Watch CPU, memory, disk and network activity over SSH.</span></button>
+<button data-step="monitor" aria-pressed="true" aria-controls="example"><b>Check server load</b><span>Watch CPU, memory, disk and network activity over SSH.</span></button>
 <button data-step="agents" aria-pressed="false" aria-controls="example"><b>Ask about this server</b><span>Review the question before Codex requests a fresh reading.</span></button>
 <button data-step="chat" aria-pressed="false" aria-controls="example"><b>Follow up in the same tab</b><span>See what used the most memory and where to look next.</span></button>
-<button data-step="horizon" aria-pressed="false" aria-controls="example"><b>Keep a second issue open</b><span>Check Horizon in a separate chat. Running workers alone can’t confirm delivery.</span></button>
+<button data-step="queue" aria-pressed="false" aria-controls="example"><b>Check a service in another tab</b><span>Keep your first conversation open while you check whether the worker is running.</span></button>
 <button data-step="audit" aria-pressed="false" aria-controls="example"><b>Review the activity log</b><span>See the decision, the result and when tool access ended.</span></button>
 <button data-step="policy" aria-pressed="false" aria-controls="example"><b>Choose when to ask</b><span>Require approval for Docker logs while keeping commands and changes off.</span></button>
 <button data-step="approval" aria-pressed="false" aria-controls="example"><b>Review a log request</b><span>Check the container and time range. Allow once or deny.</span></button>
 </div>
 <div class="stage">
 <a data-zoom href="monitor.png"><img id="example" data-shot="monitor" src="monitor.png" loading="lazy" alt="Monitor showing CPU, memory, root disk, network rates and processes for a sample Linux worker"></a>
-<div class="stage-label"><span id="step-caption" aria-live="polite">01 / 07 · Check the queue worker</span><span>Click to enlarge</span></div>
+<div class="stage-label"><span id="step-caption" aria-live="polite">01 / 07 · Check server load</span><span>Click to enlarge</span></div>
 </div>
 </div>
 <div class="scope">
@@ -297,7 +297,7 @@ figure:has(#preview:is([data-shot=snippets],[data-shot=palette])) .window{width:
 <details><summary>Read the walkthrough</summary><ol>
 <li>An invoice arrived late. Open Invoice service and choose the queue worker in Monitor. Review live CPU, RAM, root disk, network and processes.</li>
 <li>Ask Codex for a fresh reading. The project rules apply to this request. PostgreSQL has the largest resident memory reading. Check Activity log to see when access ended.</li>
-<li>Keep the conversation open and check Laravel Horizon in another tab. Eight workers are running. That alone doesn’t tell us what happened to the invoice.</li>
+<li>Check the queue worker in a second tab. The service is running, so follow the job ID to see whether the invoice went through.</li>
 <li>Follow job-8472 across three terminals. The first attempt timed out. A retry started five seconds later and the invoice was sent.</li>
 <li>Press ⌘K to find Recent service logs. Fill in the service and line count, then check the destination and command. Inserting leaves the final Return to you.</li>
 </ol></details>
