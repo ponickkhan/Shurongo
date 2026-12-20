@@ -7,7 +7,9 @@ name="Shurongo-$version-macOS-universal.zip"
 python3 scripts/audit.py --zip "dist/$name"
 staging=$(mktemp -d "$PWD/build/pages.XXXXXXXX")
 mkdir -p "$staging/docs" "$staging/Terminal"
-sed 's|../Assets/Shurongo-Midnight.png|brand.png|g;s|href="../LICENSE"|href="LICENSE"|g' site/index.html > "$staging"/index.html
+for page in site/*.html; do
+  sed 's|../Assets/Shurongo-Midnight.png|brand.png|g;s|href="../LICENSE"|href="LICENSE"|g' "$page" > "$staging/$(basename "$page")"
+done
 cp -X LICENSE site/*.png site/*.mp4 site/*.vtt site/style.css site/install.js "$staging"/
 cp -X Assets/Shurongo-Midnight.png "$staging"/brand.png
 dmg="${name%.zip}.dmg"

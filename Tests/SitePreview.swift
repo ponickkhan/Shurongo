@@ -69,38 +69,42 @@ for mode in ["dark","light"] {
     let suffix = mode == "dark" ? "" : "-light"
     let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
-    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>=692","Follow and brand "+mode)
-    expect("document.querySelector('.menu-panel img').src.endsWith('menu\(suffix).png') && document.querySelector('.menu-panel img').naturalWidth>=732","tunnel panel "+mode)
+    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.float-chat img').src.endsWith('chat\(suffix).png')","film poster and brand "+mode)
     expect("document.querySelector('#new a[href=\"https://github.com/ponickkhan/olonghon\"]')?.offsetWidth>0","Olonghon credit "+mode)
-    expect("['story','privacy','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","launch sections "+mode)
+    expect("['new','workspace','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","homepage sections "+mode)
+    expect("['agents','tour','privacy','story','install'].every(name=>document.querySelector('a[href=\"'+name+'.html\"]'))","guides "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
     expect("document.title==='decoded'","image decoding "+mode)
     for width in [1440,1100,760,390,320] {
         panel.setContentSize(NSSize(width:width,height:960))
-        expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && document.querySelector('h1').getBoundingClientRect().height>0 && hero.getBoundingClientRect().height>0","layout \(width) "+mode)
+        expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && document.querySelector('h1').offsetHeight>0 && hero.offsetHeight>0","layout \(width) "+mode)
+        expect("['a.download','.play'].every(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})","click targets \(width) "+mode)
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
+        if width == 1440 || width == 320 {
+            for feature in ["files","monitor","follow","snippets","menu","share"] {
+                _ = js("document.querySelector('[data-feature=\(feature)]').click()")
+                let src = "preview.src.endsWith('\(feature)\(suffix).png')"
+                expect("preview.complete && preview.naturalWidth>0 && \(src) && preview.parentElement.href===preview.src && document.documentElement.scrollWidth<=innerWidth && document.querySelector('[data-feature][aria-pressed=true]').dataset.feature==='\(feature)'","gallery "+feature+" "+mode)
+            }
+            for step in ["chat","approval","audit"] {
+                _ = js("document.querySelector('[data-step=\(step)]').click()")
+                expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
+            }
+        }
     }
-    _ = js("document.querySelector('#workspace').scrollIntoView()")
-    for feature in ["hosts","snippets","palette","select","files","tunnels","share","projects"] {
-        _ = js("document.querySelector('[data-feature=\(feature)]').click()")
-        let src = "preview.src.endsWith('\(feature)\(suffix).png')"
-        expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
-    }
-    for step in ["agents","chat","queue","audit","policy","approval","monitor"] {
-        _ = js("document.querySelector('[data-step=\(step)]').click()")
-        expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
-    }
-    for selector in [".hero-art",".follow","figure",".stage"] {
+    for selector in [".gallery-view",".stage"] {
         _ = js("document.querySelector('\(selector) [data-zoom]').click()")
         expect("modal.open && enlarged.naturalWidth>0 && !enlarged.hidden","zoom "+selector)
         _ = js("modal.close()")
     }
-    expect("document.querySelector('#watch').href.endsWith('tour\(suffix).mp4') && document.querySelector('.replay').href.endsWith('tour\(suffix).mp4') && document.querySelector('#tour ol').children.length>0","workflow and text alternative")
-    _ = js("document.querySelector('#watch').click()")
+    expect("document.querySelectorAll('.intro a').length===1 && document.querySelector('.intro a.download') && document.querySelectorAll('[data-film]').length===1 && document.querySelector('#tour [data-film] .play')","single download action and video poster")
+    expect("document.querySelector('#install a[href=\"install.html#safety\"]')?.offsetWidth>0","first launch guide")
+    _ = js("document.querySelector('#tour .play').click()")
     expect("video.querySelector('track[kind=captions][srclang=en]')?.getAttribute('src')==='tour.en.vtt'","English captions "+mode)
     expect("modal.open && !video.hidden && video.controls && !video.muted && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
-    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, agent walkthrough, eight gallery images, zoom and tour link")
+    expect("!modal.open && video.paused","pause tour")
+    print("PASS "+mode+" site at five widths, poster, guides, agent walkthrough, six workspace views, zoom and tour")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")
@@ -111,5 +115,16 @@ print("PASS missing light image retains the embedded overview")
 // Even without the interactive script the main image and direct install links must render.
 let fallback = html.replacingOccurrences(of:"(?s)<script>.*?</script>",with:"",options:.regularExpression)
 page.mainFrame.loadHTMLString(fallback,baseURL:url)
-expect("document.readyState==='complete' && typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#watch').href.endsWith('tour.mp4')","static fallback",timeout:30)
+expect("document.readyState==='complete' && typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#tour [data-film]').href.endsWith('tour.mp4')","static fallback",timeout:30)
 print("PASS static install link and embedded screenshot")
+
+for name in ["agents","tour","privacy","story","install"] {
+    let guide = dir.appendingPathComponent(name+".html")
+    page.mainFrame.loadHTMLString(try String(contentsOf:guide,encoding:.utf8),baseURL:guide)
+    expect("document.readyState==='complete' && typeof paint==='function' && document.querySelector('.article h1')?.offsetWidth>0","guide "+name)
+    for width in [320,1440] {
+        panel.setContentSize(NSSize(width:width,height:960))
+        expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && Array.from(document.querySelectorAll('img[src]')).every(i=>i.naturalWidth>0)","guide "+name+" at \(width)")
+    }
+}
+print("PASS mobile and desktop guides")

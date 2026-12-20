@@ -104,7 +104,8 @@ if sys.argv[1:] == ['--check']:
 else:
     require(not git('status','--porcelain'),'Commit reviewed changes before publishing.')
 run('python3','scripts/audit.py','--staged','.')
-for file in ['site/index.html','README.md','BETA.md']:
+require(dmg.name in Path('site/index.html').read_text(),'Update the release version in site/index.html.')
+for file in ['site/install.html','README.md','BETA.md']:
     require(filename in Path(file).read_text(),f'Update the release version in {file}.')
 for tool in ['gh','go','swift','ruby','codesign','lipo','curl']:
     require(shutil.which(tool),'Missing '+tool)
@@ -121,20 +122,28 @@ with tempfile.TemporaryDirectory() as work:
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
     shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
     (pages/'.nojekyll').touch()
-    html=Path('site/index.html').read_text().replace('../Assets/Shurongo-Midnight.png','brand.png')
-    html=html.replace('download href="Shurongo-',f'href="{base}/releases/download/{tag}/Shurongo-')
-    for f in ['../LICENSE','BETA.md','SECURITY.md']:
-        html=html.replace(f'href="{f}"',f'href="{base}/blob/main/{Path(f).name}"')
-    for href in re.findall(r'(?:href|src)="([^"]+)"',html):
-        require(href.startswith(('https://','#')) or (pages/href).is_file(),'Missing site file '+href)
-    downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"',html))
+    documents={}
+    for path in Path('site').glob('*.html'):
+        document=path.read_text().replace('../Assets/Shurongo-Midnight.png','brand.png')
+        document=document.replace('download href="Shurongo-',f'href="{base}/releases/download/{tag}/Shurongo-')
+        for f in ['../LICENSE','BETA.md','SECURITY.md']:
+            document=document.replace(f'href="{f}"',f'href="{base}/blob/main/{Path(f).name}"')
+        documents[path.name]=document
+        (pages/path.name).write_text(document)
+    html=documents['index.html']
+    for name,document in documents.items():
+        for href in re.findall(r'(?:href|src)="([^"]+)"',document):
+            if href.startswith('https://'): continue
+            target,_,anchor=href.partition('#')
+            require((pages/(target or name)).is_file(),f'Missing site file {href} in {name}')
+            if anchor:
+                require(f'id="{anchor}"' in documents.get(target or name,''),f'Missing section {href} in {name}')
+    downloads=set(re.findall(r'href="'+re.escape(base+'/releases/download/'+tag+'/')+r'([^"]+)"','\n'.join(documents.values())))
     require(downloads=={a.name for a in assets if a.suffix!='.sig'},'Check landing page download URLs.')
     require(f'href="{site}"' in Path('README.md').read_text() and f'content="{site}"' in html,'Check the website links.')
     require(site in get('bash','scripts/github-about.sh','--preview'),'Check the GitHub About homepage.')
     for name in ['style.css','install.js']:
         require((pages/name).read_text().strip() in html,'Refresh the inline copy of '+name)
-    for anchor in re.findall(r'href="#([^"]+)"',html):
-        require('id="'+anchor+'"' in html,'Missing page section '+anchor)
     # The first screen must survive a missing or stale external screenshot.
     hero='data-shot="overview" src="overview.png" data-light-src="overview-light.png"'
     require(html.count(hero)==1,'Check the primary screenshot and its light variant.')

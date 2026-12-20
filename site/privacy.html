@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Where does my data go? — Shurongo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="../Assets/Shurongo-Midnight.png">
+<script>
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
+document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
+</script>
+</head>
+<body id="top">
+<header class="wrap glass">
+<a href="index.html#top" class="brand"><img decoding="sync" src="../Assets/Shurongo-Midnight.png" width="42" height="42" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="index.html#new">Agents</a><a href="index.html#workspace">Workspace</a><a href="index.html#install">Download</a>
+<a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+<div class="themes" role="group" aria-label="Appearance">
+<button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+</div>
+</header>
+<main class="wrap article">
+<a class="eyebrow" href="index.html">← Shurongo</a>
+<h1>Where does my data go?</h1>
+<p>Use SSH, Files and tunnels without signing up. Search runs on the terminal output already on your Mac. The app has no analytics SDK.</p>
+<p>Agent requests, included history and authorized results can reach your AI provider. Shurongo rules cover calls made through its own tools. Other clients and direct connections keep their own access.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md">Review data handling and verify a download ↗</a>
+<div class="notes">
+<div><h3>On your Mac</h3><p>Saved chats are encrypted on this Mac. Projects, connection details and snippets live in local preferences. Saved SFTP passwords and S3 credentials use Keychain. Transfers can leave partial files at the destination.</p></div>
+<div><h3>When you share</h3><p>Share uses croc and may connect through public relays. Keep the transfer code private.</p></div>
+<div><h3>When you opt into backups</h3><p>Online backup uses Firebase. Shurongo encrypts backup data on your Mac. The service can see your account, backup size and timestamps.</p></div>
+</div>
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
+<script src="install.js"></script>
+</body>
+</html>

@@ -199,6 +199,7 @@ scripts/workspace-test.sh
 site/account-light.png
 site/account.png
 site/agents-light.png
+site/agents.html
 site/agents.png
 site/approval-light.png
 site/approval.png
@@ -213,6 +214,7 @@ site/follow.png
 site/hosts-light.png
 site/hosts.png
 site/index.html
+site/install.html
 site/install.js
 site/menu-light.png
 site/menu.png
@@ -224,6 +226,7 @@ site/palette-light.png
 site/palette.png
 site/policy-light.png
 site/policy.png
+site/privacy.html
 site/projects-light.png
 site/projects.png
 site/queue-light.png
@@ -236,9 +239,11 @@ site/share-light.png
 site/share.png
 site/snippets-light.png
 site/snippets.png
+site/story.html
 site/style.css
 site/tour-light.mp4
 site/tour.en.vtt
+site/tour.html
 site/tour.mp4
 site/tunnels-light.png
 site/tunnels.png
