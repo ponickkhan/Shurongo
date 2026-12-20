@@ -20,6 +20,8 @@ Sources/AccountView.swift
 Sources/Activity.swift
 Sources/ActivityView.swift
 Sources/AgentAudit.swift
+Sources/AgentChatView.swift
+Sources/AgentChats.swift
 Sources/AgentDesign.swift
 Sources/AgentDiscovery.swift
 Sources/AgentDocker.swift

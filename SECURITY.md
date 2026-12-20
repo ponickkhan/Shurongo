@@ -8,6 +8,10 @@ Shurongo uses the [bundled Olonghon bridge](ThirdParty/Olonghon) and local polic
 
 Tool descriptions, authorized results and prompts can reach the AI provider. Treat logs and other remote output as untrusted and potentially sensitive. Activity records decisions and result sizes. Avoid putting secrets in tool names. Review [agent permissions and limits](docs/ProjectTools.md) before granting access. Independent client tools and direct connections can bypass Shurongo. Revocation cannot reverse an action that was already sent.
 
+Each in-app conversation belongs to a project and client. By default the app keeps conversation text in memory until quit. Explicitly saved conversations use AES-GCM with a local Keychain key. This protects files at rest within the limits of the Mac account. The app can read them when that key is available. Shurongo connection backups exclude chat files. Mac backups may retain copies.
+
+Recent exchanges can be sent back to the same provider on a follow-up. A transcript can include untrusted instructions or secrets. Use the context toggle or start a fresh tab to avoid forwarding it. History does not renew an access grant. Each turn launches a new client process and goes through the current policy. See [chat controls](docs/ProjectTools.md#work-on-multiple-issues-in-agents).
+
 ## Verify a release ZIP
 
 Obtain the Ed25519 **public** update key over a separate trusted channel, for example from an administrator who has already verified a previous install. A checksum or key served beside a download cannot independently identify its publisher. If you have no trusted key, publisher identity remains unverified.

@@ -45,8 +45,8 @@ private struct InvestigationAudit: Decodable {
     }
 }
 
-// A single coordinator spans the project windows. Authority belongs to the
-// initiating workspace instance. A second window can inspect history only.
+// One coordinator owns the journal and the legacy lab. Each project chat gets
+// a fresh runner, client process, gate, timer and operation ID for every turn.
 @MainActor final class WorkspaceInvestigation: ObservableObject {
     static let shared = WorkspaceInvestigation()
     static let storeKey = "olonghon.history.v1"
@@ -100,7 +100,35 @@ private struct InvestigationAudit: Decodable {
     private weak var tabs: Tabs?
     private var observers = [NSObjectProtocol]()
 
-    private init() {
+    @Published private(set) var sessions = [UUID:WorkspaceInvestigation]()
+    private var observersByChat = [UUID:AnyCancellable]()
+    private let chatID:UUID?
+    private var context = ""
+    private(set) var chatLabel:String?
+    private var rejected = false
+    func available(_ workspace: UUID) -> Bool {
+        owner == nil && sessions.count < 4 && sessions.values.allSatisfy { $0.owner == workspace }
+    }
+    func send(_ id:UUID, client:InvestigationClient.Kind, in tabs:Tabs) {
+        let chats=AgentChats.shared
+        guard self === Self.shared, available(tabs.workspaceID), sessions[id]==nil,
+              let chat=chats.threads[id], chat.project==tabs.projectID, chat.client==client.title,
+              let request=chats.drafts[id], InvestigationPlan.validQuestion(request),
+              ProjectMCP.enabled(chat.project,client), journal.warning==nil else { return }
+        let child=WorkspaceInvestigation(chatID:id)
+        let label=chat.title.isEmpty ? request : chat.title
+        let safe=label.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        child.chatLabel=chat.number+" · "+String(String(safe).prefix(42))
+        if chats.includeHistory[id] ?? true { child.context=chat.context() }
+        sessions[id]=child
+        observersByChat[id]=child.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        child.start(client,in:tabs,includeAsk:true,operation:.workflow,question:request)
+        if child.lastQuestion != nil { chats.drafts[id]=nil }
+        if !child.busy { sessions[id]=nil; observersByChat[id]=nil }
+    }
+    private init(chatID:UUID?=nil) {
+        self.chatID=chatID
+        guard chatID==nil else {return}
         if let data = UserDefaults.standard.data(forKey:Self.storeKey),
            let saved = try? JSONDecoder().decode([InvestigationRecord].self,from:data) {
             records = Array(saved.prefix(100))
@@ -159,6 +187,8 @@ private struct InvestigationAudit: Decodable {
     }
 
     func mcpStatus(_ project: UUID, _ client: InvestigationClient.Kind) -> MCPStatus {
+        let statuses=sessions.values.filter { $0.active?.id==project && $0.currentClient==client }.map { $0.runStatus }
+        if let status = [MCPStatus.approval,.active,.starting,.stopping,.ended].first(where:{ statuses.contains($0) }) {return status}
         if active?.id == project && currentClient == client {
             if stopped { return .stopping }
             if connection == .active && !canStop { return .ended }
@@ -170,6 +200,11 @@ private struct InvestigationAudit: Decodable {
 
     func setMCP(_ enabled: Bool, project: UUID, client: InvestigationClient.Kind) {
         guard ProjectMCP.enabled(project,client) != enabled else { return }
+        if !enabled {
+            for session in sessions.values where session.active?.id==project && session.currentClient==client {
+                session.revoke(reason:"MCP turned off")
+            }
+        }
         if !enabled, active?.id == project, currentClient == client, canStop {
             revoke(reason:"MCP turned off")
         }
@@ -191,10 +226,11 @@ private struct InvestigationAudit: Decodable {
         objectWillChange.send()
     }
 
-    var busy: Bool { owner != nil }
+    var busy: Bool { owner != nil || !sessions.isEmpty }
     var canStop: Bool { busy && !stopped && gate?.live == true }
     func revoke(_ workspace: UUID? = nil, reason: String = "Workspace closed or changed") {
-        guard busy, !stopped, workspace == nil || owner == workspace else { return }
+        for session in sessions.values { session.revoke(workspace,reason:reason) }
+        guard owner != nil, !stopped, workspace == nil || owner == workspace else { return }
         stopped = true
         gate?.end()
         expires = nil
@@ -228,6 +264,7 @@ private struct InvestigationAudit: Decodable {
         workflowBytes = 0
         pendingTool = nil
         dispatchedTool = nil
+        rejected = false
         workflowFailed = false
         workflowClosed = false
         self.plan = plan
@@ -269,7 +306,7 @@ private struct InvestigationAudit: Decodable {
         connection = .starting
         state = "Verifying " + kind.title + "…"
         let runner: InvestigationTransport
-        do { runner = try InvestigationTransport(kind:kind,plan:plan,question:question) }
+        do { runner = try InvestigationTransport(kind:kind,plan:plan,question:question,history:context) }
         catch { finish(id, "Client unavailable", [], nil, nil); return }
         root = runner.root
         timer = Timer.scheduledTimer(withTimeInterval:0.2,repeats:true) { [weak self] _ in
@@ -408,6 +445,7 @@ private struct InvestigationAudit: Decodable {
 
     private func handleTool(_ event:WorkflowEvent,id:UUID,client:InvestigationClient,folder:URL)->Bool {
         if event.Phase == "rejected" {
+            rejected = true
             log(event.rejectionLabel,.stopped)
             return false
         }
@@ -438,7 +476,7 @@ private struct InvestigationAudit: Decodable {
                 state = "Awaiting approval"
                 guard log("Asked for " + name) else { return false }
                 let details = event.dockerDetails ?? tool.resource?.details(args,policy:plan.policy.resources) ?? "Server · \(URL(fileURLWithPath:inventory.provider.Command).lastPathComponent)\n\nArguments\n\(args)\n\nThis can affect the connected service. Results go to \(clientName)."
-                guard InvestigationApproval.present(client,project:active,folder:folder,details:details,tool:name,actionLabel:event.actionLabel ?? tool.resource?.action.label) else {
+                guard InvestigationApproval.present(client,project:active,folder:folder,details:(chatLabel.map { $0+"\n\n" } ?? "")+details,tool:name,actionLabel:event.actionLabel ?? tool.resource?.action.label) else {
                     declined = true
                     log("Approval declined or expired",.stopped)
                     return false
@@ -560,6 +598,9 @@ private struct InvestigationAudit: Decodable {
         } else if stopped {
             outcome = audit == nil && expires == nil && reads.isEmpty ? "Cancelled" :
                 (closed == true && actual != nil ? "Revoked" : "Stopped · check audit")
+        } else if workflow && chatID != nil && result=="No tools used" && !context.isEmpty &&
+                    !rejected && requestedTools.isEmpty && closed==true && response != nil {
+            outcome = "Discussion only"
         } else if custom && declined { outcome = "Denied" }
         else { outcome = result }
         // Preserve helper timestamps, never the rows, raw errors or model output.
@@ -594,16 +635,22 @@ private struct InvestigationAudit: Decodable {
         if workflow, workflowClosed { log("Tool session closed") }
         let count = workflow ? reads.count : audit?.delivered.count ?? 0
         let summary = recovery && outcome == "Completed" ? "Recovery verified · one start and two successful probes" : outcome == "Completed" ? "Completed · \(count) \(count == 1 ? "result" : "results") authorized" : outcome
-        log(summary,outcome == "Completed" ? .success : ["Denied","Blocked","Revoked","Cancelled","MCP off"].contains(outcome) ? .stopped : .failed)
+        log(summary,outcome == "Completed" ? .success : outcome == "Discussion only" ? .info : ["Denied","Blocked","Revoked","Cancelled","MCP off"].contains(outcome) ? .stopped : .failed)
         let row = InvestigationRecord(id:id,project:active.id,date:Date(),client:clientName,outcome:outcome,
             reads:workflow ? reads : (actual ?? []).filter { Self.titles[$0] != nil },delivered:count,
             bytes:workflow ? workflowBytes : audit?.delivered.reduce(0){$0+$1.Bytes} ?? 0, auditClosed:closed,
             requested:outcome == "MCP off" ? [] : (custom || workflow) ? requestedTools : plan?.capabilities,prompted:prompted,operation:plan?.operation,workerStarts:recovery ? starts : nil)
-        records = Array(([row]+records).prefix(100))
-        if let data = try? JSONEncoder().encode(records) {
+        let store = Self.shared
+        store.records = Array(([row]+store.records).prefix(100))
+        if let data = try? JSONEncoder().encode(store.records) {
             UserDefaults.standard.set(data,forKey:Self.storeKey)
         }
-        answer = outcome == "Completed" ? response : nil
+        answer = outcome == "Completed" || outcome == "Discussion only" ? response : nil
+        if let chatID, let lastQuestion, store.sessions[chatID] === self {
+            store.observersByChat[chatID]=nil
+            store.sessions[chatID]=nil
+            AgentChats.shared.finish(chatID,AgentTurn(question:lastQuestion,answer:answer,record:row))
+        }
         state = outcome
         expires = nil
         gate = nil

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 @MainActor private final class OriginalWindowDelegate:NSObject,NSWindowDelegate {
     func windowShouldClose(_ sender:NSWindow) -> Bool { false }
@@ -743,9 +744,61 @@ import AppKit
     }
     #endif
 
+    #if OLONGHON_WORKSPACE
+    @MainActor static func checkChats() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let secret=SymmetricKey(size:.bits256)
+        let vault=AgentChatVault(root:directory,key:{secret})
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let chats=AgentChats(vault:vault)
+        let scope=AgentChats.Scope(project:UUID(),client:"Codex")
+        let other=AgentChats.Scope(project:scope.project,client:"Claude Code")
+        chats.prepare(scope)
+        let id=chats.current(scope)!.id
+        chats.drafts[id]="Private draft"
+        chats.create(scope)
+        let empty=chats.current(scope)!.id
+        precondition(chats.drafts[empty]==nil && chats.drafts[id]=="Private draft")
+        func turn(_ name:String,closed:Bool=true,outcome:String="Completed")->AgentTurn {
+            let record=InvestigationRecord(id:UUID(),project:scope.project,date:Date(),client:"Codex",outcome:outcome,
+                reads:["count"],delivered:1,bytes:4,auditClosed:closed,requested:["count"],prompted:[],operation:.workflow,workerStarts:nil)
+            return AgentTurn(question:name,answer:"private answer",record:record)
+        }
+        for n in 0..<10 {chats.finish(id,turn("observation-\(n)"))}
+        chats.finish(id,turn("unverified",closed:false))
+        chats.finish(id,turn("denied",outcome:"Denied"))
+        let context=chats.threads[id]!.context()
+        precondition(!context.contains("observation-1") && context.contains("observation-2") && context.contains("observation-9"))
+        precondition(!context.contains("unverified") && !context.contains("denied") && context.utf8.count<=12000)
+        precondition(!FileManager.default.fileExists(atPath:directory.path))
+        chats.close(id)
+        precondition(chats.tabs(scope).count==1 && chats.list(scope).count==2)
+        chats.select(id)
+        chats.rename(id," Private   issue ")
+        chats.save(id)
+        precondition(chats.saved.contains(id))
+        let file=(FileManager.default.enumerator(at:directory,includingPropertiesForKeys:nil)!.allObjects as! [URL]).first{$0.pathExtension=="chat"}!
+        let raw=try Data(contentsOf:file)
+        precondition(raw.range(of:Data("Private issue".utf8))==nil && raw.range(of:Data("private answer".utf8))==nil)
+        let restored=AgentChats(vault:vault)
+        restored.prepare(other)
+        restored.prepare(scope)
+        precondition(restored.threads[id]?.title=="Private issue" && restored.threads[id]?.turns.count==12)
+        precondition(restored.list(other).count==1 && restored.drafts.isEmpty && restored.threads[empty]==nil)
+        var damaged=raw
+        damaged[0] ^= 1
+        try damaged.write(to:file)
+        do { _=try vault.load(scope.project,scope.client);preconditionFailure() } catch {}
+        try raw.write(to:file)
+        restored.close(id,delete:true)
+        precondition(!FileManager.default.fileExists(atPath:file.path))
+        print("PASS independent chat drafts, closed tabs, bounded history, privacy, encrypted restore, tamper rejection and deletion")
+    }
+    #endif
     @MainActor static func main() throws {
         if try RecoverySmoke.placementChild() { return }
         #if OLONGHON_WORKSPACE
+        try checkChats()
         try checkAgentConnections()
         try checkHorizonFallback()
         #endif

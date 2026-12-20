@@ -125,7 +125,7 @@ extension ChatHost {
     static var setupChecked = false
     static var installationChecked = false
     static var prompts = 0
-    static let toolsOnly = ["--workspace-tools","--workspace-resources","--verify-tools-audit"].contains(CommandLine.arguments[1])
+    static let toolsOnly = ["--workspace-chats","--workspace-tools","--workspace-resources","--verify-tools-audit"].contains(CommandLine.arguments[1])
     static let mcpOnly = ["--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1])
     static let cases: [Trial] = InvestigationClient.Kind.allCases.flatMap { kind -> [Trial] in
         if toolsOnly {
@@ -379,7 +379,7 @@ extension ChatHost {
     static func begin(_ switcher:ProjectSwitcher) {
         guard !started else { return }
         started = true
-        guard CommandLine.arguments.count == 3, ["--workspace-tools","--workspace-resources","--verify-tools-audit","--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
+        guard CommandLine.arguments.count == 3, ["--workspace-chats","--workspace-tools","--workspace-resources","--verify-tools-audit","--workspace-test","--workspace-ui","--verify-agent-audit","--workspace-mcp","--verify-mcp-audit"].contains(CommandLine.arguments[1]),
               switcher.active.projectID == WorkspaceInvestigation.sampleID else { exit(2) }
         output = URL(fileURLWithPath:CommandLine.arguments[2])
         if CommandLine.arguments[1].hasPrefix("--verify-") {
@@ -408,12 +408,95 @@ extension ChatHost {
             UserDefaults.standard.removeObject(forKey:ChatLink.key(kind))
         }
         tabs = switcher.active
+        if CommandLine.arguments[1] == "--workspace-chats" {
+            Task { await conversationCheck() }
+            return
+        }
         if CommandLine.arguments[1] == "--workspace-resources" {
             try! ChatHost.testResources(output,ports:JSONDecoder().decode([Int].self,from:Data(contentsOf:output.appendingPathComponent("ports.json"))))
             DispatchQueue.main.asyncAfter(deadline:.now()+1) { runResourceCheck() }
             return
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { next() }
+    }
+    static func conversationCheck() async {
+        guard let tabs else { exit(3) }
+        let project=WorkspaceInvestigation.sampleID
+        let chats=AgentChats.shared, runner=WorkspaceInvestigation.shared
+        let discovery=ProjectDiscovery.shared
+        tabs.selected="Agents"
+        try? await Task.sleep(for:.seconds(1))
+        await discovery.refresh(project)
+        guard let inventory=discovery.inventories[project],inventory.provider.Checksum.isEmpty,
+              Set(inventory.tools.map(\.Name))==["queue_depth","failed_builds","replica_lag_seconds"] else {exit(18)}
+        func settle() async {
+            for _ in 0..<900 where runner.busy {try? await Task.sleep(for:.milliseconds(150))}
+            precondition(!runner.busy)
+        }
+        for kind in InvestigationClient.Kind.allCases {
+            UserDefaults.standard.set(kind.rawValue,forKey:"olonghon.preferredClient")
+            var policy=InvestigationPolicy()
+            for tool in inventory.tools {
+                policy[tool] = tool.Name=="replica_lag_seconds" ? .ask:.allow
+            }
+            runner.setPolicy(policy,project:project,client:kind)
+            let scope=AgentChats.Scope(project:project,client:kind.title)
+            chats.prepare(scope)
+            let a=chats.current(scope)!.id
+            chats.rename(a,"Mail queue")
+            chats.drafts[a]="Use queue_depth once for mail. Give the number only. The local comparison name for this check is Lotus."
+            chats.create(scope)
+            let b=chats.current(scope)!.id
+            chats.rename(b,"API builds")
+            chats.drafts[b]="Use failed_builds once for api and give the count."
+            runner.send(a,client:kind,in:tabs)
+            runner.send(b,client:kind,in:tabs)
+            precondition(runner.sessions.count==2 && runner.sessions[a] !== runner.sessions[b])
+            try? await Task.sleep(for:.milliseconds(400))
+            capture(kind.rawValue+"-parallel")
+            await settle()
+            guard let t=chats.threads[a]?.turns.first, let u=chats.threads[b]?.turns.first else {exit(13)}
+            print(kind.title,"parallel",t.record.outcome,u.record.outcome,t.record.reads,u.record.reads)
+            fflush(stdout)
+            guard t.record.id != u.record.id,t.answer?.contains("7")==true,u.answer?.contains("3")==true,
+                  !chats.threads[b]!.context().contains("Lotus"),chats.threads[a]!.context().contains("Lotus") else {exit(14)}
+            chats.close(a)
+            chats.select(a)
+            chats.drafts[a]="Use queue_depth once for mail again. Return the previous local comparison name and current count."
+            chats.drafts[b]="Check failed_builds once for api."
+            runner.send(a,client:kind,in:tabs)
+            runner.send(b,client:kind,in:tabs)
+            runner.sessions[b]?.revoke(reason:"Stopped by operator")
+            precondition(runner.sessions[a]?.canStop==true)
+            await settle()
+            guard let last=chats.threads[a]?.turns.last,last.answer?.lowercased().contains("lotus")==true,
+                  last.answer?.contains("7")==true,chats.threads[b]?.turns.last?.record.outcome=="Revoked" else {exit(15)}
+            print("PASS",kind.title,"concurrent results, private context, fresh follow-up, individual revocation")
+            fflush(stdout)
+            try? await Task.sleep(for:.milliseconds(500))
+            capture(kind.rawValue+"-followup")
+            chats.drafts[a]="Without using any tools, what was the local comparison name in this chat? Reply with the name alone."
+            runner.send(a,client:kind,in:tabs)
+            await settle()
+            guard let discussion=chats.threads[a]?.turns.last, discussion.record.outcome=="Discussion only",
+                  discussion.record.reads.isEmpty,discussion.answer?.lowercased().contains("lotus")==true else {exit(19)}
+            print("PASS",kind.title,"history-only discussion has no live tool evidence")
+            fflush(stdout)
+            chats.create(scope)
+            let c=chats.current(scope)!.id
+            chats.rename(c,"Replica lag")
+            let before=prompts
+            chats.drafts[c]="Use replica_lag_seconds once to check standby. Report seconds."
+            runner.send(c,client:kind,in:tabs)
+            await settle()
+            guard prompts==before+1,chats.threads[c]?.turns.last?.answer?.contains("4")==true else {exit(16)}
+            print("PASS",kind.title,"fresh approval for a separate thread")
+            fflush(stdout)
+        }
+        guard let data=UserDefaults.standard.data(forKey:WorkspaceInvestigation.storeKey),
+              !String(decoding:data,as:UTF8.self).contains("Lotus"),
+              Set(runner.records.prefix(12).map(\.id)).count==12 else {exit(17)}
+        exit(0)
     }
     static func runResourceCheck() {
         guard let tabs else { exit(3) }
@@ -629,6 +712,7 @@ extension ChatHost {
         }
     }
     static func finished(_ row:InvestigationRecord, closed:Bool, cleaned:Bool) {
+        if CommandLine.arguments[1] == "--workspace-chats" {return}
         if CommandLine.arguments[1] == "--workspace-resources" {
             let answer = WorkspaceInvestigation.shared.answer ?? ""
             let ok = closed && cleaned && row.outcome == "Completed" && row.delivered == 2 && prompts == 1 &&

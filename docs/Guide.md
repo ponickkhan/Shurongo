@@ -11,9 +11,11 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check agent requests against your project rules. You configure permissions in Shurongo and don’t need a separate Olonghon account or service.
 
 1. Open a saved project and choose **Agents**. Select the signed-in client you use. Review the environment assigned to each saved SSH host before enabling access.
-2. In **Action permissions**, enable one disposable host. Ask “Use Shurongo to check uptime on development.” Review **Activity log → Agents**.
+2. In **Access → Action permissions**, enable one disposable host. Ask “Use Shurongo to check uptime on development.” Review **Activity log → Agents**.
 3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
 4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
+
+Use **+** for another issue, the clock for history and **…** to save a conversation on this Mac. See [working with multiple chats](ProjectTools.md#work-on-multiple-issues-in-agents).
 
 If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Is Laravel Horizon running under Supervisor on production?” The [Horizon check](ProjectTools.md#check-laravel-horizon-under-supervisor) follows **Service status** and only reads process states.
 

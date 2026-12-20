@@ -18,6 +18,8 @@ struct AgentsShortcut: View {
     @ObservedObject private var model = WorkspaceInvestigation.shared
 
     private var detail: String {
+        let count=model.sessions.values.filter{$0.owner==tabs.workspaceID}.count
+        if count>0 {return count==1 ? "1 active chat" : "\(count) active chats"}
         if model.owner == tabs.workspaceID { return model.clientName + " · " + model.state }
         let configured = ProjectMCP.clients(item.id)
         if configured.isEmpty { return "Choose an agent for this project" }
@@ -106,11 +108,28 @@ struct AgentsPage: View {
         .sheet(isPresented:$history) { InvestigationHistory(project:item,workspace:tabs.workspaceID) }
     }
 
+    private var scope:AgentChats.Scope { .init(project:item.id,client:client.title) }
+    private var chatHint:String {
+        if !enabled { return "Turn on MCP for this client in MCP settings." }
+        if let warning=journal.warning {return warning}
+        if discovery.scanning.contains(item.id){ return "Checking project connections…" }
+        if discovery.errors[item.id] != nil {return "Check the tool server in MCP settings."}
+        if inventory==nil {return resources.issues.isEmpty ? "Add an SSH host or connect a tool in MCP settings." : "Fix an SSH connection in Access. Your draft stays here."}
+        if blocked {return "Enable a host or set a tool to Allow or Ask in Access."}
+        return "Requests and results go to "+client.title+". Omit secrets."
+    }
+    @State private var inspecting=false
+    private func draft(_ text:String) {
+        if workflow,let chat=AgentChats.shared.current(scope) {
+            if AgentChats.shared.drafts[chat.id,default:""].isEmpty { AgentChats.shared.drafts[chat.id]=text }
+            else { AgentChats.shared.create(scope); if let id=AgentChats.shared.current(scope)?.id { AgentChats.shared.drafts[id]=text } }
+        } else { question=text; enteringQuestion=true }
+    }
     private var configuredPage: some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:12) {
                 if clients.count > 1 {
-                    AgentTabs(selection:$preferred).disabled(model.busy)
+                    AgentTabs(selection:$preferred).disabled(model.owner != nil)
                 } else {
                     ClientMark(kind:client,size:20)
                     Text(client.title).font(.system(size:14,weight:.semibold)).foregroundStyle(Ink.white)
@@ -126,37 +145,60 @@ struct AgentsPage: View {
                 }
                 Rectangle().fill(Ink.line).frame(width:1,height:13)
                 #endif
-                Label("5 min limit",systemImage:"timer")
+                Label("5 min per request",systemImage:"timer")
+                if workflow {
+                    Button { inspecting.toggle() } label:{
+                        Label("Access",systemImage:"sidebar.right")
+                    }.buttonStyle(AgentButtonStyle(quiet:true)).help("Connections and permissions")
+                }
             }.font(.callout).foregroundStyle(Ink.quiet)
                 .background(alignment:.bottom) { Rectangle().fill(Ink.line).frame(height:1) }
                 .padding(.top,14)
             GeometryReader { area in
-                ScrollView {
-                    VStack(alignment:.leading,spacing:16) {
-                        if !enabled {
-                            HStack {
-                                Text("MCP is off for \(client.title). Your project rules are saved.")
-                                Spacer()
-                                Button("MCP settings…") { tabs.showMCPSettings = true }
-                                    .buttonStyle(.plain).foregroundStyle(Ink.mint)
-                            }.font(.callout).foregroundStyle(Ink.quiet)
+                if workflow {
+                    HStack(alignment:.top,spacing:20) {
+                        AgentChatView(scope:scope,client:client,blocked:blocked || !enabled || journal.warning != nil || discovery.scanning.contains(item.id),hint:chatHint)
+                        if inspecting && area.size.width>=740 {
+                            Divider()
+                            ScrollView { inspector }.frame(width:min(345,area.size.width*0.39))
                         }
-                        if let warning = journal.warning { Text(warning).foregroundStyle(Ink.warning) }
-                        HStack(alignment:.top,spacing:area.size.width < 820 ? 22 : 34) {
+                    }
+                    .sheet(isPresented:Binding(get:{inspecting && area.size.width<740},set:{inspecting=$0})) {
+                        VStack(alignment:.trailing) {
+                            Button("Done"){ inspecting=false }.keyboardShortcut(.cancelAction)
+                            ScrollView {inspector}
+                        }.padding(22).frame(width:450,height:560)
+                    }
+                    .onChange(of:scope,initial:true){_,_ in inspecting = area.size.width>=740 && (blocked || !resources.issues.isEmpty) }
+                    .onChange(of:resources.issues.isEmpty){_,ok in if !ok && area.size.width>=740 { inspecting=true } }
+                } else {
+                    ScrollView {
+                        HStack(alignment:.top,spacing:24) {
                             VStack(alignment:.leading,spacing:0) {
                                 composer.padding(.bottom,24)
-                                if workflow {
-                                    serverStatus
-                                } else {
                                 Text("Shortcuts").font(.system(size:16,weight:.semibold)).frame(height:30)
-                                    .accessibilityAddTraits(.isHeader)
                                 ForEach(AgentOperation.allCases.filter { $0 != .custom && $0 != .workflow },id:\.self) { operation in
                                     operationRow(operation)
                                     Rectangle().fill(Ink.line).frame(height:1)
                                 }
-                                }
                                 recentRuns.padding(.top,25)
                             }.frame(maxWidth:.infinity,alignment:.leading)
+                            permissions.frame(width:min(350,max(278,area.size.width*0.355)))
+                        }.padding(.vertical,20)
+                    }
+                }
+            }
+        }
+        .task(id:item.id) { await discovery.refresh(item.id) }
+        .onChange(of:DiscoveryInput(project:item,hosts:savedHosts,keys:identities)) { old,new in
+            if old.project.id == new.project.id { discovery.refreshConnections(item.id) }
+        }
+    }
+
+    private var inspector:some View {
+        VStack(alignment:.leading,spacing:20) {
+            serverStatus
+            Divider()
                             VStack(alignment:.leading,spacing:15) {
                                 if workflow && !resources.hosts.isEmpty {
                                     AgentResourceView(project:item.id,client:client,catalog:resources,policy:policy)
@@ -181,16 +223,9 @@ struct AgentsPage: View {
                                         }
                                     }.fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                                 }.font(.callout).foregroundStyle(Ink.quiet).padding(.horizontal,6)
-                            }.frame(width:min(350,max(278,area.size.width*0.355)))
-                        }
-                    }.padding(.top,24).padding(.bottom,20).padding(.horizontal,2)
-                }.scrollBounceBehavior(.basedOnSize)
-            }
-        }
-        .task(id:item.id) { await discovery.refresh(item.id) }
-        .onChange(of:DiscoveryInput(project:item,hosts:savedHosts,keys:identities)) { old,new in
-            if old.project.id == new.project.id { discovery.refreshConnections(item.id) }
-        }
+                            }
+            recentRuns
+        }.padding(.vertical,18).padding(.horizontal,3)
     }
 
     private var blocked:Bool { workflow ? (inventory?.selection(policy).isEmpty ?? true) : InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
@@ -274,10 +309,10 @@ struct AgentsPage: View {
                         .buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy).help("Refresh tools")
                 }
                 if inventory.provider.builtIn {
-                    Button("Try a request") { question = "Check uptime and disk usage for the available hosts."; enteringQuestion = true }
+                    Button("Try a request") { draft("Check uptime and disk usage for the available hosts.") }
                         .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
                 } else if inventory.provider.Checksum.isEmpty {
-                    Button("Try a request") { question = "How many messages are in the mail queue and how many API builds failed?"; enteringQuestion = true }
+                    Button("Try a request") { draft("How many messages are in the mail queue and how many API builds failed?") }
                         .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
                 }
             }
@@ -583,7 +618,7 @@ private extension InvestigationRecord {
     }
 }
 
-private struct InvestigationResult: View {
+struct InvestigationResult: View {
     let row: InvestigationRecord
     let answer: String?
     var body: some View {
@@ -614,14 +649,20 @@ struct AccessStrip: View {
     @ObservedObject private var model = WorkspaceInvestigation.shared
     var body: some View {
         if model.owner == tabs.workspaceID {
-            PermissionRow().padding(.horizontal,24).padding(.vertical,12).background(Ink.bar)
+            PermissionRow(model:model).padding(.horizontal,24).padding(.vertical,12).background(Ink.bar)
                 .overlay(alignment:.bottom) { Rectangle().fill(Ink.line).frame(height:1) }
+        }
+        ForEach(model.sessions.keys.sorted(by:{$0.uuidString<$1.uuidString}),id:\.self) { id in
+            if let run=model.sessions[id],run.owner==tabs.workspaceID {
+                PermissionRow(model:run).padding(.horizontal,24).padding(.vertical,6).background(Ink.bar)
+                    .overlay(alignment:.bottom){ Divider() }
+            }
         }
     }
 }
 
 private struct PermissionRow: View {
-    @ObservedObject private var model = WorkspaceInvestigation.shared
+    @ObservedObject var model:WorkspaceInvestigation
     var body: some View {
         HStack(spacing:12) {
             if let kind = InvestigationClient.Kind.allCases.first(where:{ $0.title == model.clientName }) {
@@ -632,7 +673,7 @@ private struct PermissionRow: View {
                     Text(model.clientName).fontWeight(.semibold)
                     MCPIndicator(status:model.runStatus)
                 }
-                Text(model.plan?.operation.rawValue ?? model.state).font(.callout).foregroundStyle(Ink.quiet)
+                Text(verbatim:model.chatLabel ?? model.plan?.operation.rawValue ?? model.state).font(.callout).foregroundStyle(Ink.quiet).lineLimit(1)
             }
             Spacer(minLength:5)
             if let end = model.expires, model.canStop {
@@ -651,7 +692,7 @@ private struct PermissionRow: View {
                 }.font(.callout).foregroundStyle(Ink.quiet).accessibilityLabel("Time remaining")
             }
             if model.canStop {
-                StopInvestigation(approved:model.expires != nil).frame(width:136,height:30)
+                StopInvestigation(model:model,approved:model.expires != nil).frame(width:136,height:30)
             }
         }
     }
@@ -659,10 +700,12 @@ private struct PermissionRow: View {
 
 // Keep the same native control mounted from client verification through delivery.
 private struct StopInvestigation: NSViewRepresentable {
+    let model:WorkspaceInvestigation
     let approved: Bool
     func makeCoordinator() -> Handler { Handler() }
     @MainActor final class Handler: NSObject {
-        @objc func stop() { WorkspaceInvestigation.shared.revoke(reason:"Stopped by operator") }
+        weak var session:WorkspaceInvestigation?
+        @objc func stop() { session?.revoke(reason:"Stopped by operator") }
     }
     func makeNSView(context:Context) -> NSButton {
         let button = NSButton(title:"Cancel",target:context.coordinator,action:#selector(Handler.stop))
@@ -675,7 +718,9 @@ private struct StopInvestigation: NSViewRepresentable {
         return button
     }
     func updateNSView(_ button:NSButton, context:Context) {
+        context.coordinator.session=model
         button.title = approved ? "Revoke access" : "Cancel"
+        if let label=model.chatLabel { button.setAccessibilityLabel(button.title+" for "+label) }
         button.toolTip = approved ? "Stop further access. A dispatched restart cannot be undone." : "Cancel this request"
     }
 }
@@ -699,7 +744,10 @@ private struct InvestigationHistory: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if model.owner == workspace { PermissionRow() }
+            if model.owner == workspace { PermissionRow(model:model) }
+            ForEach(model.sessions.keys.sorted(by:{$0.uuidString<$1.uuidString}),id:\.self) { id in
+                if let run=model.sessions[id],run.owner==workspace {PermissionRow(model:run)}
+            }
             if records.isEmpty {
                 ContentUnavailableView("No runs yet",systemImage:"clock.arrow.circlepath",
                     description:Text("Completed and stopped sessions will appear here."))
