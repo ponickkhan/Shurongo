@@ -6,6 +6,12 @@ Open Shurongo from Applications. If macOS can’t verify the developer and you t
 
 This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
 
+## Check a Linux server
+
+In a saved project, open **Monitor**. Confirm the host and environment. Choose the refresh arrow for one reading or **Start live** for a running chart. Select **Memory** to find the largest visible processes by resident memory. Pause to inspect the last reading. Leaving Monitor stops the checks and clears the chart.
+
+**Ask about this server** opens an editable draft. Sending it asks your chosen agent to request a new snapshot through the project rules. Monitoring itself needs no AI login. [What gets measured and shared](ProjectTools.md#monitor-a-linux-server)
+
 ## Use a project from Claude Code or Codex
 
 Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check agent requests against your project rules. You configure permissions in Shurongo and don’t need a separate Olonghon account or service.
@@ -15,11 +21,13 @@ Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check ag
 3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
 4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
 
-Use **+** for another issue, the clock for history and **…** to save a conversation on this Mac. See [working with multiple chats](ProjectTools.md#work-on-multiple-issues-in-agents).
-
 If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Is Laravel Horizon running under Supervisor on production?” The [Horizon check](ProjectTools.md#check-laravel-horizon-under-supervisor) follows **Service status** and only reads process states.
 
 Use **Revoke access** for active in-app runs. Turn off the client or unlink its folder to stop linked calls. Already dispatched work may continue. Only requests made through Shurongo follow this policy. See the [project tools guide](ProjectTools.md) for supported commands, risk limits and data sharing.
+
+### Keep issues separate
+
+Open a new tab with **+** for each issue. The clock opens searchable history. Use **Save chat** for an encrypted copy on this Mac. Temporary conversations disappear when you quit. Preview included history before a follow-up and check whether a reply used a live tool. [Chat and access limits](ProjectTools.md#work-on-multiple-issues-in-agents)
 
 ## Connections
 
@@ -57,7 +65,7 @@ An SSH host’s **Environment** label applies to new sessions. **Production** en
 
 Choose **New connection** (⇧⌘N) and select SSH, SFTP or Amazon S3. Use the list and card buttons beside **New connection** to switch layouts. Shurongo remembers your selection. Click a name to connect. The folder icon opens the file browser and the terminal icon opens a shell.
 
-Press **⌘K** or choose **Search** below the workspace name. Search by name, group, service, address or port. Use the arrow keys and Return to run a command, or Escape to close.
+Press **⌘K** or choose **Search** below the workspace name. Search by name, group, service, address or port. Use the arrow keys and Return to choose a result, or Escape to close. A snippet opens a preview.
 
 Choose **Test connection** in an editor to try the current settings without saving. SSH checks authentication without opening a shell or forwarding ports. Verify any new host fingerprint before accepting it. SFTP opens the starting folder. S3 checks listing access at the selected prefix or bucket list. A successful test does not guarantee write access.
 
@@ -145,6 +153,10 @@ For a local forward, select **MySQL** under **Manual destination check**, save a
 
 **Connected** describes SSH. A MySQL reply indicates that a service answered with a greeting. It cannot verify server identity, permissions or queries. A server error, timeout, closed connection or unrecognized reply leaves SSH running. The three-second check sends no credentials or SQL. A server may log an incomplete handshake, so checks only run on request.
 
+
+## Reuse a command
+
+Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet**. Try `journalctl -u {{service}} -n {{lines:number}}` and choose **Save & preview**. Enter `horizon` and `80`. Confirm the environment, address and expanded command. Choose **Insert into terminal** only at an empty shell prompt. Press Return there to run it. A nested shell may have a different destination. Keep credentials out of saved snippets.
 
 ## Terminal
 

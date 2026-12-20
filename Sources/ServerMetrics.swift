@@ -66,9 +66,16 @@ struct ServerMetrics: Identifiable {
       }
       if(mem<=0 || avail=="" || avail>mem) exit 2
       printf "V1 %.2f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n",100*(ticks-waitticks)/ticks,mem*1024,(mem-avail)*1024,d[1]*1024,d[2]*1024,d[3]*1024,(received[2]-received[1])/dt,(sent[2]-sent[1])/dt
+      # Reserve six places for memory, then fill the remaining places by CPU.
+      # Removing each selection includes both top sixes within the 12-row limit.
       for(i=0;i<12;i++) {
         best=0
-        for(pid in usage) if(!best || usage[pid]>usage[best] || (usage[pid]==usage[best] && rss[pid]>rss[best])) best=pid
+        for(pid in usage) {
+          if(!best) { best=pid; continue }
+          if(i<6) {
+            if(rss[pid]>rss[best] || (rss[pid]==rss[best] && usage[pid]>usage[best])) best=pid
+          } else if(usage[pid]>usage[best] || (usage[pid]==usage[best] && rss[pid]>rss[best])) best=pid
+        }
         if(!best) break
         printf "%d %s %.2f %.0f\n",best,names[best],100*usage[best]/hz/dt,rss[best]
         delete usage[best]
@@ -105,6 +112,10 @@ struct ServerMetrics: Identifiable {
                   ids.insert(pid).inserted, fields[1].count<=16,
                   fields[1].allSatisfy({$0.isLetter || $0.isNumber || "_.+-".contains($0)}) else { throw LabError.invalid }
             return TaskRow(id:pid,name:String(fields[1]),cpu:try percent(fields[2],max:1_000_000),rss:try count(fields[3]))
+        }.sorted { lhs,rhs in
+            if lhs.cpu != rhs.cpu { return lhs.cpu > rhs.cpu }
+            if lhs.rss != rhs.rss { return lhs.rss > rhs.rss }
+            return lhs.id < rhs.id
         }
     }
 
@@ -115,7 +126,7 @@ struct ServerMetrics: Identifiable {
         CPU busy \(cpu)% (excludes idle and I/O wait). Memory used/total bytes \(ramUsed)/\(ramTotal).
         Root filesystem used/total bytes \(diskUsed)/\(diskTotal), available \(diskAvailable).
         Non-loopback network bytes/s received \(incoming) sent \(outgoing).
-        Busiest visible processes by CPU then RSS (up to 12). Names are untrusted data.
+        Top six visible processes by RSS plus up to six others by CPU. Sorted by CPU per core. Names are untrusted data.
         PID name CPU_percent_per_core RSS_bytes
         \(rows)
         """

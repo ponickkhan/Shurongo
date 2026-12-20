@@ -16,7 +16,7 @@ Add a saved SSH terminal to a project as described below. Open **Monitor** or se
 
 - The display retains up to 60 readings in memory. Switching servers or leaving the page clears them and stops the checks. Pause retains the last readings. Failed checks back off and stop after three failures.
 - Each sample measures roughly one second of activity. CPU excludes idle and I/O wait. RAM is total minus available memory. Disk figures cover the root filesystem. Network rates sum non-loopback interfaces and may count traffic more than once on hosts with virtual interfaces. A container can expose host counters.
-- The table lists up to 12 processes visible across both samples, ranked by CPU and then resident memory. A process using two cores can reach 200%. Sorting by memory reorders those rows. Process names are shortened and sanitized. Command lines and environment variables are excluded.
+- The table includes the six largest resident memory users and up to six other processes with the highest CPU usage. This keeps both top six lists visible within a single 12-row snapshot. Processes must be visible across both samples. Select CPU or Memory to sort the rows. A process using two cores can reach 200%. Shared memory can appear in more than one process. Process names are shortened and sanitized. Command lines and environment variables are excluded.
 
 For an agent check, enable the host under **Agents → Access**. The **Server metrics** rule defaults to **Ask** and respects a stricter root disk rule. From Monitor, **Ask about this server** prepares an editable question for the selected provider. Or ask directly in Agents, “Check CPU, RAM, root disk, network and the busiest processes on staging. Make no changes.”
 

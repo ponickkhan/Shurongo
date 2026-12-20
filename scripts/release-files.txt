@@ -123,6 +123,7 @@ Tests/FolderSmoke.swift
 Tests/FollowFixture.sh
 Tests/InvestigationSSH.py
 Tests/LinkedChats.py
+Tests/MonitorRanking.py
 Tests/PTYLifecycle.swift
 Tests/ProjectSmoke.swift
 Tests/ProjectTools.py
@@ -164,6 +165,7 @@ docs/Accounts.md
 docs/Beta10-Plan.md
 docs/Beta10-Validation.md
 docs/Beta12-Validation.md
+docs/Beta14-Validation.md
 docs/Beta7-Validation.md
 docs/Beta8-Validation.md
 docs/Beta9-Projects.md
@@ -202,6 +204,8 @@ site/approval-light.png
 site/approval.png
 site/audit-light.png
 site/audit.png
+site/chat-light.png
+site/chat.png
 site/files-light.png
 site/files.png
 site/follow-light.png
@@ -214,6 +218,8 @@ site/index.html
 site/install.js
 site/menu-light.png
 site/menu.png
+site/monitor-light.png
+site/monitor.png
 site/overview-light.png
 site/overview.png
 site/palette-light.png
@@ -228,8 +234,11 @@ site/select-light.png
 site/select.png
 site/share-light.png
 site/share.png
+site/snippets-light.png
+site/snippets.png
 site/style.css
 site/tour-light.mp4
+site/tour.en.vtt
 site/tour.mp4
 site/tunnels-light.png
 site/tunnels.png

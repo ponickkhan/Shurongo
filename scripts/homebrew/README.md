@@ -1,6 +1,6 @@
 # Shurongo for Homebrew
 
-This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Website](https://ponickkhan.github.io/Shurongo/) · [Guide](https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md) · [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.13)
+This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Website](https://ponickkhan.github.io/Shurongo/) · [Guide](https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md) · [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.14)
 
 ## Install
 

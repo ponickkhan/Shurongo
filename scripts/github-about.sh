@@ -3,9 +3,9 @@
 set -euo pipefail
 export GH_PAGER=cat GH_HOST=github.com
 repo=ponickkhan/Shurongo
-description='Native, open-source SSH client for macOS. Organize projects, search across terminals, resume SFTP and Amazon S3 folder transfers, and manage tunnels from the menu bar.'
+description='Open-source SSH workspace for macOS with Linux monitoring, project permissions for Claude Code and Codex, terminal search, SFTP, Amazon S3 and tunnels.'
 site=https://ponickkhan.github.io/Shurongo/
-topics=(macos swift swiftui ssh ssh-client terminal sftp amazon-s3 port-forwarding file-transfer developer-tools)
+topics=(macos swift swiftui ssh ssh-client terminal sftp amazon-s3 port-forwarding file-transfer developer-tools mcp server-monitoring)
 case "${1:---preview}" in
   --preview) printf '%s\n' "$repo" "$description" "$site" "${topics[*]}"; exit 0 ;;
   --apply) ;;

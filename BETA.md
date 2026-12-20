@@ -1,15 +1,14 @@
-# Shurongo Beta 13
+# Shurongo Beta 14
 
-**0.1.1-beta.13** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.14** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- Repair a missing SSH key, environment or project link directly in Agents without losing your question.
-- Check Laravel Horizon with a read-only process count when Supervisor denies access. A running master alone cannot confirm queue health.
-- Install publisher-signed updates directly in Shurongo, even if you installed with Homebrew. Beta 13 reads updates.json without a GitHub API request.
-- Read long questions without the text overlapping the result status.
+- Monitor CPU, RAM, disk, network and processes on Linux over SSH. No server installation is needed.
+- In Agents, ask Codex or Claude Code for a fresh reading under your project rules. Follow up in separate tabs and save chats encrypted on your Mac.
+- Press ⌘K to find a snippet, fill in variables and preview the command and server. Insert it at the prompt and press Return to run.
 
 ## Using Agents
 
@@ -25,7 +24,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 ## Before updating
 
-You can upgrade directly from Beta 12. Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
+Coming from Beta 13? Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
 
 Choose **Shurongo → Check for Updates** or quit and run `brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo`.
 
@@ -37,22 +36,24 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.13-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.13/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.14/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
 ## Limits to check before using real data
 
+- Monitor keeps the last 60 readings while the view is open. Only processes visible to the SSH user across both samples are eligible. A brief snapshot cannot establish a sustained trend.
+- Temporary chats disappear when you quit. Review the history included with follow-ups. Never put secrets into saved commands.
 - Verified recovery covers supported transfers between your Mac and SFTP or S3. Keep the original connection and source available. SFTP verification needs read access and may transfer extra data. Multipart uploads need compatible checksum support and may incur storage charges until cleaned up.
 - Discard removes verified partials. Completed files and created directories stay. Uncertain remote placement requires inspection before retrying.
 - Inside an Amazon S3 bucket, Delete supports files and folders together. Review includes hidden objects and folder markers, up to 100,000 objects. Shurongo checks the listing again before deletion and sends a conditional request per object. Stopping leaves earlier deletions in effect. Bucket deletion and folder rename are unavailable. Renaming one object up to 5 GB uses copy, verification and deletion. Both names may remain after an interruption. Custom S3 endpoints do not support rename or deletion.

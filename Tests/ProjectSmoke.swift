@@ -736,6 +736,12 @@ import CryptoKit
         let valid=try ServerMetrics(Data((header+row).utf8))
         precondition(valid.cpu==12.25 && valid.memoryPercent==25 && valid.diskPercent==40 && valid.diskAvailable==5500)
         precondition(valid.incoming==65536 && valid.outgoing==200 && valid.processes.first?.cpu==125.25)
+        let mixed = "5 db 0 6000\n7 app 25 100\n3 api 25 200\n"
+        let sample = try ServerMetrics(Data((header+mixed).utf8))
+        precondition(sample.processes.map(\.id)==[3,7,5])
+        precondition(sample.report.contains("Top six visible processes by RSS"))
+        let overflow = (1...13).map { "\($0) app 1 100\n" }.joined()
+        precondition((try? ServerMetrics(Data((header+overflow).utf8))) == nil)
         let report=try metrics.filtered(Data((header+row).utf8))
         precondition(report.contains("104 php-fpm") && report.contains("65536") && report.utf8.count<4096)
         for malformed in ["", header+row+row,header+"1 php --password 1 10\n",header+"1 php 0 10",header+"1 bad/name 1 1\n",header+"1 php nan 3\n",header+"1 php 5 -1\n",header+String(repeating:row,count:15),"V1 0 1 2 1 0 0 0 0\n","V1 101 80 0 2 1 1 0 0\n","V1 1 80 1 1 1 1 0 0\n"] {

@@ -83,7 +83,7 @@ footer span{margin-right:auto;color:var(--ink);font-weight:600}
 dialog{border:1px solid var(--rim);color:var(--ink);background:var(--paper);border-radius:19px;max-width:min(95vw,115vh,1550px);width:100%;padding:42px 14px 14px}
 dialog::backdrop{background:#060912bd;backdrop-filter:blur(9px)}
 dialog img,video{width:100%;height:auto;display:block;border-radius:10px}
-video{aspect-ratio:10/7;background:#090d15}
+video{aspect-ratio:16/9;background:#090d15}
 [hidden]{display:none!important}
 dialog .close{position:absolute;right:6px;top:0;width:44px;height:42px;font-size:24px}
 dialog p{font-size:14px;padding:12px 4px 0;text-align:center}
@@ -163,3 +163,8 @@ dialog img,video{max-height:calc(100dvh - 158px);object-fit:contain}
 .linking{margin:20px 0 16px}.linking p{max-width:75ch;margin-top:10px}
 .stage a{grid-template: minmax(0,1fr) / minmax(0,1fr)}
 #large{width:auto;max-width:100%;margin:auto}
+.menu-panel>a{width:min(100%,366px)}
+dialog img{width:auto;max-width:100%;margin:auto}
+#preview:is([data-shot=snippets],[data-shot=palette]){aspect-ratio:620/468;height:auto}
+figure:has(#preview:is([data-shot=snippets],[data-shot=palette])) .window:before{display:none}
+figure:has(#preview:is([data-shot=snippets],[data-shot=palette])) .window{width:min(100%,620px);margin:auto}

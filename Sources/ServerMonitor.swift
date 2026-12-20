@@ -287,14 +287,14 @@ struct MonitorReadings:View {
             }.padding(.top,6)
             VStack(spacing:0) {
                 line("Process","PID","CPU","RAM").foregroundStyle(Ink.quiet).font(.callout)
-                let rows=memoryFirst ? last.processes.sorted{$0.rss>$1.rss} : last.processes
+                let rows=memoryFirst ? last.processes.sorted { $0.rss > $1.rss } : last.processes
                 ForEach(rows) { row in
                     Divider()
                     line(row.name,String(row.id),percent(row.cpu),bytes(row.rss)).monospacedDigit()
                 }
                 if rows.isEmpty { Text("No processes visible to this SSH user.").padding() }
             }.padding(.horizontal,14).directoryPanel()
-            Text("One-second samples · Last \(history.count) readings. Network shows incoming traffic across non-loopback interfaces. Up to 12 processes by CPU, where 100% is one core. RAM shows resident memory.")
+            Text("One-second samples · Last \(history.count) readings. Network excludes loopback. The list includes the top six by RAM and up to six others by CPU. CPU at 100% uses one core. RAM shows resident memory.")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
         }
     }

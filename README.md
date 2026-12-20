@@ -2,7 +2,7 @@
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>A native SSH client for macOS with project permissions for Claude Code and Codex, SFTP, Amazon S3 and port forwarding.</strong></p>
 <p align="center">Free · <a href="LICENSE">MIT</a> · macOS 14+ · Apple silicon and Intel · No account required</p>
-<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.13">Beta 13 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">60-second tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.14">Beta 14 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">60-second tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
 
 Open a project to see its SSH sessions, folders and tunnels together. Select a job ID in one terminal and press **⇧⌘L** to follow it across the others. Search stays on your Mac.
 
@@ -11,7 +11,12 @@ Open a project to see its SSH sessions, folders and tunnels together. Select a j
   <img src="site/overview.png" alt="Invoice service workspace with SSH sessions, file locations and a database tunnel">
 </picture>
 
-**New in [Beta 13](BETA.md)** · Fix missing SSH settings from Agents, ask [Claude Code or Codex](docs/ProjectTools.md) whether Laravel Horizon is running and review the evidence in Activity log. Shurongo now checks for signed updates directly, including on Homebrew installs.
+**New in [Beta 14](BETA.md)** · Watch a Linux server over SSH, ask Claude Code or Codex for a fresh reading and keep each issue in its own tab. Use ⌘K to preview a saved command against the right terminal.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="site/monitor-light.png">
+  <img src="site/monitor.png" alt="Monitor shows live CPU, memory, disk, network and process readings for a sample queue worker">
+</picture>
 
 **Agent permissions powered by [Olonghon](https://github.com/ponickkhan/olonghon).** Shurongo bundles Olonghon’s MCP bridge to check tool requests against your project rules. No separate service is required. [How the integration works](docs/ProjectTools.md) · [Source and license](NOTICE.md#olonghon)
 
@@ -23,11 +28,11 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-Prefer a direct download? Drag Shurongo from the [Beta 13 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.13/Shurongo-0.1.1-beta.13-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
+Prefer a direct download? Drag Shurongo from the [Beta 14 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open it once. If macOS can’t verify the developer and you trust the download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
-**Updating from Beta 12?** Finish transfers and save edits before quitting. Choose **Shurongo → Check for Updates** or quit the app and run `brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo`. Check the [release notes](BETA.md) first.
+**Updating from Beta 13?** Finish transfers and save edits before quitting. Choose **Shurongo → Check for Updates** or quit the app and run `brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo`. Check the [release notes](BETA.md) first.
 
 ## Try a workflow
 
@@ -43,11 +48,15 @@ Prefer a direct download? Drag Shurongo from the [Beta 13 DMG](https://github.co
 
 Use a disposable project first. Check SSH fingerprints with the server administrator. Save credentials in macOS Keychain only on a trusted Mac. [How Shurongo handles data](SECURITY.md) · [Optional accounts and backups](docs/Accounts.md)
 
-### Monitor a Linux server (development build)
+### Monitor a Linux server
 
 Open **Monitor** in a saved project, choose a server and start live SSH readings for CPU, RAM, root disk, network rates and busy processes. Monitoring works without an AI client. **Ask about this server** opens a draft in Agents for a separate, permission-checked reading. [Monitoring and agent setup](docs/ProjectTools.md#monitor-a-linux-server)
 
-### Reuse a command with ⌘K (development build)
+### Keep separate issues in Agents
+
+Use **+** to start another conversation in the project. Check **Include history** before a follow-up. Choose **Save chat** to keep an encrypted copy on your Mac, then find it with the clock. [Chat history and tool access](docs/ProjectTools.md#work-on-multiple-issues-in-agents)
+
+### Reuse a command with ⌘K
 
 1. Open the intended terminal. Press **⌘K**, choose **Snippets** and select **New snippet**. You can also use the snippet button in a terminal pane.
 2. Name it “Recent service logs” and enter `journalctl -u {{service}} -n {{lines:number}}`. Choose **Save & preview**.

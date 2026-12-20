@@ -1,0 +1,98 @@
+WEBVTT
+
+1
+00:00:00.380 --> 00:00:02.090
+An invoice is late.
+
+2
+00:00:02.210 --> 00:00:04.200
+The customer wants to know why.
+
+3
+00:00:04.580 --> 00:00:06.790
+In Shurongo, open the project
+
+4
+00:00:06.800 --> 00:00:08.620
+and choose the queue worker.
+
+5
+00:00:09.290 --> 00:00:11.970
+Monitor shows CPU, memory,
+
+6
+00:00:11.980 --> 00:00:15.100
+disk, and network activity over SSH.
+
+7
+00:00:15.390 --> 00:00:17.470
+There’s nothing to install on the server.
+
+8
+00:00:17.730 --> 00:00:20.030
+Ask Codex or Claude Code,
+
+9
+00:00:20.150 --> 00:00:22.130
+“What’s using the most memory?”
+
+10
+00:00:22.730 --> 00:00:25.930
+Your project rules decide
+what the agent can read.
+
+11
+00:00:26.080 --> 00:00:28.340
+The activity log shows what it checked,
+
+12
+00:00:28.350 --> 00:00:30.110
+and when access ended.
+
+13
+00:00:30.620 --> 00:00:32.600
+Keep that conversation open.
+
+14
+00:00:32.880 --> 00:00:34.960
+Check the queue in another tab.
+
+15
+00:00:35.490 --> 00:00:38.190
+Now follow the job across three terminals.
+
+16
+00:00:38.310 --> 00:00:39.620
+There’s the timeout.
+
+17
+00:00:39.770 --> 00:00:42.430
+Five seconds later, the retry starts.
+
+18
+00:00:42.780 --> 00:00:43.990
+And there it is.
+
+19
+00:00:44.080 --> 00:00:45.420
+Invoice sent.
+
+20
+00:00:45.920 --> 00:00:48.280
+Next time, press Command K.
+
+21
+00:00:48.590 --> 00:00:51.140
+Pick a saved command, fill in the details,
+
+22
+00:00:51.150 --> 00:00:53.510
+and check the server before you run it.
+
+23
+00:00:53.780 --> 00:00:54.900
+Shurongo.
+
+24
+00:00:54.970 --> 00:00:57.540
+Free and open source for Mac.

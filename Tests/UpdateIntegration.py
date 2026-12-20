@@ -14,7 +14,7 @@ import uuid
 # Use a unique identity so Launch Services can never reopen an installed copy.
 # Redirect only the two hardcoded network origins in throwaway test sources.
 bundle_id = 'local.shurongo.test.update.' + uuid.uuid4().hex
-tag = 'v0.1.1-beta.13'
+tag = 'v0.1.1-beta.14'
 archive_name = 'Shurongo-' + tag[1:] + '-macOS-universal.zip'
 path = '/releases/download/' + tag + '/' + archive_name
 requests = []
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0),
 import Foundation
 @main struct Client {
     @MainActor static func main() async throws {
-        if ReleaseVersion.installed?.tag == "v0.1.1-beta.13" {
+        if ReleaseVersion.installed?.tag == "v0.1.1-beta.14" {
             let marker = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("reopened")
             try Data("updated".utf8).write(to:marker)
             try await Task.sleep(for:.milliseconds(500))
@@ -64,7 +64,7 @@ import Foundation
         defer { preferences.removePersistentDomain(forName:suite) }
         let check = UpdateCenter(defaults:preferences)
         await check.check(manual:true)
-        guard let update = check.latest, update.tag == "v0.1.1-beta.13" else { fatalError(check.failure ?? "bad feed") }
+        guard let update = check.latest, update.tag == "v0.1.1-beta.14" else { fatalError(check.failure ?? "bad feed") }
         let installer = UpdateInstaller()
         installer.prepare(update)
         while installer.running { try await Task.sleep(for:.milliseconds(50)) }
@@ -81,7 +81,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
 fflush(stdout)
 guard let path = readLine() else { exit(1) }
 let digest = SHA256.hash(data:try Data(contentsOf:URL(fileURLWithPath:path)))
-let proof = Data("v0.1.1-beta.13\n".utf8) + Data(digest)
+let proof = Data("v0.1.1-beta.14\n".utf8) + Data(digest)
 try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
 ''')
     common = ['swiftc', '-parse-as-library', work/'Updates.swift', work/'UpdateInstall.swift']
@@ -91,7 +91,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
     with sp.Popen([work/'Sign'], stdin=sp.PIPE, stdout=sp.PIPE, text=True) as signer:
         public = signer.stdout.readline().strip()
         assert len(public) == 44
-        for name, version in [('original', 'v0.1.1-beta.12'), ('new', tag)]:
+        for name, version in [('original', 'v0.1.1-beta.13'), ('new', tag)]:
             app = work/name/'Shurongo.app'
             contents = app/'Contents'
             for subdir, src, dst in [('MacOS', 'Client', 'Shurongo'), ('Helpers', 'Helper', 'ShurongoUpdater')]:
@@ -116,7 +116,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
         app = work/kind/'Applications/Shurongo.app'
         shutil.copytree(work/'original/Shurongo.app', app)
         if kind == 'cask':
-            link = work/kind/'Caskroom/shurongo/0.1.1-beta.12/Shurongo.app'
+            link = work/kind/'Caskroom/shurongo/0.1.1-beta.13/Shurongo.app'
             link.parent.mkdir(parents=True)
             link.symlink_to(app)
         run(app/'Contents/MacOS/Shurongo', cwd=work)

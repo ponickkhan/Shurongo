@@ -113,9 +113,9 @@ with tempfile.TemporaryDirectory() as work:
     pages=tmp/'pages'; pages.mkdir()
     for name in Path('scripts/release-files.txt').read_text().splitlines():
         path=Path(name)
-        if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4']:
+        if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4','.vtt']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['repair','agents','horizon','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
+    for shot in ['menu','monitor','chat','snippets','agents','horizon','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)

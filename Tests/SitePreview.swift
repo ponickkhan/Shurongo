@@ -69,8 +69,8 @@ for mode in ["dark","light"] {
     let suffix = mode == "dark" ? "" : "-light"
     let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
-    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>0","Follow and brand "+mode)
-    expect("document.querySelector('.menu-panel img').src.endsWith('menu\(suffix).png') && document.querySelector('.menu-panel img').naturalWidth>0","tunnel panel "+mode)
+    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.follow img').src.endsWith('follow\(suffix).png') && document.querySelector('.follow img').naturalWidth>=692","Follow and brand "+mode)
+    expect("document.querySelector('.menu-panel img').src.endsWith('menu\(suffix).png') && document.querySelector('.menu-panel img').naturalWidth>=732","tunnel panel "+mode)
     expect("document.querySelector('#new a[href=\"https://github.com/ponickkhan/olonghon\"]')?.offsetWidth>0","Olonghon credit "+mode)
     expect("['story','privacy','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","launch sections "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
@@ -81,12 +81,12 @@ for mode in ["dark","light"] {
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
     }
     _ = js("document.querySelector('#workspace').scrollIntoView()")
-    for feature in ["hosts","palette","select","files","tunnels","share","projects"] {
+    for feature in ["hosts","snippets","palette","select","files","tunnels","share","projects"] {
         _ = js("document.querySelector('[data-feature=\(feature)]').click()")
         let src = "preview.src.endsWith('\(feature)\(suffix).png')"
         expect("preview.complete && preview.naturalWidth>0 && \(src) && document.documentElement.scrollWidth<=innerWidth","gallery "+feature+" "+mode)
     }
-    for step in ["agents","horizon","audit","policy","approval","repair"] {
+    for step in ["agents","chat","horizon","audit","policy","approval","monitor"] {
         _ = js("document.querySelector('[data-step=\(step)]').click()")
         expect("example.complete && example.naturalWidth>0 && example.src.endsWith('\(step)\(suffix).png') && example.parentElement.href===example.src && document.documentElement.scrollWidth<=innerWidth && document.querySelectorAll('[data-step][aria-pressed=true]').length===1","agent walkthrough "+step+" "+mode)
     }
@@ -97,9 +97,10 @@ for mode in ["dark","light"] {
     }
     expect("document.querySelector('#watch').href.endsWith('tour\(suffix).mp4') && document.querySelector('.replay').href.endsWith('tour\(suffix).mp4') && document.querySelector('#tour ol').children.length>0","workflow and text alternative")
     _ = js("document.querySelector('#watch').click()")
+    expect("video.querySelector('track[kind=captions][srclang=en]')?.getAttribute('src')==='tour.en.vtt'","English captions "+mode)
     expect("modal.open && !video.hidden && video.controls && !video.muted && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
-    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, agent walkthrough, seven gallery images, zoom and tour link")
+    print("PASS "+mode+" site at five widths, hero, Follow, tunnel panel, launch sections, agent walkthrough, eight gallery images, zoom and tour link")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")
