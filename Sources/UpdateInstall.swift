@@ -7,6 +7,29 @@ struct UpgradeError:LocalizedError {
     init(_ message:String) { errorDescription = message }
 }
 
+// Lock the outgoing bundle itself, not a pathname that can survive a crash.
+// The helper inherits this descriptor before the parent exits. After RENAME_SWAP
+// the lock follows the old directory and the replacement can start immediately.
+enum UpdateHandoff {
+    static func hold(_ app:URL) throws -> FileHandle {
+        let fd = open(app.path,O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard fd >= 0 else { throw UpgradeError("Couldn’t open the app for updating.") }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        guard flock(fd,LOCK_EX | LOCK_NB) == 0 else {
+            try? handle.close()
+            throw UpgradeError("Couldn’t reserve this copy of Shurongo for updating. Try again.")
+        }
+        return handle
+    }
+
+    static func replacing(_ app:URL) -> Bool {
+        let fd = open(app.path,O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return flock(fd,LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK
+    }
+}
+
 enum ReleaseProof {
     static func verify(_ archive:Data,signature:Data,key:Data,version:ReleaseVersion) throws {
         let proof = Data((version.tag+"\n").utf8) + Data(SHA256.hash(data:archive))
@@ -243,7 +266,9 @@ enum SignedAppUpdate {
         let helper = Process()
         helper.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ShurongoUpdater")
         helper.arguments = [String(ProcessInfo.processInfo.processIdentifier),ready.tag,folder.path,preparedSignature.base64EncodedString()]
-        helper.standardInput = FileHandle.nullDevice
+        let outgoing = try UpdateHandoff.hold(Bundle.main.bundleURL)
+        defer { try? outgoing.close() }
+        helper.standardInput = outgoing
         try helper.run()
         self.folder = nil
     }

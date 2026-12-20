@@ -196,6 +196,11 @@ with tempfile.TemporaryDirectory() as work:
     signer('sign',tag,archive,key)
     signer('check-access')
     run('swift','Tools/VerifyUpdate.swift',tag,archive,key,label='Verifying the signed ZIP')
+    # Validate the app's own version and build before publishing any artifacts.
+    rendered=get('python3','-I','scripts/homebrew/render.py',tag,archive)
+    require(digest(archive) in rendered and archive.name in rendered,'Unexpected cask format.')
+    (tmp/'shurongo.rb').write_text(rendered+'\n')
+    run('ruby','-c',tmp/'shurongo.rb')
     # Keep the exact public disk image on retries. The image embeds timestamps.
     state=json.loads(stamp.read_text())
     if dmg.exists() and state.get('dmg')==digest(dmg):
@@ -242,11 +247,7 @@ with tempfile.TemporaryDirectory() as work:
     checkout=tmp/'tap'
     run('git','clone','--quiet','--depth','1','https://github.com/'+tap+'.git',checkout)
     cask=checkout/'Casks/shurongo.rb'
-    text=Path('scripts/homebrew/Casks/shurongo.rb').read_text()
-    text=re.sub(r'(?m)^  version "[^"]+"',f'  version "{version}"',text)
-    text=re.sub(r'(?m)^  sha256 "[a-f0-9]{64}"',f'  sha256 "{digest(archive)}"',text)
-    require(digest(archive) in text and version in text,'Unexpected cask format.')
-    cask.write_text(text)
+    shutil.copyfile(tmp/'shurongo.rb',cask)
     instructions=Path('scripts/homebrew/README.md').read_text()
     (checkout/'README.md').write_text(re.sub(r'/releases/tag/v[0-9a-z.-]+','/releases/tag/'+tag,instructions))
     run('ruby','-c',cask)

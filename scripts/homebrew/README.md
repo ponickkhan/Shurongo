@@ -24,7 +24,9 @@ Choose **Shurongo → Check for Updates** and then **Update Now**. Shurongo veri
 
 If Beta 12 restarts without updating, quit Shurongo, run `brew update` to fetch the corrected tap, then run `brew upgrade --cask ponickkhan/tap/shurongo`. Starting with Beta 13, the in-app updater works independently of Homebrew.
 
-The Homebrew receipt may still show the version originally installed. Use **About Shurongo** to check the running version.
+Homebrew lists the app version and build together. For example, `0.1.1,16` means Beta 14. **About Shurongo** shows the release name.
+
+After an in-app update, Homebrew may still list the previous receipt until its next upgrade check. With Homebrew 7 and the current tap, `brew upgrade --cask ponickkhan/tap/shurongo` refreshes a matching installation without downloading the app again. If the tap has a newer build, that command upgrades the app. Use `--dry-run` first to preview the result without updating the receipt.
 
 ## Remove
 

@@ -120,6 +120,7 @@ Tests/ActivitySmoke.swift
 Tests/AppearanceSmoke.swift
 Tests/DownloadBenchmark.swift
 Tests/FolderSmoke.swift
+Tests/HomebrewCask.py
 Tests/FollowFixture.sh
 Tests/InvestigationSSH.py
 Tests/LinkedChats.py
@@ -185,6 +186,7 @@ scripts/firebase_config.py
 scripts/github-about.sh
 scripts/homebrew/Casks/shurongo.rb
 scripts/homebrew/README.md
+scripts/homebrew/render.py
 scripts/investigate.sh
 scripts/investigation-build.sh
 scripts/investigation.py

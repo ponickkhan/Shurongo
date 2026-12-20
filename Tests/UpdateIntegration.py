@@ -50,13 +50,31 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0),
         text = text.replace('https://github.com/ponickkhan/Shurongo/releases/download/', origin + '/releases/download/')
         (work / Path(source).name).write_text(text)
     (work / 'Client.swift').write_text('''
-import Foundation
+import AppKit
 @main struct Client {
     @MainActor static func main() async throws {
+        let root = Bundle.main.bundleURL.deletingLastPathComponent()
+        if UpdateHandoff.replacing(Bundle.main.bundleURL) {
+            try Data().write(to:root.appendingPathComponent("blocked"))
+            return
+        }
+        if CommandLine.arguments.contains("--probe") { fatalError("Outgoing UI reopened") }
+        if root.lastPathComponent == "preview" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            try Data().write(to:root.appendingPathComponent("active"))
+            app.run()
+            return
+        }
         if ReleaseVersion.installed?.tag == "v0.1.1-beta.14" {
-            let marker = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("reopened")
-            try Data("updated".utf8).write(to:marker)
-            try await Task.sleep(for:.milliseconds(500))
+            let marker = root.appendingPathComponent("reopened")
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            DispatchQueue.main.async {
+                try! Data(String(getpid()).utf8).write(to:marker,options:.withoutOverwriting)
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 2) { app.terminate(nil) }
+            app.run()
             return
         }
         let suite = Bundle.main.bundleIdentifier! + ".fixture"
@@ -70,6 +88,13 @@ import Foundation
         while installer.running { try await Task.sleep(for:.milliseconds(50)) }
         guard installer.ready == update else { fatalError(installer.failure ?? "not ready") }
         try installer.startHelper()
+        // Keep the parent alive while the test tries to reopen the old executable.
+        try Data().write(to:root.appendingPathComponent("handoff"))
+        for _ in 0..<200 {
+            if FileManager.default.fileExists(atPath:root.appendingPathComponent("blocked").path) { return }
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        fatalError("Missing restart probe")
     }
 }
 ''')
@@ -111,27 +136,51 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
     responses[path] = archive.read_bytes()
     responses[path+'.sig'] = Path(str(archive)+'.sig').read_bytes()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    for kind in ['direct', 'cask']:
-        requests.clear()
-        app = work/kind/'Applications/Shurongo.app'
-        shutil.copytree(work/'original/Shurongo.app', app)
-        if kind == 'cask':
-            link = work/kind/'Caskroom/shurongo/0.1.1-beta.13/Shurongo.app'
-            link.parent.mkdir(parents=True)
-            link.symlink_to(app)
-        run(app/'Contents/MacOS/Shurongo', cwd=work)
-        deadline = time.monotonic()+45
-        while time.monotonic() < deadline:
-            if (app.parent/'reopened').exists() and not list(app.parent.glob('.shurongo-*')):
-                break
-            time.sleep(.2)
-        else:
-            raise RuntimeError('Update did not finish and reopen')
-        assert requests == ['/updates.json', path+'.sig', path], requests
-        assert plistlib.loads((app/'Contents/Info.plist').read_bytes())['ShurongoReleaseTag'] == tag
-        if kind == 'cask':
-            assert link.is_symlink() and link.resolve() == app
-        run('codesign', '--verify', '--strict', '--deep', app)
-        print('PASS', kind, 'local feed, detached signature, package, app swap, signed helper and relaunch')
-        time.sleep(1)
+    preview = work/'preview/Shurongo.app'
+    shutil.copytree(work/'original/Shurongo.app', preview)
+    with sp.Popen([preview/'Contents/MacOS/Shurongo'], cwd=work) as other:
+        try:
+            for _ in range(200):
+                if (preview.parent/'active').exists():
+                    break
+                time.sleep(.05)
+            assert (preview.parent/'active').exists()
+            for kind in ['direct', 'cask']:
+                requests.clear()
+                app = work/kind/'Applications/Shurongo.app'
+                shutil.copytree(work/'original/Shurongo.app', app)
+                if kind == 'cask':
+                    link = work/kind/'Caskroom/shurongo/0.1.1-beta.13/Shurongo.app'
+                    link.parent.mkdir(parents=True)
+                    link.symlink_to(app)
+                binary = app/'Contents/MacOS/Shurongo'
+                with sp.Popen([binary], cwd=work) as parent:
+                    for _ in range(300):
+                        if (app.parent/'handoff').exists() or parent.poll() is not None:
+                            break
+                        time.sleep(.05)
+                    assert (app.parent/'handoff').exists()
+                    run(binary, '--probe', cwd=work)
+                    assert parent.wait(timeout=15) == 0
+                deadline = time.monotonic()+45
+                while time.monotonic() < deadline:
+                    if (app.parent/'reopened').exists() and not list(app.parent.glob('.shurongo-*')):
+                        break
+                    time.sleep(.2)
+                else:
+                    raise RuntimeError('Update did not finish and reopen')
+                assert requests == ['/updates.json', path+'.sig', path], requests
+                assert plistlib.loads((app/'Contents/Info.plist').read_bytes())['ShurongoReleaseTag'] == tag
+                assert int((app.parent/'reopened').read_text()) != parent.pid
+                assert (app.parent/'blocked').exists()
+                if kind == 'cask':
+                    assert link.is_symlink() and link.resolve() == app
+                run('codesign', '--verify', '--strict', '--deep', app)
+                print('PASS', kind, 'local feed, detached signature, package, app swap, signed helper and relaunch')
+                time.sleep(2)
+                assert other.poll() is None and not (preview.parent/'reopened').exists()
+        finally:
+            other.terminate()
+            other.wait(timeout=5)
+    print('PASS outgoing launch blocked and same-ID preview left running')
     server.shutdown()

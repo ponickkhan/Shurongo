@@ -35,6 +35,9 @@ import CryptoKit
             try fm.createDirectory(at:folder,withIntermediateDirectories:false)
             try data.write(to:folder.appendingPathComponent("update.zip"))
         }
+        let lock = try UpdateHandoff.hold(app)
+        precondition(UpdateHandoff.replacing(app))
+        precondition(!UpdateHandoff.replacing(candidate))
         try stage(bytes+Data([1]))
         do {
             try await SignedAppUpdate.install(app:app,folder:folder,current:old,target:new,key:publicKey,signature:signature) {
@@ -48,12 +51,16 @@ import CryptoKit
         do {
             try await SignedAppUpdate.install(app:app,folder:folder,current:old,target:new,key:publicKey,signature:signature) {
                 try ReleaseProof.validate(app,version:new,key:publicKey)
+                precondition(!UpdateHandoff.replacing(app))
                 opened += 1
                 throw URLError(.cannotOpenFile)
             }
             fatalError("Expected a launch failure")
         } catch let error as URLError where error.code == .cannotOpenFile {}
-        precondition(opened == 1)
+        precondition(opened == 1 && UpdateHandoff.replacing(app))
+        try lock.close()
+        precondition(!UpdateHandoff.replacing(app))
+        print("PASS restart lock follows the outgoing bundle and releases after rollback")
         try ReleaseProof.validate(app,version:old,key:publicKey)
         try stage(bytes)
         try await SignedAppUpdate.install(app:app,folder:folder,current:old,target:new,key:publicKey,signature:signature) {
