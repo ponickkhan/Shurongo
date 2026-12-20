@@ -612,6 +612,57 @@ import AppKit
     }
 
     #if OLONGHON_WORKSPACE
+    // Run the actual fixed shell and awk locally with both executables replaced.
+    // No host, live process list or Supervisor installation is needed.
+    static func checkHorizonFallback() throws {
+        let snapshot = """
+        100 1 S supervisord /usr/bin/python3 /usr/bin/supervisord
+        101 100 S php8.2 /usr/bin/php8.2 /app/artisan horizon
+        102 101 S php /bin/php artisan horizon:supervisor
+        103 102 R php php /app/artisan horizon:work private
+        104 101 S php8.3 php8.3 -d memory_limit=64M artisan horizon:supervisor
+        105 100 Z php php artisan horizon
+        106 100 T php php artisan horizon
+        107 100 S php php artisan horizon:status
+        108 100 S other echo php artisan horizon
+        109 133 S php php artisan horizon:work unrelated
+        110 133 S php php artisan horizon:supervisor
+        111 110 S php php artisan horizon:work unrelated
+        """
+        func run(_ status:String,_ code:Int,_ rows:String)throws ->String {
+            let command = HorizonStatus.command
+                .replacingOccurrences(of:"/usr/bin/supervisorctl",with:"/bin/sh")
+                .replacingOccurrences(of:"/usr/local/bin/supervisorctl",with:"/bin/sh")
+                .replacingOccurrences(of:#"report=$("$ctl" status 2>&1)"#,with:"report=$(printf '%s' '\(status)'; exit \(code))")
+                .replacingOccurrences(of:"/usr/bin/ps -ww -eo pid=,ppid=,stat=,comm=,args=",with:"printf '%s\\n' '\(rows)'")
+            precondition(!command.contains("/usr/bin/ps") && !command.contains("supervisorctl") && !command.contains("sudo"))
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath:"/bin/sh")
+            process.arguments = ["-c",command]
+            process.standardOutput = pipe
+            try process.run()
+            let bytes = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            precondition(process.terminationStatus == 0)
+            return String(decoding:bytes,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        let denied = try run("error: PermissionError [Errno 13] Permission denied",4,snapshot)
+        precondition(denied == "HORIZON_SNAPSHOT 1 1 2 1")
+        let summary = try HorizonStatus.summary(Data(denied.utf8))
+        precondition(summary.contains("Horizon is running") && summary.contains("denied") && !summary.contains("private"))
+        let normal = try run("horizon RUNNING pid 76",0,snapshot)
+        let stopped = try run("horizon STOPPED Permission denied",3,snapshot)
+        let missing = try run("connection refused",4,snapshot)
+        precondition(normal == "horizon RUNNING pid 76" && stopped.hasPrefix("horizon STOPPED") && missing == "SUPERVISOR_UNAVAILABLE")
+        let absent = try run("EACCES",4,"223 1 S php php artisan horizon:work")
+        let unknown = try HorizonStatus.summary(Data(absent.utf8))
+        precondition(unknown.contains("unknown") && !unknown.contains("running"))
+        for invalid in ["0 0 1 1","1 2 1 1","1 1 0 3","1 1 3 -1","1 1 1 3 extra","1 1 2 3\ninjected"] {
+            precondition((try? HorizonStatus.summary(Data(("HORIZON_SNAPSHOT "+invalid).utf8))) == nil)
+        }
+        print("PASS denied Supervisor access uses only filtered Horizon process counts, unrelated or absent processes never confirm health")
+    }
+
     @MainActor static func checkAgentConnections() throws {
         let suite = "AgentRepairTests."+UUID().uuidString
         let prefs = UserDefaults(suiteName:suite)!
@@ -696,6 +747,7 @@ import AppKit
         if try RecoverySmoke.placementChild() { return }
         #if OLONGHON_WORKSPACE
         try checkAgentConnections()
+        try checkHorizonFallback()
         #endif
         try checkTunnelPanel()
         try checkFileActions()

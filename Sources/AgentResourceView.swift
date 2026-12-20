@@ -93,7 +93,7 @@ struct AgentResourceView:View {
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             DisclosureGroup("Individual rules",isExpanded:$showRules) {
             VStack(spacing:0) {
-                Text("Service status includes Laravel Horizon under Supervisor.")
+                Text("Service status checks Laravel Horizon through Supervisor. If access is denied, it counts visible Horizon processes.")
                     .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 HStack(spacing:0) {
                     Text("Action")
