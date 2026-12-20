@@ -58,6 +58,12 @@ struct AgentsPage: View {
     @State private var question = ""
     @FocusState private var enteringQuestion:Bool
     @State private var history = false
+    @AppStorage("savedHosts.v1") private var savedHosts = Data()
+    @AppStorage(SSHIdentity.storage) private var identities = Data()
+    private struct DiscoveryInput:Equatable {
+        let project:Project
+        let hosts,keys:Data
+    }
     @AppStorage("olonghon.preferredClient") private var preferred = InvestigationClient.Kind.claude
     private var clients: [InvestigationClient.Kind] { ProjectMCP.clients(item.id) }
     private var client: InvestigationClient.Kind {
@@ -157,7 +163,13 @@ struct AgentsPage: View {
                                     if let inventory, !inventory.external.isEmpty {
                                         DisclosureGroup("External tool permissions") { permissions.padding(.top,14) }
                                     }
-                                } else { permissions }
+                                } else if !workflow || inventory?.external.isEmpty == false {
+                                    permissions
+                                } else {
+                                    Text("Action permissions").font(.system(size:16,weight:.semibold))
+                                    Text("Once a host is ready, choose its environment here and enable access. An open terminal isn’t required.")
+                                        .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                                }
                                 HStack(alignment:.top,spacing:8) {
                                     Image(systemName:"lock").foregroundStyle(Ink.quiet)
                                     Group {
@@ -175,7 +187,10 @@ struct AgentsPage: View {
                 }.scrollBounceBehavior(.basedOnSize)
             }
         }
-        .task(id:item) { await discovery.refresh(item.id) }
+        .task(id:item.id) { await discovery.refresh(item.id) }
+        .onChange(of:DiscoveryInput(project:item,hosts:savedHosts,keys:identities)) { old,new in
+            if old.project.id == new.project.id { discovery.refreshConnections(item.id) }
+        }
     }
 
     private var blocked:Bool { workflow ? (inventory?.selection(policy).isEmpty ?? true) : InvestigationPlan(policy,includeAsk:true,operation:.custom).sources.isEmpty }
@@ -214,8 +229,11 @@ struct AgentsPage: View {
             }.padding(12).background(Ink.panel,in:RoundedRectangle(cornerRadius:9))
                 .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(enteringQuestion ? Ink.mint : Ink.line) }
             Group {
-                if workflow && inventory == nil { Text("Add a saved SSH host to the project or connect a tool server.") }
-                else if blocked && workflow && !resources.hosts.isEmpty { Text("Enable an environment and choose the actions your agent can use.") }
+                if workflow && discovery.scanning.contains(item.id) { Text("Checking project connections…") }
+                else if workflow && discovery.errors[item.id] != nil { Text("Check the tool server in MCP settings.") }
+                else if workflow && inventory == nil && !resources.issues.isEmpty { Text("Fix one SSH connection below to continue. Your question will stay here.") }
+                else if workflow && inventory == nil { Text("Edit the project to add an SSH host, or choose a tool server in MCP settings.") }
+                else if blocked && workflow && !resources.hosts.isEmpty { Text("In Action permissions, enable access and set the actions you need to Allow or Ask.") }
                 else if blocked { Text("Set a tool to Allow or Ask to send a request.") }
                 else if question.utf8.count > 1000 { Text("Shorten your question to 1,000 bytes or less.") }
                 else if running && model.plan?.operation == action { Text(model.state) }
@@ -231,9 +249,14 @@ struct AgentsPage: View {
     private var serverStatus:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("Connected tools").font(.system(size:16,weight:.semibold))
+                let sshOnly = inventory?.provider.builtIn ?? (discovery.errors[item.id] == nil)
+                Text(sshOnly ? "SSH connections" : "Connected tools").font(.system(size:16,weight:.semibold))
                 Spacer()
-                Button { tabs.showMCPSettings = true } label: { Text("Manage…") }.buttonStyle(AgentButtonStyle(quiet:true))
+                if sshOnly {
+                    Button("Edit project…") { tabs.editingProject = item }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy)
+                } else {
+                    Button("Manage tools…") { tabs.showMCPSettings = true }.buttonStyle(AgentButtonStyle(quiet:true))
+                }
             }
             if let error = discovery.errors[item.id] {
                 Text(error).foregroundStyle(Ink.warning)
@@ -257,18 +280,20 @@ struct AgentsPage: View {
                     Button("Try a request") { question = "How many messages are in the mail queue and how many API builds failed?"; enteringQuestion = true }
                         .buttonStyle(.plain).foregroundStyle(Ink.mint).font(.callout)
                 }
-            } else {
-                Button("Connect a local MCP server…") { discovery.change(item.id) }.disabled(model.busy)
             }
-            if resources.hosts.isEmpty && resources.unavailable == 0 {
+            if resources.hosts.isEmpty && resources.issues.isEmpty {
                 Text("Add a saved SSH host with an environment and a key to this project to enable action permissions.").font(.callout).foregroundStyle(Ink.quiet)
-                Button("Edit project…") { tabs.editingProject = item }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy)
+                if inventory?.provider.builtIn == false || discovery.errors[item.id] != nil {
+                    Button("Edit project…") { tabs.editingProject = item }.buttonStyle(AgentButtonStyle(quiet:true)).disabled(model.busy)
+                }
             }
-            if resources.unavailable > 0 {
-                Text("\(resources.unavailable) SSH connections unavailable. Check the saved key, environment and project links.").foregroundStyle(Ink.warning).font(.callout)
+            if !resources.issues.isEmpty {
+                AgentSSHRepairs(project:item,problems:resources.issues)
             }
             if resources.files + resources.tunnels > 0 {
-                Text("\(resources.files) file connections · \(resources.tunnels) tunnels · Discovery only").foregroundStyle(Ink.quiet).font(.callout)
+                let files = resources.files == 1 ? "1 file connection" : "\(resources.files) file connections"
+                let tunnels = resources.tunnels == 1 ? "1 tunnel" : "\(resources.tunnels) tunnels"
+                Text(files+" · "+tunnels+" · Listed only").foregroundStyle(Ink.quiet).font(.callout)
             }
         }
     }

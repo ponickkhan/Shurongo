@@ -93,6 +93,8 @@ struct AgentResourceView:View {
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             DisclosureGroup("Individual rules",isExpanded:$showRules) {
             VStack(spacing:0) {
+                Text("Service status includes Laravel Horizon under Supervisor.")
+                    .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 HStack(spacing:0) {
                     Text("Action")
                     Spacer()
@@ -100,7 +102,7 @@ struct AgentResourceView:View {
                         Text(mode.rawValue).frame(width:AgentRulePicker.columnWidth)
                     }
                 }.font(.system(size:11,weight:.medium)).foregroundStyle(Ink.quiet).frame(height:26)
-                ForEach(ResourceAction.allCases.filter { $0.usesContainer ? profile.changes(env).enables($0) : !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
+                ForEach(ResourceAction.allCases.filter { $0 != .horizon_status }.filter { $0.usesContainer ? profile.changes(env).enables($0) : !$0.inventory || ($0 == .docker_containers && profile.changes(env).automatic) },id:\.self) { action in
                     Rectangle().fill(Ink.line).frame(height:1)
                     HStack(spacing:0) {
                         Text(action.label).font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)

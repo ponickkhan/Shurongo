@@ -406,3 +406,34 @@ extension Project {
         return ssh + folders.compactMap(\.target) + tunnels
     }
 }
+
+#if OLONGHON_WORKSPACE
+// Saving a correction updates only the reviewed host and its terminal slots in this
+// project. No connection is started and no agent permissions are written here.
+extension ProjectStore {
+    func repairAgentSSH(_ problem:AgentSSHProblem, project:Project, updated:Host) throws -> Project {
+        guard let original = problem.host, original.id == problem.id, updated.id == original.id,
+              find(project.id) == project, project.terminals.contains(.ssh(problem.link)),
+              let data = defaults.data(forKey:"savedHosts.v1"),
+              var hosts = try? JSONDecoder().decode([Host].self,from:data),
+              hosts.filter({ $0.id == original.id }) == [original],
+              let index = hosts.firstIndex(where:{ $0.id == original.id }) else {
+            throw Failure("The project or host changed. Reopen the connection to review the latest settings.")
+        }
+        hosts[index] = updated
+        var next = project
+        next.terminals = project.terminals.map {
+            if case .ssh(let link) = $0, link.id == updated.id { return .ssh(.ssh(updated)) }
+            return $0
+        }
+        let catalog = ResourceCatalog.resolve(next,.init(hosts:hosts,files:[],tunnels:[]),defaults:defaults)
+        guard catalog.hosts.contains(where:{ $0.id == updated.id }) else {
+            throw Failure(catalog.issues.first(where:{ $0.id == updated.id })?.reason ?? "Check the SSH connection.")
+        }
+        let encoded = try JSONEncoder().encode(hosts)
+        try save(next)
+        defaults.set(encoded,forKey:"savedHosts.v1")
+        return next
+    }
+}
+#endif

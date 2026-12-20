@@ -88,6 +88,17 @@ struct ProjectInventory:Equatable {
     @Published private(set) var inventories:[UUID:ProjectInventory] = [:]
     @Published private(set) var scanning = Set<UUID>()
     @Published private(set) var errors:[UUID:String] = [:]
+    // A local host edit should never start a configured external tool server.
+    func refreshConnections(_ project:UUID) {
+        guard let provider = ProjectProvider.selected(project) else {
+            inventories[project] = nil
+            return
+        }
+        let prior = inventories[project]
+        guard provider.builtIn || prior?.provider == provider else { return }
+        inventories[project] = ProjectInventory(project:project,provider:provider,
+                                                 tools:provider.builtIn ? [] : prior?.external ?? [])
+    }
     func refresh(_ project:UUID) async {
         guard !WorkspaceInvestigation.shared.busy, scanning.insert(project).inserted else { return }
         defer { scanning.remove(project) }

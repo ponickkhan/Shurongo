@@ -27,6 +27,7 @@ Sources/AgentDockerDiagnostic.swift
 Sources/AgentQueries.swift
 Sources/AgentResourceView.swift
 Sources/AgentResources.swift
+Sources/AgentSSHRepair.swift
 Sources/Appearance.swift
 Sources/Browser.swift
 Sources/ChatHost.swift
@@ -44,6 +45,7 @@ Sources/FileTable.swift
 Sources/Files.swift
 Sources/FolderReview.swift
 Sources/FolderTransfer.swift
+Sources/HorizonStatus.swift
 Sources/Host.swift
 Sources/HostDirectory.swift
 Sources/HostEditor.swift

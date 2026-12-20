@@ -232,7 +232,7 @@ extension ChatHost {
         try verifyDiscovery(target)
         try verifyDocker(target)
         try verifyDockerDiagnostics(target)
-        print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, six typed actions and result filtering")
+        print("PASS project isolation, target drift, unlabelled hosts, per-environment overrides, typed actions and result filtering")
     }
     static func verifyRules() {
         try! verifyResources()

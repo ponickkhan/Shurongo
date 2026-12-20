@@ -8,7 +8,7 @@ import Darwin
 enum ResourceAction:String,CaseIterable {
     case sql, terminal, postgres_catalog, linux_services, docker_containers
     case docker_start, docker_stop, docker_restart, docker_logs, docker_exec
-    case uptime, disk, service_status, error_count, database_activity, restart_failed
+    case uptime, disk, service_status, horizon_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
         case .postgres_catalog: return "PostgreSQL catalog"
@@ -24,6 +24,7 @@ enum ResourceAction:String,CaseIterable {
         case .uptime: return "Host uptime"
         case .disk: return "Root disk usage"
         case .service_status: return "Service status"
+        case .horizon_status: return "Laravel Horizon · Supervisor status"
         case .error_count: return "Error count"
         case .database_activity: return "Database activity"
         case .restart_failed: return "Restart failed service"
@@ -85,6 +86,7 @@ struct ResourcePolicy:Codable,Equatable {
             let settings = changes(environment)
             let active = settings.automatic && settings.valid(environment)
             let override = overrides[Self.key(environment,action)]
+            if action == .horizon_status { return self[environment,.service_status] }
             if action.usesContainer {
                 return OlonghonPolicy.docker(action,policy:self,env:environment)
             }
@@ -119,7 +121,7 @@ struct ResourceHost:Equatable,Identifiable {
 
 struct ResourceCatalog:Equatable {
     var hosts:[ResourceHost] = []
-    var unavailable = 0
+    var issues:[AgentSSHProblem] = []
     var files = 0
     var tunnels = 0
     var environments:[SessionEnvironment] {
@@ -131,35 +133,57 @@ struct ResourceCatalog:Equatable {
               all.filter({ $0.id == id }).count == 1, let project = all.first(where:{ $0.id == id }), project.valid else { return Self() }
         return resolve(project,.current())
     }
-    static func resolve(_ project:Project,_ catalog:ProjectCatalog)->Self {
+    static func resolve(_ project:Project,_ catalog:ProjectCatalog,defaults:UserDefaults = .standard)->Self {
         var result = Self()
         result.files = Set(project.folders.compactMap { $0.target?.id }).count
         result.tunnels = project.tunnels.count
+        let links = project.terminals.compactMap { pane -> ProjectLink? in
+            if case .ssh(let link) = pane { return link }
+            return nil
+        }
+        let grouped = Dictionary(grouping:catalog.hosts,by: \.id)
+        let slots = Dictionary(grouping:links,by: \.id)
+        let identities = Set(SSHIdentity.decode(defaults.data(forKey:SSHIdentity.storage) ?? Data()).map(\.id))
         var seen = Set<UUID>()
-        for terminal in project.terminals {
-            guard case .ssh(let link) = terminal, seen.insert(link.id).inserted else { continue }
-            guard let host = catalog.host(link), let env = host.environment,
-                  link.environment == env, host.forwarding == nil,
-                  catalog.hosts.filter({ $0.id == link.id }).count == 1,
-                  (try? checkHost(host.address)) != nil,
-                  host.port.isEmpty || (UInt16(host.port) ?? 0) > 0,
-                  host.identityID != nil || host.keyPath != nil else {
-                result.unavailable += 1
+        for link in links where seen.insert(link.id).inserted {
+            let matches = grouped[link.id] ?? []
+            guard matches.count == 1, let host = matches.first else {
+                let message = matches.isEmpty ? "Saved host removed. Choose a replacement in Terminals." :
+                    "Duplicate saved host IDs. Choose a different host in Terminals."
+                result.issues.append(.init(link:link,host:nil,reason:message))
+                continue
+            }
+            var reasons = AgentSSHProblem.requirements(host,identities:identities)
+            let current = ProjectLink.ssh(host)
+            if slots[link.id]?.contains(where:{ !$0.matches(current) || $0.environment != host.environment }) == true {
+                reasons.append("The saved connection changed. Review it and update the project link.")
+            }
+            guard reasons.isEmpty, let env = host.environment else {
+                result.issues.append(.init(link:link,host:host,reason:reasons.joined(separator:" ")))
                 continue
             }
             let route = link.fingerprint.map { String(format:"%02x",$0) }.joined()
             result.hosts.append(.init(host:host,env:env,route:route))
         }
         let snapshot = result.hosts
-        result.hosts.removeAll { item in
-            snapshot.contains { other in
+        result.hosts = snapshot.filter { item in
+            if let conflict = snapshot.first(where: { other in
                 item.id != other.id && (item.alias == other.alias ||
                 (item.env != other.env && item.host.hostname.lowercased() == other.host.hostname.lowercased() &&
                  (UInt16(item.host.port) ?? 22) == (UInt16(other.host.port) ?? 22)))
+            }) {
+                let alias = item.alias == conflict.alias
+                let message = alias ? "Same agent alias as \(conflict.host.title). Replace one terminal." :
+                    "Same server as \(conflict.host.title), marked \(conflict.env.rawValue). Check both environments."
+                result.issues.append(.init(link:slots[item.id]?.first ?? .ssh(item.host),host:alias ? nil : item.host,reason:message))
+                return false
             }
+            return true
         }
-        result.unavailable += snapshot.count-result.hosts.count
-        if result.hosts.count > 64 { result.unavailable += result.hosts.count; result.hosts = [] }
+        if result.hosts.count > 64 {
+            result.issues += result.hosts.map { .init(link:.ssh($0.host),host:nil,reason:"Project exceeds the 64-host limit. Remove unused terminals.") }
+            result.hosts = []
+        }
         return result
     }
     var tools:[ProjectTool] {
@@ -224,6 +248,7 @@ struct ResourceBinding:Equatable {
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
         case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart,.docker_logs,.docker_exec: throw LabError.invalid
+        case .horizon_status: return HorizonStatus.command
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
         case .service_status: return system+" show -p ActiveState --value "+unit
@@ -236,6 +261,7 @@ struct ResourceBinding:Equatable {
         }
     }
     func filtered(_ bytes:Data)throws ->String {
+        if action == .horizon_status { return try HorizonStatus.summary(bytes) }
         if action.dynamic {
             guard bytes.count <= 4096, let text = String(data:bytes,encoding:.utf8),
                   text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || [9,10,13].contains($0.value) }) else { throw LabError.invalid }
@@ -335,7 +361,7 @@ struct ResourceBinding:Equatable {
             return try AgentDiscovery.page(rows,offset:start)
         }
         let remote = try plan?.remote ?? command(arguments)
-        let bytes = try runSSH(remote,input:plan?.input,limit:action.dynamic ? 4096 : 64,gate:gate,current:current)
+        let bytes = try runSSH(remote,input:plan?.input,limit:action == .horizon_status ? HorizonStatus.limit : action.dynamic ? 4096 : 64,gate:gate,current:current)
         if let receipt = try plan?.verified(bytes) { return receipt }
         return try filtered(bytes)
     }

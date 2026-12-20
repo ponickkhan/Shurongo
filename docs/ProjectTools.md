@@ -21,6 +21,23 @@ Open a saved project and select **Agents**. Select **Use Claude Code** or **Use 
 
 These are defaults before selecting an automatic profile. With the change policy off, **Allow** for failed-service recovery applies to all eligible services on the reviewed hosts. A restart checks that the unit failed, requests a start and verifies that it is active. A failed or interrupted call may have reached the host. Check the service before another attempt. There is no rollback, durable deduplication or guarantee that the application is healthy.
 
+### Fix an unavailable SSH connection
+
+You can leave your question in **Agents**. You don’t need to start a terminal, tunnel or separate MCP server. Shurongo checks the saved settings locally. This check does not log in or test whether the host is reachable.
+
+1. Look for the host name and reason under **SSH connections** or **Connected tools**. Choose **Fix connection…**. Check the real hostname, login, port and environment. Select an SSH key that works without a prompt. Use **+** to add one. Agent sessions ignore SSH configuration aliases and the SSH agent. They require a trusted host key.
+2. Choose **Save & Update Project**. This updates the shared saved host and its links in this project. Other projects may need their links reviewed. If you need port forwarding for interactive work, keep that connection and use a separate saved host without forwarding for Agents.
+3. For a deleted host, choose **Edit project… → Terminals → Replace** and select a saved host. Check both environment labels if two connections point at the same server.
+4. Review **Action permissions** for the correct environment. Choose **Enable access…** or **Include new hosts…** if needed. Saving an edit does not grant access to a changed route. Send your question when ready.
+
+### Check Laravel Horizon under Supervisor
+
+Ask “Is Laravel Horizon running under Supervisor on production?” Include the host alias when you have several servers. **Individual rules → Service status** controls this read, including Ask and Block. You can leave Terminal and service changes blocked.
+
+The `horizon_status` action reads [Supervisor status](https://supervisord.org/running.html#running-supervisorctl) via `/usr/bin/supervisorctl` or `/usr/local/bin/supervisorctl` using the SSH account. It uses the default Supervisor configuration without sudo. Only counts by state are shared with the agent. Program names, process IDs and error details stay out of the response.
+
+Shurongo recognizes [Laravel’s example program name](https://laravel.com/docs/12.x/horizon#installing-supervisor) `horizon`, `laravel-horizon` and numbered or grouped forms such as `horizon:horizon_00`. A missing client, an unreachable Supervisor or no matching program gives an unknown status. For a custom program name, confirm the name with the server owner. A running process alone cannot confirm whether queues are paused or jobs are succeeding. This action never starts, stops or restarts a process.
+
 ### Ask a question without adding another tool
 
 Choose **Agents → Action permissions**, select the environment and review the hosts. **SQL** and **Terminal** each have one rule for that environment, project and agent. Enable access and reconnect your linked chat. Try “Use Shurongo to count jobs by state on staging” or “Show the five busiest processes on development by CPU.” The agent can compose a fresh request each time.

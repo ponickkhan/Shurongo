@@ -611,8 +611,92 @@ import AppKit
         print("PASS web shortcuts use local ports only and tunnel alerts respect off, attention and all changes")
     }
 
+    #if OLONGHON_WORKSPACE
+    @MainActor static func checkAgentConnections() throws {
+        let suite = "AgentRepairTests."+UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let store = ProjectStore(defaults:prefs)
+        let a = Host(name:"API",address:"ops@api.invalid")
+        let b = Host(name:"Queue",address:"ops@queue.invalid",keyPath:"/sample/key",environment:.production)
+        var moved = b
+        moved.address = "ops@new.invalid"
+        let project = Project(name:"Repair",terminals:[.ssh(.ssh(a)),.ssh(.ssh(b)),.ssh(.ssh(a))])
+        let other = Project(name:"Other",terminals:[.ssh(.ssh(a))])
+        try store.save(project)
+        try store.save(other)
+        func resolve(_ project:Project,_ hosts:[Host])->ResourceCatalog {
+            ResourceCatalog.resolve(project,.init(hosts:hosts,files:[],tunnels:[]),defaults:prefs)
+        }
+        let initial = resolve(project,[a,moved])
+        precondition(initial.hosts.isEmpty && initial.issues.map(\.title) == ["API","Queue"])
+        let issue = initial.issues[0]
+        precondition(issue.reason.contains("environment") && issue.reason.contains("SSH key"))
+        precondition(initial.issues[1].reason.contains("changed"))
+        precondition(resolve(project,[a]).issues.last?.host == nil)
+        precondition(resolve(project,[a,b,b]).issues.last?.reason.contains("Duplicate") == true)
+        var fixed = a
+        fixed.keyPath = "/sample/key"
+        fixed.environment = .staging
+        var broken = fixed
+        broken.identityID = UUID()
+        broken.forwarding = Forward(listen:"8080",port:"80")
+        broken.port = "65536"
+        let issues = AgentSSHProblem.requirements(broken,identities:[])
+        precondition(issues.count == 3 && issues[0].contains("removed"))
+        var conflict = fixed
+        conflict.address = b.address
+        let clash = Project(name:"Conflict",terminals:[.ssh(.ssh(conflict)),.ssh(.ssh(b))])
+        let blocked = resolve(clash,[conflict,b])
+        precondition(blocked.hosts.isEmpty && blocked.issues.count == 2)
+        let many = (0...64).map { Host(address:"server\($0).invalid",keyPath:"/sample/key",environment:.staging) }
+        let full = resolve(Project(name:"Limit",terminals:many.map { .ssh(.ssh($0)) }),many)
+        precondition(full.hosts.isEmpty && full.issues.count == 65)
+        let saved = try JSONEncoder().encode([a,moved])
+        prefs.set(saved,forKey:"savedHosts.v1")
+        precondition((try? store.repairAgentSSH(issue,project:project,updated:broken)) == nil)
+        precondition(prefs.data(forKey:"savedHosts.v1") == saved && store.find(project.id) == project)
+        let next = try store.repairAgentSSH(issue,project:project,updated:fixed)
+        precondition(next.terminals == [.ssh(.ssh(fixed)),.ssh(.ssh(b)),.ssh(.ssh(fixed))])
+        precondition(store.find(other.id) == other && resolve(other,[fixed]).hosts.isEmpty)
+        precondition((try? store.repairAgentSSH(initial.issues[1],project:project,updated:moved)) == nil)
+        let final = try store.repairAgentSSH(initial.issues[1],project:next,updated:moved)
+        let hosts = try JSONDecoder().decode([Host].self,from:prefs.data(forKey:"savedHosts.v1")!)
+        precondition(hosts == [fixed,moved] && resolve(final,hosts).issues.isEmpty)
+        let target = resolve(final,hosts).hosts[1]
+        let binding = ResourceBinding(target:target,action:.horizon_status)
+        var rules = ResourcePolicy(routes:[resolve(project,[a,b]).hosts[0].route])
+        var policy = InvestigationPolicy()
+        policy.resources = rules
+        precondition(policy[binding.tool] == .block && binding.tool.ReadOnly)
+        rules.routes.insert(target.route)
+        for mode in [InvestigationRule.allow,.ask,.block] {
+            rules[.production,.service_status] = mode
+            policy.resources = rules
+            precondition(policy[binding.tool] == mode)
+        }
+        let args = #"{"target":"\#(target.alias)","action":"horizon_status"}"#
+        precondition((try? binding.command(args)) == HorizonStatus.command)
+        precondition((try? binding.command(String(args.dropLast()) + #","command":"restart"}"#)) == nil)
+        func summary(_ text:String)throws ->String { try binding.filtered(Data(text.utf8)) }
+        let states = try summary("horizon:horizon_00 RUNNING pid 123\nlaravel-horizon STOPPED secret\nother RUNNING pid 765\nhorizon_02 FATAL failure\n")
+        precondition(states.contains("1 RUNNING, 1 STOPPED, 1 FATAL") && !states.contains("secret") && !states.contains("123"))
+        for input in ["", "horizon-metrics RUNNING pid 1", "SUPERVISOR_MISSING", "horizon RUNNING\nSUPERVISOR_UNAVAILABLE"] {
+            let response = try summary(input)
+            precondition(response.contains("unknown") && !response.contains("RUNNING"))
+        }
+        for bad in ["horizon INCORRECT", "horizon RUNNING\nmalformed", String(repeating:" ",count:HorizonStatus.limit+1)] {
+            precondition((try? summary(bad)) == nil)
+        }
+        print("PASS per-host SSH diagnostics, project repair, stale edits, access isolation and read-only Horizon status")
+    }
+    #endif
+
     @MainActor static func main() throws {
         if try RecoverySmoke.placementChild() { return }
+        #if OLONGHON_WORKSPACE
+        try checkAgentConnections()
+        #endif
         try checkTunnelPanel()
         try checkFileActions()
         try checkFolderQueue()

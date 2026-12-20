@@ -15,6 +15,8 @@ Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check ag
 3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
 4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
 
+If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Is Laravel Horizon running under Supervisor on production?” The [Horizon check](ProjectTools.md#check-laravel-horizon-under-supervisor) follows **Service status** and only reads process states.
+
 Use **Revoke access** for active in-app runs. Turn off the client or unlink its folder to stop linked calls. Already dispatched work may continue. Only requests made through Shurongo follow this policy. See the [project tools guide](ProjectTools.md) for supported commands, risk limits and data sharing.
 
 ## Connections

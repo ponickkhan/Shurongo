@@ -19,7 +19,8 @@ struct HostEditor:View {
     let copying:Bool
     var usedPorts:Set<UInt16> = []
     let groups:[String]
-    let save:(Host)->Void
+    var agentRepair = false
+    let save:(Host)throws->Void
     @State private var username = ""
     @State private var server = ""
     @State private var expanded = false
@@ -47,7 +48,7 @@ struct HostEditor:View {
             updated.filesFolder = try Host.startingFolder(filesPath)
             updated.terminalFolder = try Host.startingFolder(terminalPath)
             _ = try updated.terminalArguments()
-            save(updated)
+            try save(updated)
             dismiss()
             if connect { DispatchQueue.main.async { tabs.connect(updated) } }
         } catch { issue = error.localizedDescription }
@@ -62,7 +63,7 @@ struct HostEditor:View {
                     if copying,let rule = draft.forwarding {
                         Text("This copy listens on port "+rule.listen+".").foregroundStyle(Ink.quiet)
                     } else {
-                        Text(active ? "Changes apply the next time you connect." : "Save a terminal connection on this Mac.").foregroundStyle(Ink.quiet)
+                        Text(agentRepair ? "Update the saved host and this project’s SSH link. Other projects may need review." : active ? "Changes apply the next time you connect." : "Save a terminal connection on this Mac.").foregroundStyle(Ink.quiet)
                     }
                 }
                 Spacer()
@@ -97,7 +98,7 @@ struct HostEditor:View {
                             Spacer()
                             Picker("Environment",selection:$draft.environment) {
                                 Text("Unspecified").tag(nil as SessionEnvironment?)
-                                ForEach(SessionEnvironment.allCases.filter { $0 != .local },id:\.self) { item in
+                                ForEach(SessionEnvironment.allCases.filter { $0 != .local || draft.environment == .local },id:\.self) { item in
                                     Text(item.rawValue).tag(Optional(item))
                                 }
                             }.fixedSize()
@@ -117,13 +118,13 @@ struct HostEditor:View {
                             field("Port","22",$draft.port,.port).frame(width:94)
                         }
                         field("Username","Default SSH user",$username,.user)
-                        Text("Blank fields use your SSH configuration.").font(.callout).foregroundStyle(Ink.quiet)
+                        Text(agentRepair ? "Use the actual hostname and login. Agents ignore SSH configuration aliases." : "Blank fields use your SSH configuration.").font(.callout).foregroundStyle(Ink.quiet)
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(14).surface()
                     VStack(alignment:.leading,spacing:12) {
                         Label("Authentication",systemImage:"key.horizontal").font(.headline)
-                        IdentityPicker(selected:$draft.identityID,fallback:draft.keyPath.map { ($0 as NSString).lastPathComponent } ?? "SSH configuration")
+                        IdentityPicker(selected:$draft.identityID,fallback:draft.keyPath.map { ($0 as NSString).lastPathComponent } ?? (agentRepair ? "Choose a key…" : "SSH configuration"))
                             .onChange(of:draft.identityID) { _,id in if id != nil { draft.keyPath = nil } }
-                        Text(draft.identityID == nil && draft.keyPath == nil ? "Use your SSH agent or enter a password in the terminal. Add a key with +." : "OpenSSH will prompt for a passphrase if needed.").font(.callout).foregroundStyle(Ink.quiet)
+                        Text(agentRepair ? "Choose a key that works without a prompt. Use + to add a key." : draft.identityID == nil && draft.keyPath == nil ? "Use your SSH agent or enter a password in the terminal. Add a key with +." : "OpenSSH will prompt for a passphrase if needed.").font(.callout).foregroundStyle(Ink.quiet)
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(14).surface()
                     VStack(alignment:.leading,spacing:10) {
                         Label("Starting folders",systemImage:"folder").font(.headline)
@@ -135,7 +136,7 @@ struct HostEditor:View {
                             .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                     }.padding(14).surface()
                     DisclosureGroup("Advanced options",isExpanded:$expanded) {
-                        if draft.forwarding == nil {
+                        if !agentRepair && draft.forwarding == nil {
                             Button("Add port forwarding") { draft.forwarding = Forward() }.padding(.top,10)
                         }
                         ConnectionOptions(host:$draft).padding(.top,12)
@@ -151,7 +152,9 @@ struct HostEditor:View {
                     return .ssh(host)
                 }
                 Spacer()
-                if copying {
+                if agentRepair {
+                    Button("Save & Update Project") { commit(false) }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
+                } else if copying {
                     SaveCopyActions(commit:commit)
                 } else {
                     Button("Save") { commit(false) }.buttonStyle(ActionStyle(primary:active))

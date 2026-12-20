@@ -17,6 +17,7 @@ func TestEnvironmentDispatch(t *testing.T) {
 		"shurongo.development_0123456789.restart_failed":   {Mode: "Ask", Digest: "dev"},
 		"shurongo.development_0123456789.terminal":         {Mode: "Allow", Digest: "dev"},
 		"shurongo.development_0123456789.sql":              {Mode: "Ask", Digest: "dev"},
+		"shurongo.production_0123456789.horizon_status":    {Mode: "Ask", Digest: "prod"},
 		"shurongo.production_0123456789.uptime":            {Mode: "Allow", Digest: "prod"},
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
@@ -82,6 +83,18 @@ func TestEnvironmentDispatch(t *testing.T) {
 			t.Fatalf("unexpected response %q", reply)
 		}
 	}
+	horizon := map[string]string{"action": "horizon_status", "target": "production_0123456789"}
+	approve <- false
+	call(horizon, true, "request")
+	approve <- true
+	call(horizon, false, "request", "dispatch", "result")
+	for _, extra := range []string{"service", "command", "environment"} {
+		horizon[extra] = "restart"
+		call(horizon, true, "rejected")
+		delete(horizon, extra)
+	}
+	horizon["target"] = "development_0123456789"
+	call(horizon, true, "rejected")
 	sql := map[string]string{"target": "development_0123456789", "action": "sql", "query": "select count(*) from jobs"}
 	approve <- false
 	call(sql, true, "request")
