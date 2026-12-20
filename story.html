@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Why I built Shurongo — Shurongo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="brand.png">
+<script>
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
+document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
+</script>
+</head>
+<body id="top">
+<header class="wrap glass">
+<a href="index.html#top" class="brand"><img decoding="sync" src="brand.png" width="42" height="42" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="index.html#new">Agents</a><a href="index.html#workspace">Workspace</a><a href="index.html#install">Download</a>
+<a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+<div class="themes" role="group" aria-label="Appearance">
+<button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+</div>
+</header>
+<main class="wrap article">
+<a class="eyebrow" href="index.html">← Shurongo</a>
+<h1>Why I built Shurongo</h1>
+<p>I’m a software engineer from Bangladesh. Every time I switched services, I had to piece together the same details. Which server? Which export folder? Which port did I use for the database?</p>
+<p>I built Projects to remember that setup and leave the decision to connect to me. Shurongo comes from <span lang="bn">সুড়ঙ্গ</span>, the Bangla word for tunnel.</p>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/ROADMAP.md">See the roadmap ↗</a>
+
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
+<script src="install.js"></script>
+</body>
+</html>

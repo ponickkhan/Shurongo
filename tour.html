@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Shurongo in one minute — Shurongo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="brand.png">
+<script>
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
+document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
+</script>
+</head>
+<body id="top">
+<header class="wrap glass">
+<a href="index.html#top" class="brand"><img decoding="sync" src="brand.png" width="42" height="42" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="index.html#new">Agents</a><a href="index.html#workspace">Workspace</a><a href="index.html#install">Download</a>
+<a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+<div class="themes" role="group" aria-label="Appearance">
+<button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+</div>
+</header>
+<main class="wrap article">
+<a class="eyebrow" href="index.html">← Shurongo</a>
+<h1>Shurongo in one minute</h1>
+<p><a href="tour.mp4" data-film>Watch the narrated tour ↗</a></p>
+<h2>Transcript</h2>
+<p>An invoice is late. The customer wants to know why. In Shurongo, open the project and choose the queue worker.</p>
+<p>Monitor shows CPU, memory, disk, and network activity over SSH. There’s nothing to install on the server.</p>
+<p>Ask Codex or Claude Code, “What’s using the most memory?” Your project rules decide what the agent can read. The activity log shows what it checked, and when access ended. Keep that conversation open. Check the queue in another tab.</p>
+<p>Now follow the job across three terminals. There’s the timeout. Five seconds later, the retry starts. And there it is. Invoice sent.</p>
+<p>Next time, press Command K. Pick a saved command, fill in the details, and check the server before you run it. Shurongo. Free and open source for Mac.</p>
+<h2>Follow the sample job</h2>
+<ol>
+<li>An invoice arrived late. Open Invoice service and choose the queue worker in Monitor. Review live CPU, RAM, root disk, network and processes.</li>
+<li>Ask Codex for a fresh reading. The project rules apply to this request. PostgreSQL has the largest resident memory reading. Check Activity log to see when access ended.</li>
+<li>Check the queue worker in a second tab. The service is running, so follow the job ID to see whether the invoice went through.</li>
+<li>Follow job-8472 across three terminals. The first attempt timed out. A retry started five seconds later and the invoice was sent.</li>
+<li>Press ⌘K to find Recent service logs. Fill in the service and line count, then check the destination and command. Inserting leaves the final Return to you.</li>
+</ol>
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
+<dialog aria-label="Shurongo preview"><button class="close" aria-label="Close preview">×</button>
+<img id="large" alt="" hidden>
+<video controls playsinline preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden>
+<track kind="captions" src="tour.en.vtt" srclang="en" label="English">
+</video>
+<p id="description"></p></dialog>
+<script src="install.js"></script>
+</body>
+</html>

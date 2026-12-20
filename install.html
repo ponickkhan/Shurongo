@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Install on your Mac — Shurongo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="brand.png">
+<script>
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
+document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
+</script>
+</head>
+<body id="top">
+<header class="wrap glass">
+<a href="index.html#top" class="brand"><img decoding="sync" src="brand.png" width="42" height="42" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="index.html#new">Agents</a><a href="index.html#workspace">Workspace</a><a href="index.html#install">Download</a>
+<a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+<div class="themes" role="group" aria-label="Appearance">
+<button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+</div>
+</header>
+<main class="wrap article">
+<a class="eyebrow" href="index.html">← Shurongo</a>
+<h1>Install on your Mac</h1>
+    <p>Beta 14 · macOS 14 Sonoma or later · Apple silicon and Intel</p>
+    <p>No account required. Shurongo is open source under the <a href="https://github.com/ponickkhan/Shurongo/blob/main/LICENSE">MIT license</a>. It uses macOS’s built-in OpenSSH client and stores saved SFTP passwords and S3 keys in Keychain. Encrypted backups can stay on your Mac or be uploaded manually with an optional account. <a href="https://github.com/ponickkhan/Shurongo">Audit the source</a> or <a href="https://github.com/ponickkhan/Shurongo#build-from-source">build it yourself</a> with Xcode Command Line Tools and Go.</p>
+  <div id="brew">
+    <h3>Homebrew 7+</h3>
+    <div class="command"><code>brew install --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy Homebrew install command" aria-live="polite">Copy</button></div>
+    <p>If macOS blocks the first launch, see <a href="#safety">Open Anyway</a>.</p>
+    <details>
+      <summary>Homebrew says the tap is untrusted?</summary>
+      <p><a href="https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb">Review the cask</a>. If you trust it, allow just this cask and repeat the install.</p>
+      <div class="command"><code>brew trust --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy cask trust command" aria-live="polite">Copy</button></div>
+    </details>
+    <details>
+      <summary>Updating an existing install?</summary>
+      <p>Starting in Beta 13, Shurongo checks for signed updates directly, including on Homebrew installs. Beta 12 still uses its previous updater. Finish active transfers first. Save edits, stop tunnels and choose <strong>Shurongo → Check for Updates</strong>. To update in Terminal, quit Shurongo and run this command.</p>
+      <div class="command"><code>brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo</code><button type="button" aria-label="Copy upgrade command" aria-live="polite">Copy</button></div>
+    </details>
+  </div>
+  <div id="dmg">
+    <h3>Disk image or ZIP</h3>
+    <ol>
+      <li>Save the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.dmg">DMG</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.dmg.sha256">checksum</a> or the <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.zip">ZIP</a> and its <a href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.zip.sha256">checksum</a> in Downloads.</li>
+      <li>Verify the file in Terminal. Continue only if it reports <strong>OK</strong>.
+        <details>
+          <summary>Show SHA-256 commands</summary>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.dmg.sha256</code><button type="button" aria-label="Copy DMG verification command" aria-live="polite">Copy</button></div>
+          <div class="command"><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.zip.sha256</code><button type="button" aria-label="Copy ZIP verification command" aria-live="polite">Copy</button></div>
+        </details>
+      </li>
+      <li>Open the DMG or extract the ZIP. Drag <strong>Shurongo.app</strong> into <strong>Applications</strong>. Eject the disk image if you used one.</li>
+      <li>Open Shurongo from Applications. See <a href="#safety">first launch instructions</a> below.</li>
+    </ol>
+  </div>
+  <div class="install-note" id="safety">
+    <h3>First launch</h3>
+    <p>For the ZIP, you can <a href="https://github.com/ponickkhan/Shurongo/blob/main/SECURITY.md#verify-a-release-zip">verify the publisher signature</a> before opening the app.</p>
+    <p>Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> beside Shurongo.</p>
+    <p>This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. <a href="https://support.apple.com/en-us/102445">Apple’s first-launch guide</a> explains the alerts.</p>
+  </div>
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
+<script src="install.js"></script>
+</body>
+</html>

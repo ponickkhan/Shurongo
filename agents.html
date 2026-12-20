@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Connect your agent — Shurongo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="brand.png">
+<script>
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
+document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
+</script>
+</head>
+<body id="top">
+<header class="wrap glass">
+<a href="index.html#top" class="brand"><img decoding="sync" src="brand.png" width="42" height="42" alt="">Shurongo</a>
+<nav aria-label="Main">
+<a href="index.html#new">Agents</a><a href="index.html#workspace">Workspace</a><a href="index.html#install">Download</a>
+<a href="https://github.com/ponickkhan/Shurongo" class="github">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+<div class="themes" role="group" aria-label="Appearance">
+<button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+<button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+</div>
+</header>
+<main class="wrap article">
+<a class="eyebrow" href="index.html">← Shurongo</a>
+<h1>Connect your agent</h1>
+<p>Install and sign in to Claude Code or the Codex CLI on this Mac. Open a saved project and choose <b>Agents</b>. Select your client and enable the connections it can use. You only need one client.</p>
+<h2>Choose permissions</h2>
+<p>Pick an environment, then choose <b>Allow</b> for routine checks, <b>Ask</b> for requests you want to review and <b>Block</b> for actions the agent should never take through Shurongo.</p>
+<div class="examples"><a href="policy.png"><img data-shot="policy" src="policy.png" alt="Production environment permissions"></a><a href="approval.png"><img data-shot="approval" src="approval.png" alt="Review a request to read container logs"></a></div>
+<div class="scope">
+<div><h3>What can an agent do?</h3><p>Discover PostgreSQL columns, Linux services and Docker containers on enabled SSH hosts. Run supported SQL and terminal requests. Enable limited database changes, service recovery or container restarts separately.</p></div>
+<div><h3>Where do the rules apply?</h3><p><a class="more" href="https://github.com/ponickkhan/olonghon">Olonghon ↗</a> powers agent permissions in Shurongo. Set Allow, Ask or Block for each client and environment. These rules cover Shurongo tools in linked chats. Direct shell access and other tools stay outside them.</p></div>
+</div>
+<details class="linking"><summary>What does my AI provider see?</summary>
+<p>SSH, monitoring, transfers and tunnels also work without an AI client.</p>
+<p>Live readings stay on your Mac. Asking an agent for a fresh reading shares the approved result, including process names and IDs, with your provider. Review included history before sending a follow-up.</p></details>
+<details class="linking"><summary>How do I keep working in my existing chat?</summary>
+<p>In a saved project, open <b>Agents → MCP settings → Use in existing chats</b>. Link the folder where you start the client. Reconnect MCP or restart the client once. The link applies to that client’s local chats in that folder.</p>
+<p>To pause access, turn off the environment or the client. Use <b>Revoke access</b> to end an active grant. Revoking access can’t undo a command that already ran.</p></details>
+<a class="more" href="https://github.com/ponickkhan/Shurongo/blob/main/docs/ProjectTools.md">Connect a chat and review supported actions ↗</a>
+
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
+<script src="install.js"></script>
+</body>
+</html>
