@@ -93,7 +93,7 @@ struct AgentResourceView:View {
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             DisclosureGroup("Individual rules",isExpanded:$showRules) {
             VStack(spacing:0) {
-                Text("Service status checks Laravel Horizon through Supervisor. If access is denied, it counts visible Horizon processes.")
+                Text("Server metrics includes the busiest process names and follows stricter root disk rules. Service status checks Horizon through Supervisor or visible processes.")
                     .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 HStack(spacing:0) {
                     Text("Action")
@@ -112,7 +112,7 @@ struct AgentResourceView:View {
                             next[env,action] = mode
                             save(next)
                         }),permits:{ mode in
-                            if !action.usesContainer { return true }
+                            if !action.usesContainer && action != .server_metrics { return true }
                             var next = profile
                             next[env,action] = mode
                             return next[env,action] == mode

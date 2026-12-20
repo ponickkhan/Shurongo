@@ -156,7 +156,7 @@ struct AgentChatView:View {
         let recent=chats.history(scope).filter { !$0.turns.isEmpty }.prefix(3)
         return VStack(alignment:.leading,spacing:6){
             Text("Ask "+scope.client).font(.title2.weight(.semibold))
-            Text("Start a separate chat for each issue. Review connections and permissions in Access.")
+            Text("Try “What’s using CPU and RAM on staging?” Open Monitor for live graphs or Access for permissions.")
                 .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             if !recent.isEmpty {
                 HStack {

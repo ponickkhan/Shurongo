@@ -76,6 +76,8 @@ Sources/SFTP.swift
 Sources/SSHIdentity.swift
 Sources/SSHRun.swift
 Sources/SearchPanel.swift
+Sources/ServerMetrics.swift
+Sources/ServerMonitor.swift
 Sources/Session.swift
 Sources/SessionSearch.swift
 Sources/Share.swift

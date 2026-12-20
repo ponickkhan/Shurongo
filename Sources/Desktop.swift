@@ -63,6 +63,9 @@ private struct WorkspaceContent:View {
             #endif
             ZStack {
                 #if OLONGHON_WORKSPACE
+                if tabs.selected == "Monitor", let project=tabs.projectStore.find(tabs.projectID) {
+                    ServerMonitorPage(project:project).id(project.id)
+                }
                 if tabs.selected == "Agents" {
                     if let item = tabs.projectStore.find(tabs.projectID) {
                         AgentsPage(item:item).id(item.id)

@@ -716,6 +716,32 @@ import CryptoKit
         let hosts = try JSONDecoder().decode([Host].self,from:prefs.data(forKey:"savedHosts.v1")!)
         precondition(hosts == [fixed,moved] && resolve(final,hosts).issues.isEmpty)
         let target = resolve(final,hosts).hosts[1]
+        let metrics = ResourceBinding(target:target,action:.server_metrics)
+        var permission = InvestigationPolicy()
+        precondition(permission[metrics.tool] == .block && metrics.tool.ReadOnly)
+        var monitorRules = ResourcePolicy(routes:[target.route])
+        permission.resources=monitorRules
+        precondition(permission[metrics.tool] == .ask)
+        monitorRules[.production,.server_metrics] = .allow
+        precondition(monitorRules[.production,.server_metrics] == .allow)
+        monitorRules[.production,.disk] = .ask
+        precondition(monitorRules[.production,.server_metrics] == .ask)
+        monitorRules[.production,.disk] = .block
+        precondition(monitorRules[.production,.server_metrics] == .block)
+        let request = #"{"target":"\#(target.alias)","action":"server_metrics"}"#
+        precondition((try? metrics.command(request)) == ServerMetrics.command)
+        precondition((try? metrics.command(String(request.dropLast()) + #","command":"ps"}"#)) == nil)
+        let header="V1 12.25 8000 2000 10000 4000 5500 65536 200\n"
+        let row="104 php-fpm 125.25 10240\n"
+        let valid=try ServerMetrics(Data((header+row).utf8))
+        precondition(valid.cpu==12.25 && valid.memoryPercent==25 && valid.diskPercent==40 && valid.diskAvailable==5500)
+        precondition(valid.incoming==65536 && valid.outgoing==200 && valid.processes.first?.cpu==125.25)
+        let report=try metrics.filtered(Data((header+row).utf8))
+        precondition(report.contains("104 php-fpm") && report.contains("65536") && report.utf8.count<4096)
+        for malformed in ["", header+row+row,header+"1 php --password 1 10\n",header+"1 php 0 10",header+"1 bad/name 1 1\n",header+"1 php nan 3\n",header+"1 php 5 -1\n",header+String(repeating:row,count:15),"V1 0 1 2 1 0 0 0 0\n","V1 101 80 0 2 1 1 0 0\n","V1 1 80 1 1 1 1 0 0\n"] {
+            precondition((try? metrics.filtered(Data(malformed.utf8))) == nil)
+        }
+        print("PASS server metrics, snapshot bounds, per-core CPU, malformed data, target and disk permissions")
         let binding = ResourceBinding(target:target,action:.horizon_status)
         var rules = ResourcePolicy(routes:[resolve(project,[a,b]).hosts[0].route])
         var policy = InvestigationPolicy()

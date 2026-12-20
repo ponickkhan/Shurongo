@@ -37,6 +37,48 @@ enum ProjectMCP {
     }
 }
 
+private struct AgentSetupHelp:View {
+    let kind:InvestigationClient.Kind
+    let installation:InvestigationTransport.Installation?
+    @State private var showing=false
+    @State private var checking=false
+    @State private var status:String?
+    private var guide:URL {
+        URL(string:kind == .codex ? "https://developers.openai.com/codex/cli/" : "https://code.claude.com/docs/en/quickstart")!
+    }
+    var body:some View {
+        Button("Setup help") { showing=true }.font(.callout).buttonStyle(.link)
+            .accessibilityLabel("Setup help for "+kind.title)
+            .popover(isPresented:$showing) {
+                VStack(alignment:.leading,spacing:12) {
+                    Text("Set up "+kind.title).font(.headline)
+                    Text("1. Install the signed command-line app on this Mac. You only need the agent you use.")
+                    Link("Open the official installation guide",destination:guide)
+                    if installation != .verified {
+                        Text("Shurongo looks in ~/.local/bin, /opt/homebrew/bin and /usr/local/bin. Scripts and unsigned wrappers won’t pass the signature check.").foregroundStyle(Ink.quiet)
+                    }
+                    Text("2. Open Terminal, run the following command and follow the sign-in prompts.")
+                    Text(verbatim:kind.rawValue).font(.body.monospaced()).textSelection(.enabled)
+                        .padding(8).frame(maxWidth:.infinity,alignment:.leading).background(Ink.subtle,in:RoundedRectangle(cornerRadius:6))
+                    Text("3. Check the installation again, enable this agent for the project, then open Access to choose which hosts it can use.")
+                    Text("Your questions and authorized results go to the provider. No separate MCP install is needed.")
+                        .font(.callout).foregroundStyle(Ink.quiet)
+                    Button(checking ? "Checking…" : "Check sign-in") {
+                        checking=true
+                        Task {
+                            let result=await Task.detached(priority:.userInitiated) { [kind] in
+                                InvestigationTransport.loginStatus(kind)
+                            }.value
+                            checking=false
+                            status=result
+                        }
+                    }.disabled(checking)
+                    if let status { Text(status).font(.callout).textSelection(.enabled) }
+                }.fixedSize(horizontal:false,vertical:true).padding(18).frame(width:362)
+            }
+    }
+}
+
 struct AgentSetup: View {
     let project: UUID
     let choices: [InvestigationClient.Kind]
@@ -64,6 +106,7 @@ struct AgentSetup: View {
                             Text(kind.title).font(.system(size:15,weight:.semibold))
                             Text(checks[kind]?.rawValue ?? "Checking installation…")
                                 .font(.callout).foregroundStyle(Ink.quiet)
+                            AgentSetupHelp(kind:kind,installation:checks[kind])
                         }
                         Spacer()
                         Button("Use " + kind.title) {
@@ -305,6 +348,7 @@ struct MCPSettings: View {
                 Text(kind.title).font(.system(size:15,weight:.semibold))
                 Text(checks[kind]?.rawValue ?? "Checking installation…")
                     .font(.callout).foregroundStyle(unavailable ? Ink.warning : Ink.quiet)
+                AgentSetupHelp(kind:kind,installation:checks[kind])
             }
             Spacer()
             MCPIndicator(status:status,showName:false)

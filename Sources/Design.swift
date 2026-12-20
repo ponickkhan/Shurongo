@@ -350,6 +350,7 @@ struct SiteRail:View {
                     } else {
                         link("Overview","rectangle.grid.2x2",to:"Project details")
                         #if OLONGHON_WORKSPACE
+                        link("Monitor","waveform.path.ecg")
                         link("Agents","cpu")
                         #endif
                     }

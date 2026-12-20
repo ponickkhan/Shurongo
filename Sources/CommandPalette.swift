@@ -79,6 +79,9 @@ struct CommandPalette:View {
                 tabs.editingProject = tabs.projectStore.find(tabs.projectID)
             })
             #if OLONGHON_WORKSPACE
+            commands.append(Command("waveform.path.ecg","Monitor","Live CPU, RAM, disk, network and processes",project:true) {
+                tabs.selected = "Monitor"
+            })
             commands.append(Command("cpu","Agents","Operations, Olonghon permissions and audit trail") {
                 tabs.selected = "Agents"
             })

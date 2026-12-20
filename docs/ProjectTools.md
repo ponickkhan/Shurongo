@@ -4,6 +4,24 @@
 
 Open a saved project and select **Agents**. Select **Use Claude Code** or **Use Codex**. You only need the one you use. Install and sign in to that command-line app on your Mac. Shurongo checks the installation and signature, and the client handles account access. You can keep using your regular chat or send a request from Agents.
 
+### Install or check an agent
+
+Use **Setup help** beside your chosen agent in Agents or MCP settings. Follow the official [Claude Code quickstart](https://code.claude.com/docs/en/quickstart) or [Codex CLI guide](https://developers.openai.com/codex/cli/). Start `claude` or `codex` in Terminal and complete sign-in. Shurongo checks for the signed executable in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in that order. A web sign-in by itself is insufficient.
+
+**Check installation** verifies the program signature. **Check sign-in** asks that program for its login status and discards its output. Successful login alone cannot guarantee remaining quota or network access. Shurongo starts a separate client process for each in-app request and supplies the bundled MCP connection for that request. Linking a chat folder is optional.
+
+## Monitor a Linux server
+
+Add a saved SSH terminal to a project as described below. Open **Monitor** or search for it with **⌘K**. Pick a server and choose **Start live** or the refresh icon for one reading. No AI client is required. Monitoring uses a noninteractive SSH key and a previously trusted host key. It expects a Linux shell with procfs, awk, getconf, df and sleep. No remote agent, database or sudo is required.
+
+- The display retains up to 60 readings in memory. Switching servers or leaving the page clears them and stops the checks. Pause retains the last readings. Failed checks back off and stop after three failures.
+- Each sample measures roughly one second of activity. CPU excludes idle and I/O wait. RAM is total minus available memory. Disk figures cover the root filesystem. Network rates sum non-loopback interfaces and may count traffic more than once on hosts with virtual interfaces. A container can expose host counters.
+- The table lists up to 12 processes visible across both samples, ranked by CPU and then resident memory. A process using two cores can reach 200%. Sorting by memory reorders those rows. Process names are shortened and sanitized. Command lines and environment variables are excluded.
+
+For an agent check, enable the host under **Agents → Access**. The **Server metrics** rule defaults to **Ask** and respects a stricter root disk rule. From Monitor, **Ask about this server** prepares an editable question for the selected provider. Or ask directly in Agents, “Check CPU, RAM, root disk, network and the busiest processes on staging. Make no changes.”
+
+The agent requests a fresh reading through `server_metrics`. The provider receives the authorized snapshot, including process names and IDs. The local graphs and past readings stay on your Mac. Changing servers or stopping the manual monitor does not revoke an agent request. Use **Revoke access** in Agents to stop an active request.
+
 ## Work on multiple issues in Agents
 
 Use **+** for a new conversation. Give each tab a name from its **…** menu. For example, keep “Invoice queue” open while you ask about a deployment in “API builds”. The clock opens searchable history for the current project and client. Choose **Saved** to show only encrypted chats. Open a search result to jump to the latest matching exchange. A new tab also offers recent chats. Closing a tab keeps its draft and conversation available until you quit. Use **Delete chat** to remove it.
@@ -24,6 +42,7 @@ Use **+** for a new conversation. Give each tab a name from its **…** menu. Fo
 | Action | Local or development | Staging | Production |
 | --- | --- | --- | --- |
 | Uptime, root disk usage, service status | Allow | Allow | Allow |
+| Server metrics | Ask | Ask | Ask |
 | Service error count over 15 minutes | Allow | Allow | Ask |
 | Active PostgreSQL sessions | Allow | Ask | Ask |
 | SQL reads and terminal diagnostics | Ask | Ask | Block |

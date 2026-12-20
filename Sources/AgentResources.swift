@@ -8,7 +8,7 @@ import Darwin
 enum ResourceAction:String,CaseIterable {
     case sql, terminal, postgres_catalog, linux_services, docker_containers
     case docker_start, docker_stop, docker_restart, docker_logs, docker_exec
-    case uptime, disk, service_status, horizon_status, error_count, database_activity, restart_failed
+    case uptime, disk, server_metrics, service_status, horizon_status, error_count, database_activity, restart_failed
     var label:String {
         switch self {
         case .postgres_catalog: return "PostgreSQL catalog"
@@ -23,6 +23,7 @@ enum ResourceAction:String,CaseIterable {
         case .terminal: return "Terminal"
         case .uptime: return "Host uptime"
         case .disk: return "Root disk usage"
+        case .server_metrics: return "Server metrics"
         case .service_status: return "Service status"
         case .horizon_status: return "Laravel Horizon · Supervisor status"
         case .error_count: return "Error count"
@@ -42,6 +43,7 @@ enum ResourceAction:String,CaseIterable {
         case .sql,.terminal: return environment == .production ? .block : .ask
         case .restart_failed: return environment == .production ? .block : .ask
         case .database_activity: return [.production,.staging].contains(environment) ? .ask : .allow
+        case .server_metrics: return .ask
         case .error_count: return environment == .production ? .ask : .allow
         default: return .allow
         }
@@ -87,6 +89,11 @@ struct ResourcePolicy:Codable,Equatable {
             let active = settings.automatic && settings.valid(environment)
             let override = overrides[Self.key(environment,action)]
             if action == .horizon_status { return self[environment,.service_status] }
+            if action == .server_metrics {
+                let disk = self[environment,.disk]
+                if disk == .block || override == .block { return .block }
+                return override == .allow && disk == .allow ? .allow : .ask
+            }
             if action.usesContainer {
                 return OlonghonPolicy.docker(action,policy:self,env:environment)
             }
@@ -191,6 +198,12 @@ struct ResourceCatalog:Equatable {
     }
 }
 
+protocol SSHDispatchGate: AnyObject {
+    var live:Bool { get }
+    func dispatch(_ process:Process) throws
+}
+extension SessionGate: SSHDispatchGate {}
+
 struct ResourceBinding:Equatable {
     let target:ResourceHost
     let action:ResourceAction
@@ -239,6 +252,9 @@ struct ResourceBinding:Equatable {
         }
         guard let unit = try? service(arguments) else { return nil }
         let label = action.label + (unit.isEmpty ? "" : " · "+unit+".service")
+        if action == .server_metrics {
+            return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.projectAddress)\n\nShare one fresh CPU, memory, root disk and network sample plus up to 12 process names, IDs, CPU and memory figures with the AI provider. Excludes command lines."
+        }
         let effect = action == .restart_failed ? "Starts the service only if it is failed. This can’t be undone." : "Returns a status or count only."
         return "\(target.env.rawValue) · \(target.host.title)\n\(target.host.address):\(target.host.port.isEmpty ? "22" : target.host.port) · \(target.alias)\n\n\(label)\n\n\(effect)"
     }
@@ -248,6 +264,7 @@ struct ResourceBinding:Equatable {
         let system = "/usr/bin/systemctl --no-pager --no-ask-password"
         switch action {
         case .sql,.terminal,.postgres_catalog,.linux_services,.docker_containers,.docker_start,.docker_stop,.docker_restart,.docker_logs,.docker_exec: throw LabError.invalid
+        case .server_metrics: return ServerMetrics.command
         case .horizon_status: return HorizonStatus.command
         case .uptime: return "/usr/bin/cut -d. -f1 /proc/uptime"
         case .disk: return #"/bin/df -P / | /usr/bin/awk 'NR==2 { sub(/%$/, "", $5); print $5 }'"#
@@ -262,6 +279,7 @@ struct ResourceBinding:Equatable {
     }
     func filtered(_ bytes:Data)throws ->String {
         if action == .horizon_status { return try HorizonStatus.summary(bytes) }
+        if action == .server_metrics { return try ServerMetrics(bytes).report }
         if action.dynamic {
             guard bytes.count <= 4096, let text = String(data:bytes,encoding:.utf8),
                   text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || [9,10,13].contains($0.value) }) else { throw LabError.invalid }
@@ -292,7 +310,7 @@ struct ResourceBinding:Equatable {
 
     // Called off the main actor after authorization. Use an explicit identity,
     // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
-    func runSSH(_ remote:String,input payload:String?,limit:Int,timeout:TimeInterval = 10,gate:SessionGate,current:()->Bool)throws ->Data {
+    func runSSH(_ remote:String,input payload:String?,limit:Int,timeout:TimeInterval = 10,gate:SSHDispatchGate,current:()->Bool)throws ->Data {
         let host = target.host
         try checkHost(host.address)
         let path:String
@@ -361,7 +379,7 @@ struct ResourceBinding:Equatable {
             return try AgentDiscovery.page(rows,offset:start)
         }
         let remote = try plan?.remote ?? command(arguments)
-        let bytes = try runSSH(remote,input:plan?.input,limit:action == .horizon_status ? HorizonStatus.limit : action.dynamic ? 4096 : 64,gate:gate,current:current)
+        let bytes = try runSSH(remote,input:plan?.input,limit:action == .horizon_status ? HorizonStatus.limit : action == .server_metrics ? ServerMetrics.limit : action.dynamic ? 4096 : 64,gate:gate,current:current)
         if let receipt = try plan?.verified(bytes) { return receipt }
         return try filtered(bytes)
     }

@@ -371,6 +371,9 @@ struct AgentsPage: View {
             Rectangle().fill(Ink.line).frame(width:1,height:19)
             Text(item.name).font(.system(size:14)).foregroundStyle(Ink.quiet).lineLimit(1)
             Spacer(minLength:0)
+            Button { tabs.selected="Monitor" } label: {
+                Label("Monitor",systemImage:"waveform.path.ecg")
+            }.buttonStyle(AgentButtonStyle(quiet:true))
             Button { tabs.openAgentLog() } label: {
                 Label("Audit trail",systemImage:"list.bullet.rectangle")
             }.buttonStyle(AgentButtonStyle(quiet:true)).help("Open this project in Activity log")
@@ -640,7 +643,7 @@ extension InvestigationRecord {
         case "Denied" where !reads.isEmpty: return "Further access was declined. Earlier reads are recorded in the audit trail."
         case "Denied": return "The request was declined or expired. No lab data was read."
         case "Client unavailable", "Could not verify client":
-            return "Check that \(client) is installed and signed in, or choose another agent."
+            return "Open MCP settings and choose Setup help for \(client) to check its installation and sign-in."
         case "Cancelled": return "The operation stopped before access was confirmed."
         case "Revoked" where confirmedClosed:
             if delivered == 0 { return "Olonghon stopped access before authorizing any results." }

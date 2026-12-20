@@ -36,6 +36,35 @@ struct InvestigationTransport {
         return verified(tool,kind) ? .verified : .invalid
     }
 
+    // Run only on an explicit status check. Discard account identifiers and diagnostics.
+    static func loginStatus(_ kind:InvestigationClient.Kind) -> String {
+        guard let tool=executable(kind), verified(tool,kind) else { return "Install a signed copy first." }
+        let job=Process()
+        job.executableURL=tool
+        job.arguments=kind == .codex ? ["login","status"] : ["auth","status"]
+        job.currentDirectoryURL=URL(fileURLWithPath:"/")
+        job.environment=clientEnvironment
+        job.standardInput=FileHandle.nullDevice
+        job.standardOutput=FileHandle.nullDevice
+        job.standardError=FileHandle.nullDevice
+        do { try job.run() } catch { return "Couldn’t start the client. Check its installation." }
+        for _ in 0..<100 {
+            if !job.isRunning {
+                return job.terminationStatus == 0 ? "Signed in on this Mac" : "Sign-in couldn’t be confirmed. Open the client in Terminal and sign in."
+            }
+            usleep(80_000)
+        }
+        job.terminate()
+        return "Sign-in check timed out. Try again in Terminal."
+    }
+
+    private static var clientEnvironment:[String:String] {
+        ["PATH":"/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin",
+         "HOME":fm.homeDirectoryForCurrentUser.path, "MCP_TIMEOUT":"60000",
+         "USER":NSUserName(), "LOGNAME":NSUserName(), "SHELL":"/bin/zsh",
+         "TMPDIR":NSTemporaryDirectory(), "LANG":"en_US.UTF-8"]
+    }
+
     static func verified(_ tool: URL, _ kind: InvestigationClient.Kind) -> Bool {
         var signature: SecStaticCode?
         guard let requirement = kind.requirement(),
@@ -142,10 +171,7 @@ struct InvestigationTransport {
         guard Self.verified(tool,kind) else { throw LabError.client }
         process.executableURL = tool
         process.currentDirectoryURL = work
-        process.environment = ["PATH":"/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin",
-                               "HOME":fm.homeDirectoryForCurrentUser.path, "MCP_TIMEOUT":"60000",
-                               "USER":NSUserName(), "LOGNAME":NSUserName(), "SHELL":"/bin/zsh",
-                               "TMPDIR":NSTemporaryDirectory(), "LANG":"en_US.UTF-8"]
+        process.environment = Self.clientEnvironment
         process.arguments = try arguments()
         let input = question == nil ? nil : Pipe()
         if let input { process.standardInput = input }

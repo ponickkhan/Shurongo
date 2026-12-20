@@ -13,6 +13,7 @@ import (
 func TestEnvironmentDispatch(t *testing.T) {
 	ctx := context.Background()
 	rules := map[string]flow.Rule{
+		"shurongo.production_0123456789.server_metrics":    {Mode: "Ask", Digest: "prod"},
 		"shurongo.development_0123456789.docker_stop":      {Mode: "Ask", Digest: "dev"},
 		"shurongo.production_0123456789.docker_containers": {Mode: "Allow", Digest: "prod"},
 		"shurongo.development_0123456789.restart_failed":   {Mode: "Ask", Digest: "dev"},
@@ -84,6 +85,16 @@ func TestEnvironmentDispatch(t *testing.T) {
 			t.Fatalf("unexpected response %q", reply)
 		}
 	}
+	metrics := map[string]string{"action": "server_metrics", "target": "production_0123456789"}
+	approve <- false
+	call(metrics, true, "request")
+	approve <- true
+	call(metrics, false, "request", "dispatch", "result")
+	metrics["command"] = "ps"
+	call(metrics, true, "rejected")
+	delete(metrics, "command")
+	metrics["target"] = "development_0123456789"
+	call(metrics, true, "rejected")
 	horizon := map[string]string{"action": "horizon_status", "target": "production_0123456789"}
 	approve <- false
 	call(horizon, true, "request")

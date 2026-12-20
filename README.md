@@ -43,6 +43,10 @@ Prefer a direct download? Drag Shurongo from the [Beta 13 DMG](https://github.co
 
 Use a disposable project first. Check SSH fingerprints with the server administrator. Save credentials in macOS Keychain only on a trusted Mac. [How Shurongo handles data](SECURITY.md) · [Optional accounts and backups](docs/Accounts.md)
 
+### Monitor a Linux server (development build)
+
+Open **Monitor** in a saved project, choose a server and start live SSH readings for CPU, RAM, root disk, network rates and busy processes. Monitoring works without an AI client. **Ask about this server** opens a draft in Agents for a separate, permission-checked reading. [Monitoring and agent setup](docs/ProjectTools.md#monitor-a-linux-server)
+
 ### Reuse a command with ⌘K (development build)
 
 1. Open the intended terminal. Press **⌘K**, choose **Snippets** and select **New snippet**. You can also use the snippet button in a terminal pane.
