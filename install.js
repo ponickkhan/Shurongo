@@ -127,7 +127,7 @@ const stepCaption = document.querySelector('#step-caption');
 steps.forEach((button,index) => button.addEventListener('click',() => {
   steps.forEach(item => item.setAttribute('aria-pressed',String(item === button)));
   const label = button.querySelector('b').textContent;
-  stepCaption.textContent = '0' + (index+1) + ' / 04 · ' + label;
+  stepCaption.textContent = '0' + (index+1) + ' / ' + String(steps.length).padStart(2,'0') + ' · ' + label;
   example.dataset.nextAlt = label + '. ' + button.querySelector('span').textContent;
   example.dataset.shot = button.dataset.step;
   paint(example);
