@@ -67,7 +67,7 @@ Partial files can outlive the app. Do not share the journal, staging files or pr
 
 ## What stays on this Mac
 
-- Hostnames, usernames, ports, paths, profile names, key references and snippets are saved in local preferences. Snippets are plain text. Never put credentials in a snippet or connection label.
+- Hostnames, usernames, ports, paths, profile names, key references and snippets are saved in local preferences. Snippets are plain text. Never put credentials in a snippet or connection label. Filled values are excluded from the saved template. Inserting text can expose it to the shell, terminal scrollback or a remote program. Use trusted commands and inputs. Shell quoting does not prevent a program from treating arguments as options, code or sensitive paths. Manual terminal snippets bypass the Agents policy checks.
 - Linked SSH private keys stay at their original paths. Generated and imported keys use `~/.ssh/shurongo/`. Passphrase protection defaults to on. Anyone with a readable unencrypted key can use it. Unlinking an identity does not delete its files or saved passphrase.
 - SFTP password mode uses a direct OpenSSH connection and asks before trusting new host keys. Verify the fingerprint with the server administrator. Only opt in to **Remember password** on a trusted Mac. The Keychain entry is bound to the username, server and port. Turning off Remember password and saving, or removing the host, removes the saved password.
 - Saved S3 keys use macOS Keychain. Existing AWS profiles can be read from local configuration. One-time credentials stay with the open pane and any transfers using them.

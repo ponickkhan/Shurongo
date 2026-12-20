@@ -97,7 +97,7 @@ private struct WorkspaceContent:View {
         #endif
         .sheet(item:$tabs.editingProject) { ProjectEditor(tabs:tabs,project:$0) }
         .sheet(isPresented:$tabs.saveProject) { ProjectEditor(tabs:tabs) }
-        .sheet(isPresented:$tabs.palette) { CommandPalette().environmentObject(tabs) }
+        .sheet(isPresented:$tabs.palette,onDismiss:tabs.finishPalette) { CommandPalette(snippets:tabs.showSnippets).environmentObject(tabs) }
         .alert(closing?.projectPane == nil ? "Close terminal?" : "Disconnect terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { closing = nil }})) {
             Button("Cancel",role:.cancel) {}
             Button("Disconnect",role:.destructive) { if let closing { tabs.close(closing) } }

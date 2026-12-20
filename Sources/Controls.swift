@@ -278,7 +278,6 @@ struct Console: View {
 struct TerminalStatus:View {
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
-    @State private var snippets = false
     @AppStorage("terminalSize") private var baseSize = 16
 
     private var location:String {
@@ -333,65 +332,15 @@ struct TerminalStatus:View {
             if !session.closed && session.phase != .disconnecting {
                 RowAction("Insert a snippet","text.badge.plus",size:25) {
                     tabs.selectTerminal(session)
-                    snippets = true
-                }.popover(isPresented:$snippets) { Snippets(session:session) }
+                    tabs.showSnippets = true
+                    tabs.palette = true
+                }
             }
             if session.closed {
                 ReconnectControl(session:session)
             } else if session.canEndSSH { EndSSHButton(session:session) }
         }.font(.system(size:12)).foregroundStyle(Ink.quiet)
             .padding(.horizontal,11).frame(height:34).background(Ink.bar)
-    }
-}
-
-struct Snippets: View {
-    let session: Session
-    @Environment(\.dismiss) var dismiss
-    @AppStorage("snippets.v1") private var stored = Data()
-    @State private var query = ""
-    @State private var name = ""
-    @State private var command = ""
-    @FocusState private var searching:Bool
-    private var items:[Snippet] {
-        get { (try? JSONDecoder().decode([Snippet].self,from:stored)) ?? [] }
-        nonmutating set { if let data = try? JSONEncoder().encode(newValue) { stored = data } }
-    }
-    private var matches:[Snippet] {
-        items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.command.localizedCaseInsensitiveContains(query) }
-    }
-    func insert(_ snippet:Snippet) {
-        dismiss()
-        DispatchQueue.main.async { session.insert(snippet.command) }
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text("Snippets").font(.title2.bold())
-            TextField("Find a command",text:$query).focused($searching)
-                .onSubmit { if let first = matches.first { insert(first) } }
-            if !matches.isEmpty {
-                ScrollView {
-                    ForEach(matches) { snippet in
-                        HStack {
-                            Button { insert(snippet) } label: {
-                                VStack(alignment:.leading) {
-                                    Text(snippet.name).bold()
-                                    Text(snippet.command).font(.system(.callout,design:.monospaced)).foregroundStyle(Ink.quiet)
-                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            Button { items.removeAll { $0.id == snippet.id } } label: { Image(systemName:"trash") }
-                        }.padding(6)
-                    }
-                }.frame(height:140)
-            }
-            Divider()
-            TextField("Snippet name",text:$name)
-            TextField("Single-line command",text:$command)
-            Text("Saved locally as plain text. Keep secrets out. Select a match to insert it without pressing Return.").font(.caption).foregroundStyle(Ink.quiet)
-            Button("Save snippet") {
-                items.append(Snippet(name:name,command:command))
-                query = ""; name = ""; command = ""; searching = true
-            }.disabled(name.isEmpty || !Snippet.allowed(command))
-        }.padding(20).frame(width:370).onAppear { searching = true }
     }
 }
 

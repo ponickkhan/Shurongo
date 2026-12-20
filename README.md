@@ -43,6 +43,17 @@ Prefer a direct download? Drag Shurongo from the [Beta 13 DMG](https://github.co
 
 Use a disposable project first. Check SSH fingerprints with the server administrator. Save credentials in macOS Keychain only on a trusted Mac. [How Shurongo handles data](SECURITY.md) · [Optional accounts and backups](docs/Accounts.md)
 
+### Reuse a command with ⌘K (development build)
+
+1. Open the intended terminal. Press **⌘K**, choose **Snippets** and select **New snippet**. You can also use the snippet button in a terminal pane.
+2. Name it “Recent service logs” and enter `journalctl -u {{service}} -n {{lines:number}}`. Choose **Save & preview**.
+3. Check the project, terminal, environment and address. Enter `horizon` and `80`. The preview shows `journalctl -u 'horizon' -n 80`.
+4. At an empty shell prompt, choose **Insert into terminal** or press **⌘Return**. Check the resulting line and press **Return** in the terminal to run it. Reopen the snippet with **⌘K** by searching its name or command.
+
+Use a separate space-delimited argument for each variable. Text values are quoted for POSIX-style shells. Repeated names share one field. Use `{{@host}}`, `{{@environment}}` or `{{@project}}` to insert a value from the selected session. Existing snippets stay literal unless you enable variables in **Edit**.
+
+This is manual terminal input. Shurongo can identify the original connection, but a nested SSH session, running program or existing command line can change what receives the text. Check the prompt first. For complex shell syntax or literal braces, turn off variables. [Snippet privacy and limitations](SECURITY.md#what-stays-on-this-mac)
+
 ## Why I built it
 
 I’m a software engineer from Bangladesh. When I switched services, I had to remember which shell belonged to which server, where the exports lived and which port my database client expected. I wanted to save those details together and still decide when to connect to production.

@@ -82,6 +82,8 @@ Sources/Share.swift
 Sources/ShareView.swift
 Sources/Shell.swift
 Sources/Shurongo.swift
+Sources/SnippetViews.swift
+Sources/Snippets.swift
 Sources/SoftwareUpdate.swift
 Sources/Storage.swift
 Sources/SystemBadge.swift

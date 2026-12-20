@@ -71,6 +71,8 @@ struct Snippet: Codable,Identifiable {
     var id = UUID()
     var name: String
     var command: String
+    // Older snippets may contain literal double braces (e.g. Docker templates).
+    var usesVariables: Bool? = nil
     static func allowed(_ text:String) -> Bool {
         !text.trimmingCharacters(in:.whitespaces).isEmpty &&
         text.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil

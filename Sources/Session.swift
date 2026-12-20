@@ -115,7 +115,7 @@ private final class TerminalWebView: WKWebView {
     private(set) var started = false
     private var login = LoginSignal()
     @Published private(set) var phase = SessionPhase.connecting {
-        didSet { if owner?.projectID != nil { owner?.objectWillChange.send() } }
+        didSet { if owner?.projectID != nil || owner?.palette == true { owner?.objectWillChange.send() } }
     }
     var closed:Bool { phase.ended }
     var label:String { host == nil && phase == .connected ? "Local" : phase.rawValue }
@@ -347,10 +347,12 @@ private final class TerminalWebView: WKWebView {
             self.shell.send(input)
         }
     }
-    func insert(_ text:String) {
-        guard !closed, started, owner?.search.acceptsKeys(self) == true, Snippet.allowed(text) else { return }
-        web.window?.makeFirstResponder(web)
+    func insert(_ text:String) -> Bool {
+        guard phase == .connected, started, !awaitingPaste, owner?.search.acceptsKeys(self) == true,
+              Snippet.allowed(text), let window=web.window, window.isKeyWindow,
+              window.attachedSheet == nil, window.makeFirstResponder(web) else { return false }
         web.callAsyncJavaScript("window.activate(); window.insertSnippet(command)",arguments:["command":text],in:nil,in:.page)
+        return true
     }
     @objc func applyAppearance() {
         guard started else { return }
@@ -440,6 +442,39 @@ struct TerminalView: NSViewRepresentable {
     }
     #endif
     @Published var palette = false
+    var showSnippets = false
+    private var pendingSnippet: (SnippetTarget,String)?
+
+    func stageSnippet(_ text:String, for target:SnippetTarget) -> Bool {
+        guard palette, pendingSnippet == nil, Snippet.allowed(text),
+              let session=target.resolve(in:self) else { return false }
+        selectTerminal(session)
+        guard search.selectedPane === session else { return false }
+        pendingSnippet = (target,text)
+        palette = false
+        return true
+    }
+
+    func finishPalette() {
+        showSnippets = false
+        guard let (target,text)=pendingSnippet else { return }
+        pendingSnippet = nil
+        // When switching tabs the terminal may mount after the sheet closes.
+        // Wait only for its view. Never wait for a login or follow a replacement.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<40 {
+                guard !palette, let session=target.resolve(in:self),
+                      search.selectedPane === session, search.acceptsKeys(session) else { break }
+                if let window=session.web.window, window.attachedSheet == nil, window.isKeyWindow {
+                    if session.insert(text) { return }
+                    break
+                }
+                try? await Task.sleep(for:.milliseconds(25))
+            }
+            issue = "The reviewed terminal is no longer ready. Reopen the snippet to try again."
+        }
+    }
     @Published var selected = "Connections" {
         didSet {
             #if OLONGHON_WORKSPACE

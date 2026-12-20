@@ -840,9 +840,45 @@ import CryptoKit
         print("PASS independent chat drafts, closed tabs, bounded history, privacy, encrypted restore, tamper rejection and deletion")
     }
     #endif
+    @MainActor static func checkSnippets() throws {
+        let old = Snippet(name:"Docker",command:"docker ps --format '{{.Names}}'")
+        let raw = try JSONEncoder().encode([old])
+        precondition(!String(decoding:raw,as:UTF8.self).contains("usesVariables"))
+        let legacy = try SnippetTemplate(Snippet.library(raw)![0]).render([:],context:[:])
+        precondition(legacy == old.command && Snippet.library(Data("broken".utf8)) == nil)
+        let item = Snippet(name:"Logs",command:"journalctl -u {{unit}} -n {{lines:number}} {{unit}}",usesVariables:true)
+        let template = try SnippetTemplate(item)
+        precondition(template.inputs.map(\.name) == ["unit","lines"])
+        let values = ["unit":"O'Brien $(echo test); *","lines":"30"]
+        let result = try template.render(values,context:[:])
+        precondition(result == #"journalctl -u 'O'\''Brien $(echo test); *' -n 30 'O'\''Brien $(echo test); *'"#)
+        let saved = try JSONEncoder().encode([item])
+        precondition(!String(decoding:saved,as:UTF8.self).contains("O'Brien"))
+        for args in [[:], ["lines":"5","unit":" "], ["lines":"10;","unit":"a"], ["lines":"5","unit":"a\rwhoami"], ["lines":"5","unit":"a\u{1B}"], ["lines":"5","unit":"a\u{202E}b"]] {
+            precondition((try? template.render(args,context:[:])) == nil)
+        }
+        for bad in ["echo {{x","echo {{x}} {{x:number}}","echo '{{x}}'","echo --arg={{x}}","{{cmd}} {{x}}","echo {{@unknown}}","echo {{x}}\nexit","echo {{}}"] {
+            precondition((try? SnippetTemplate(Snippet(name:"Bad",command:bad,usesVariables:true))) == nil)
+        }
+        let target = SnippetTarget(id:UUID(),workspace:UUID(),project:UUID(),projectName:"Invoice service",label:"Worker",endpoint:"ops@alpha",environment:.staging,host:"alpha")
+        let automatic = try SnippetTemplate(Snippet(name:"Context",command:"echo {{@host}} {{@project}} {{@environment}}",usesVariables:true))
+        let filled = try automatic.render(["@host":"other"],context:target.context)
+        precondition(filled == "echo 'alpha' 'Invoice service' 'Staging'" && automatic.inputs.isEmpty)
+        precondition((try? automatic.render([:],context:[:])) == nil)
+        let search=PaletteSearch("  LoGs ")
+        let exact=search.rank("Logs",detail:"",keywords:"",project:false)!
+        let prefix=search.rank("Logs today",detail:"",keywords:"",project:true)!
+        let match=search.rank("Recent",detail:"",keywords:"docker logs",project:false)!
+        precondition(exact < prefix && prefix < match)
+        precondition(search.rank("Logs",detail:"",keywords:"",project:true)! < exact)
+        precondition(PaletteSearch("logs nginx").rank("Logs",detail:"Snippet",keywords:"systemctl",project:true)==nil)
+        print("PASS legacy and dynamic snippets, quoting, controls, repeated inputs, destination values and palette ranking")
+    }
+
     @MainActor static func main() throws {
         if try RecoverySmoke.placementChild() { return }
         #if OLONGHON_WORKSPACE
+        try checkSnippets()
         try checkChats()
         try checkAgentConnections()
         try checkHorizonFallback()
@@ -1000,6 +1036,7 @@ import CryptoKit
         suiteTabs.restoreProject(project)
         let first = suiteTabs.sessions[0]
         let selectedWorker = suiteTabs.sessions[1]
+        precondition(SnippetTarget.live(selectedWorker,in:suiteTabs) == nil)
         suiteTabs.showProjectTab(selectedWorker)
         suiteTabs.toggleExpandedPane()
         precondition(suiteTabs.expandedPane && suiteTabs.search.selectedPane === selectedWorker)
