@@ -1,6 +1,6 @@
 # Optional accounts and encrypted backups
 
-Shurongo always opens on Connections. You can use SSH, SFTP, Amazon S3, the terminal, file editing, sharing and local backups without a Shurongo account.
+The first empty workspace shows Get Started once. Afterward, reopen it from Help. You can use SSH, SFTP, Amazon S3, the terminal, file editing, sharing and local backups without a Shurongo account.
 
 ## Save or restore connections
 
@@ -39,6 +39,6 @@ Without the plist, the build offers local backups only. A malformed plist fails 
 ## Before enabling a public release
 
 - Run the offline test suite with bash test.sh. These tests use synthetic credentials and simulated API responses.
-- Test production-mode rules with the Firebase Rules Playground or Emulator Suite on disposable data. Deny anonymous, unverified and other-user reads and writes. Deny listing the collection. A verified user should be able to get and delete only their own document and write only the encrypted bytes field within the size limit.
+- Test production-mode rules with the Firebase Rules Playground or Emulator Suite on disposable data. For backups, deny anonymous, unverified and other-user reads and writes. The separate [pilot collection](Pilot.md) accepts limited writes from an opted-in anonymous client. Deny listing the collection. A verified user should be able to get and delete only their own document and write only the encrypted bytes field within the size limit.
 - Try Google and email on signed builds, including cancellation, verification, reset and sign-out. Check a second account cannot see the first account’s backup. Review the stored document for a single ciphertext field. Confirm restore on a second Mac, wrong-password rejection and conflict handling when another client updates a backup.
 - Review Google consent screen requirements and publish a privacy policy and account support contact before distribution. Signing out ends the local session. Deleting an online backup leaves the Firebase Authentication account intact.

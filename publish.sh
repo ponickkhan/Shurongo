@@ -77,6 +77,7 @@ def fingerprint():
     # Include the public client configuration even though the plist isn't in Git.
     from scripts.firebase_config import configuration
     h.update(plistlib.dumps(configuration()))
+    h.update(plistlib.dumps(dict(firebaseUsage=os.getenv('SHURONGO_FIREBASE_USAGE')=='1',usageURL=os.getenv('SHURONGO_USAGE_URL',''))))
     h.update(Path('scripts/firebase_config.py').read_bytes())
     h.update(os.getenv('SHURONGO_SIGN_IDENTITY','').encode())
     return h.hexdigest()
@@ -198,6 +199,11 @@ with tempfile.TemporaryDirectory() as work:
     run('bash','scripts/share-helper-check.sh',app/'Contents/Helpers/croc','arm64','x86_64')
     info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
+    require(info.get('ShurongoFirebaseUsage',False)==(os.getenv('SHURONGO_FIREBASE_USAGE')=='1') and
+            info.get('ShurongoUsageURL','')==os.getenv('SHURONGO_USAGE_URL',''),'Review reporting configuration before signing.')
+    if tag=='v0.1.1-beta.15':
+        require(info.get('ShurongoFirebaseUsage') is True and info.get('ShurongoProject')=='shurongo-93831'
+                and 'ShurongoUsageURL' not in info,'Beta 15 expects the Shurongo Firebase pilot configuration.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp,label='Testing two simultaneous transfers')
     note('✓ Both architectures, updater and local file sharing')
     note(style('Keychain · Choose Allow for ShurongoReleaseSigner this time only.','1'))
@@ -205,6 +211,11 @@ with tempfile.TemporaryDirectory() as work:
     signer('sign',tag,archive,key)
     signer('check-access')
     run('swift','Tools/VerifyUpdate.swift',tag,archive,key,label='Verifying the signed ZIP')
+    # Validate the app's own version and build before publishing any artifacts.
+    rendered=get('python3','-I','scripts/homebrew/render.py',tag,archive)
+    require(digest(archive) in rendered and archive.name in rendered,'Unexpected cask format.')
+    (tmp/'shurongo.rb').write_text(rendered+'\n')
+    run('ruby','-c',tmp/'shurongo.rb')
     # Keep the exact public disk image on retries. The image embeds timestamps.
     state=json.loads(stamp.read_text())
     if dmg.exists() and state.get('dmg')==digest(dmg):
@@ -251,11 +262,7 @@ with tempfile.TemporaryDirectory() as work:
     checkout=tmp/'tap'
     run('git','clone','--quiet','--depth','1','https://github.com/'+tap+'.git',checkout)
     cask=checkout/'Casks/shurongo.rb'
-    text=Path('scripts/homebrew/Casks/shurongo.rb').read_text()
-    text=re.sub(r'(?m)^  version "[^"]+"',f'  version "{version}"',text)
-    text=re.sub(r'(?m)^  sha256 "[a-f0-9]{64}"',f'  sha256 "{digest(archive)}"',text)
-    require(digest(archive) in text and version in text,'Unexpected cask format.')
-    cask.write_text(text)
+    shutil.copyfile(tmp/'shurongo.rb',cask)
     instructions=Path('scripts/homebrew/README.md').read_text()
     (checkout/'README.md').write_text(re.sub(r'/releases/tag/v[0-9a-z.-]+','/releases/tag/'+tag,instructions))
     run('ruby','-c',cask)

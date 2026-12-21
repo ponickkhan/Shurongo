@@ -64,6 +64,7 @@ struct WorkspaceCommands:Commands {
             #if OLONGHON_WORKSPACE
             Button("Project MCP Settings…") { workspace?.showMCPSettings = true }.disabled(workspace?.projectID == nil)
             #endif
+            Button("Usage & Privacy…") { openWindow(id:"usage") }
             Button("Terminal Settings…") { openWindow(id:"terminal-settings") }.keyboardShortcut(",")
         }
         CommandMenu("Workspace") {
@@ -99,6 +100,10 @@ struct WorkspaceCommands:Commands {
             }
         }
         CommandGroup(replacing:.help) {
+            Button("Get Started") {
+                workspace?.switcher?.home()
+                workspace?.switcher?.active.selected = "Get started"
+            }.disabled(workspace == nil)
             Button("About Shurongo") { openWindow(id:"about") }
             Button("Shurongo Guide") { openWindow(id:"guide") }
                 .keyboardShortcut("/",modifiers:[.command,.shift])

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shurongo · Pilot reports</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#182332,#edf3fa);--muted:light-dark(#495969,#abbaca);--blue:light-dark(#205c9e,#8bbcfa);--line:light-dark(#dfe6ef,#39414b);font:16px/1.5 -apple-system,system-ui,sans-serif}
+body{margin:0 auto;max-width:860px;padding:4vh 5vw 8vh;color:var(--ink);background:light-dark(#fff,#14181f)}
+header,.tools,.line{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:20px;font-weight:600}
+header span{margin-left:auto;font-size:14px;color:var(--muted)}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.045em;line-height:1.1;margin-bottom:10px}
+h2{font-size:20px;letter-spacing:-.02em;margin:28px 0 12px}
+p{color:var(--muted);max-width:72ch;margin:0 0 16px}
+.tools{gap:10px}button,label{font:500 14px -apple-system,system-ui,sans-serif;border:1px solid var(--line);color:var(--ink);background:transparent;border-radius:10px;padding:10px 15px;cursor:pointer}
+label{background:#235e9d;color:#fff;border-color:transparent}
+button:hover,label:hover{opacity:.8}
+input{position:absolute;width:1px;height:1px;opacity:0}
+label:focus-within{outline:3px solid var(--blue);outline-offset:3px}
+#message{font-size:14px;color:var(--blue);margin:14px 0}
+.line{gap:10px;font-variant-numeric:tabular-nums;font-size:15px;margin-top:13px}
+.line span{margin-right:auto}.line b{color:var(--blue);min-width:62px;text-align:right}
+small{color:var(--muted);font-size:14px}
+.bar{background:var(--line);margin-top:6px;height:5px;overflow:hidden;border-radius:4px}
+.fill{background:#4386cd;height:100%}
+footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px}
+@media(max-width:530px){.line span{width:100%}.line small{margin-right:auto}.line{gap:4px}}
+</style>
+<header>Shurongo <span>Private pilot · Offline</span></header>
+<main>
+<h1>Activation and return visits</h1>
+<p>Choose the reports testers shared with you. Include each person’s initial export and any follow-ups. Repeated receipts count once.</p>
+<div class="tools">
+<label>Choose reports…<input type="file" accept=".json,application/json" multiple id="files"></label>
+<button id="demo">Try 50 sample reports</button>
+<button id="clear">Clear</button>
+</div>
+<div id="message" role="status"></div>
+<section><h2>First actions</h2><div id="actions"></div></section>
+<section><h2>Returned to the app</h2>
+<p>Each percentage includes only people whose full observation period has ended. Day 0 is the day they opted in, using UTC.</p>
+<div id="returns"></div></section>
+<footer><small>This page keeps reports in memory until you clear or close it. It never uploads your files. A receipt counts one enrollment, not a verified individual. Missing follow-ups can understate return visits.</small></footer>
+</main>
+<script>
+const fields=['connected','triedAgents','agentResult','day7','day30','week7','week30'];
+const byId=id=>document.getElementById(id);
+const today=()=>Math.floor(Date.now()/86400000);
+const reports=new Map();
+let simulated=false, revision=0;
+function merge(row) {
+  if (!row || row.version!==1 || Object.keys(row).length!==10 ||
+      typeof row.receipt!=='string' || !/^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/.test(row.receipt) ||
+      !Number.isSafeInteger(row.joined) || row.joined<0 || row.joined>today() ||
+      !fields.every(f=>typeof row[f]==='boolean') || (row.agentResult&&!row.triedAgents) ||
+      (row.day7&&!row.week7)||(row.day30&&!row.week30)||
+      (row.week7&&today()-row.joined<7)||(row.week30&&today()-row.joined<30)) throw Error();
+  const old=reports.get(row.receipt);
+  if (old && old.joined!==row.joined) throw Error();
+  if (old) for(const f of fields) row[f]=row[f]||old[f];
+  reports.set(row.receipt,row);
+}
+function counts(rows) {
+  const result=[['Joined',rows.length,rows.length]];
+  for(const [label,check] of [['Connected via SSH',r=>r.connected],['Tried Agents',r=>r.triedAgents],
+    ['Completed a tool request',r=>r.agentResult],['Connected and tried Agents',r=>r.connected&&r.triedAgents]])
+    result.push([label,rows.filter(check).length,rows.length]);
+  for(const [label,key,end] of [['Day 7','day7',7],['Days 7–13','week7',13],['Day 30','day30',30],['Days 30–36','week30',36]]){
+    const eligible=rows.filter(r=>today()-r.joined>end);
+    result.push([label,eligible.filter(r=>r[key]).length,eligible.length]);
+  }
+  return result;
+}
+function render(skipped=0) {
+  byId('message').textContent=(simulated?'Sample data only · ':'')+reports.size+' enrollments'+(skipped?' · '+skipped+' invalid files skipped':'');
+  byId('actions').replaceChildren();byId('returns').replaceChildren();
+  counts([...reports.values()]).forEach(([label,n,total],i)=>{
+    const percent=total?Math.round(1000*n/total)/10:0;
+    const item=document.createElement('div');
+    item.innerHTML='<div class="line"><span></span><small></small><b></b></div><div class="bar"><div class="fill"></div></div>';
+    item.querySelector('span').textContent=label;
+    item.querySelector('small').textContent=n+' of '+total+(i>=5?' eligible':'');
+    item.querySelector('b').textContent=total?percent+'%':'Pending';
+    item.querySelector('.fill').style.width=percent+'%';
+    byId(i<5?'actions':'returns').append(item);
+  });
+}
+function reset(){revision++;reports.clear();simulated=false;byId('files').value='';render()}
+byId('files').onchange=async event=>{
+  const files=Array.from(event.target.files);
+  if(!files.length)return;
+  if(simulated)reset();
+  const active=revision;
+  event.target.value='';
+  let skipped=0;
+  for(const file of files){
+    try{
+      if(file.size>1024)throw Error();
+      const raw=await file.text();
+      if(active!==revision)return;
+      merge(JSON.parse(raw));
+    }catch{skipped++}
+  }
+  render(skipped);
+};
+byId('clear').onclick=reset;
+byId('demo').onclick=()=>{
+  if(reports.size&&!simulated&&!confirm('Clear loaded reports and switch to sample data?'))return;
+  reset();simulated=true;
+  for(let i=0;i<50;i++)reports.set(i,{joined:today()-(i<20?40:i<35?15:3),connected:i%10<7,
+    triedAgents:i%10<5,agentResult:i%10<4,day7:i<35&&i%10<3,week7:i<35&&i%10<5,day30:i<20&&i%10<2,week30:i<20&&i%10<3});
+  render();
+};
+render();
+</script>
+</html>

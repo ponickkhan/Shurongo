@@ -45,8 +45,10 @@ Sources/DraftEditor.swift
 Sources/FileManagement.swift
 Sources/FileTable.swift
 Sources/Files.swift
+Sources/FirebaseUsage.swift
 Sources/FolderReview.swift
 Sources/FolderTransfer.swift
+Sources/GettingStarted.swift
 Sources/HorizonStatus.swift
 Sources/Host.swift
 Sources/HostDirectory.swift
@@ -104,6 +106,7 @@ Sources/TunnelPanel.swift
 Sources/Tunnels.swift
 Sources/UpdateInstall.swift
 Sources/Updates.swift
+Sources/Usage.swift
 Sources/Vault.swift
 Sources/VaultKeychain.swift
 Sources/WorkspaceCommands.swift
@@ -119,12 +122,15 @@ Tests/AccountSmoke.swift
 Tests/ActivitySmoke.swift
 Tests/AppearanceSmoke.swift
 Tests/DownloadBenchmark.swift
+Tests/FirebasePilot.py
 Tests/FolderSmoke.swift
 Tests/FollowFixture.sh
+Tests/HomebrewCask.py
 Tests/InvestigationSSH.py
 Tests/LinkedChats.py
 Tests/MonitorRanking.py
 Tests/PTYLifecycle.swift
+Tests/PilotDashboard.js
 Tests/ProjectSmoke.swift
 Tests/ProjectTools.py
 Tests/RecoverySmoke.swift
@@ -140,6 +146,8 @@ Tests/TerminalViewport.js
 Tests/TunnelSmoke.swift
 Tests/UpdateIntegration.py
 Tests/UpdateSmoke.swift
+Tests/UsageReceiver.py
+Tests/UsageSmoke.swift
 ThirdParty/Olonghon/LICENSE
 ThirdParty/Olonghon/README.md
 ThirdParty/Olonghon/cmd/olonghon-mcp/actions.go
@@ -157,9 +165,13 @@ Tools/InvestigationLab/main.go
 Tools/InvestigationLab/recovery.go
 Tools/InvestigationLab/recovery_test.go
 Tools/InvestigationLab/relay/main.go
+Tools/PilotDashboard.html
 Tools/SignUpdate.swift
 Tools/Updater.swift
+Tools/UsageDashboard.command
 Tools/VerifyUpdate.swift
+Tools/firebase_dashboard.py
+Tools/usage.py
 build.sh
 docs/Accounts.md
 docs/Beta10-Plan.md
@@ -171,6 +183,7 @@ docs/Beta8-Validation.md
 docs/Beta9-Projects.md
 docs/Guide.md
 docs/Olonghon.md
+docs/Pilot.md
 docs/ProjectTools.md
 docs/Releasing.md
 docs/WorkspaceInvestigations.md
@@ -185,6 +198,7 @@ scripts/firebase_config.py
 scripts/github-about.sh
 scripts/homebrew/Casks/shurongo.rb
 scripts/homebrew/README.md
+scripts/homebrew/render.py
 scripts/investigate.sh
 scripts/investigation-build.sh
 scripts/investigation.py

@@ -31,6 +31,10 @@ def configuration():
 if __name__ == '__main__':
     info = Path(sys.argv[1])
     config = configuration()
+    if os.environ.get('SHURONGO_FIREBASE_USAGE') == '1':
+        if not config or os.environ.get('SHURONGO_USAGE_URL'):
+            sys.exit('Firebase reporting requires a Firebase client and no standalone usage URL.')
+        config['ShurongoFirebaseUsage'] = True
     if config:
         metadata = plistlib.loads(info.read_bytes())
         metadata.update(config)

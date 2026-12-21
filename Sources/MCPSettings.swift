@@ -284,7 +284,7 @@ struct MCPSettings: View {
             }
             VStack(alignment:.leading,spacing:9) {
                 Text("Use in existing chats").font(.headline)
-                Text("Link the folder you work in. Your project rules apply there even when Shurongo is closed.")
+                Text("Choose the folder where you start your agent. In PhpStorm, use the Terminal tab in that folder. Shurongo applies project rules even when closed.")
                     .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                 ForEach(clients,id:\.self) { kind in chatRow(kind) }
                 if let message = links.message {
@@ -313,26 +313,41 @@ struct MCPSettings: View {
 
     private func chatRow(_ kind:InvestigationClient.Kind)->some View {
         let link = (try? ChatLink.all(kind))?.first { $0.project == project.id }
-        return HStack(spacing:10) {
-            if clients.count > 1 {
-                ClientMark(kind:kind,size:18)
-                Text(kind.title).frame(width:88,alignment:.leading)
+        let reason:String? = {
+            if journal.warning != nil { return "Resolve the Activity log warning first." }
+            if !ProjectMCP.enabled(project.id,kind) { return "Turn on this agent above." }
+            if checks[kind] == nil { return "Checking installation…" }
+            if checks[kind] != .verified { return "Use Setup help to install the signed client." }
+            if ProjectProvider.selected(project.id) == nil { return "Add a project SSH host in Agents → Access or connect a tool server above." }
+            if let link, !link.matches(URL(fileURLWithPath:link.folder)) { return "This folder changed. Choose the folder again." }
+            return nil
+        }()
+        return VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:8) {
+                if clients.count > 1 { ClientMark(kind:kind,size:18) }
+                if let link {
+                    Text(link.folder).font(.callout).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(Ink.quiet).help(link.folder)
+                    Spacer(minLength:0)
+                    Button("Open Terminal") { links.openTerminal(link,kind) }
+                        .buttonStyle(AgentButtonStyle()).disabled(reason != nil)
+                    Button { links.link(project,kind) } label: { Image(systemName:"folder") }
+                        .buttonStyle(AgentButtonStyle(quiet:true)).help("Change or relink folder")
+                        .disabled(!ProjectMCP.enabled(project.id,kind) || journal.warning != nil || checks[kind] != .verified)
+                    Button("Unlink") { links.configure(project.id,kind,link:nil) }.buttonStyle(AgentButtonStyle(quiet:true))
+                } else {
+                    Text(kind.title).fontWeight(.medium)
+                    Spacer()
+                    Button("Link folder…") { links.link(project,kind) }.buttonStyle(AgentButtonStyle())
+                        .disabled(reason != nil)
+                }
+            }.frame(minHeight:30)
+            if let reason {
+                Text(reason).font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            } else if link != nil && links.message == nil {
+                Text("Run "+kind.rawValue+" here, then enter /mcp to check for shurongo.").font(.callout).foregroundStyle(Ink.quiet).textSelection(.enabled)
             }
-            if let link {
-                Text(link.folder).font(.callout).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(Ink.quiet).help(link.folder)
-                Spacer(minLength:0)
-                Button { links.link(project,kind) } label: { Image(systemName:"folder") }
-                    .buttonStyle(AgentButtonStyle(quiet:true)).help("Change linked folder")
-                    .disabled(!ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
-                Button("Unlink") { links.configure(project.id,kind,link:nil) }.buttonStyle(AgentButtonStyle(quiet:true))
-            } else {
-                if clients.count > 1 { Spacer() }
-                Button("Link folder…") { links.link(project,kind) }.buttonStyle(AgentButtonStyle())
-                    .disabled(checks[kind] != .verified || ProjectProvider.selected(project.id) == nil ||
-                              !ProjectMCP.enabled(project.id,kind) || journal.warning != nil)
-            }
-        }.frame(minHeight:30)
+        }
     }
 
     private func clientRow(_ kind: InvestigationClient.Kind) -> some View {

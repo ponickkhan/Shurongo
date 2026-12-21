@@ -1,14 +1,18 @@
-# Shurongo Beta 14
+# Shurongo Beta 15
 
-**0.1.1-beta.14** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.15** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- Monitor CPU, RAM, disk, network and processes on Linux over SSH. No server installation is needed.
-- In Agents, ask Codex or Claude Code for a fresh reading under your project rules. Follow up in separate tabs and save chats encrypted on your Mac.
-- Press ⌘K to find a snippet, fill in variables and preview the command and server. Insert it at the prompt and press Return to run.
+- Get Started opens once in an empty workspace. Add a server or import a draft from SSH config, check the destination and try a read-only question. Reopen the guide from Help.
+- Link your chat folder in Agents → MCP settings. Open Terminal there and start Codex or Claude Code. Agents now shows where to start a saved tunnel manually.
+- Usage & Privacy lets you keep a report locally or opt into automatic reporting through Firebase. Reporting starts off. Shurongo works fully either way.
+
+## Try the pilot
+
+Try one test server and one question. If you want to help measure the first session, choose **Shurongo → Usage & Privacy → Start & share automatically** before connecting. You can inspect the reported fields or choose **Stop & clear**. Reports contain your opt-in day, SSH login and Agents milestones and return visits around days 7 and 30. A separate anonymous login links updates. Google receives your IP address. Previously sent reports may remain. See the [privacy guide](https://ponickkhan.github.io/Shurongo/privacy.html).
 
 ## Using Agents
 
@@ -24,7 +28,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 ## Before updating
 
-Coming from Beta 13? Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
+Coming from Beta 14? Finish transfers, save edits, close sessions and stop tunnels. If you tested a separate preview, unlink its chat folders before linking them in this app. Review host environments before granting agent access. Revoking access stops further calls and cannot undo work already sent.
 
 Choose **Shurongo → Check for Updates** or quit and run `brew upgrade --greedy-auto-updates --cask ponickkhan/tap/shurongo`.
 
@@ -36,17 +40,17 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.14/Shurongo-0.1.1-beta.14-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.15/Shurongo-0.1.1-beta.15-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.15/Shurongo-0.1.1-beta.15-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.15-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.14-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.15-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.14/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.15/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 

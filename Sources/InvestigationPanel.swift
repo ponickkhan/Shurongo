@@ -189,7 +189,8 @@ struct AgentsPage: View {
             GeometryReader { area in
                 if workflow {
                     HStack(alignment:.top,spacing:20) {
-                        AgentChatView(scope:scope,client:client,blocked:blocked || !enabled || journal.warning != nil || discovery.scanning.contains(item.id),hint:chatHint)
+                        AgentChatView(scope:scope,client:client,blocked:blocked || !enabled || journal.warning != nil || discovery.scanning.contains(item.id),hint:chatHint,
+                            starterHosts:resources.hosts.filter { policy[ResourceBinding(target:$0,action:.server_metrics).tool] != .block })
                         if inspecting && area.size.width>=740 {
                             Divider()
                             ScrollView { inspector }.frame(width:min(345,area.size.width*0.39))
@@ -361,6 +362,11 @@ struct AgentsPage: View {
                 let files = resources.files == 1 ? "1 file connection" : "\(resources.files) file connections"
                 let tunnels = resources.tunnels == 1 ? "1 tunnel" : "\(resources.tunnels) tunnels"
                 Text(files+" · "+tunnels+" · Listed only").foregroundStyle(Ink.quiet).font(.callout)
+                if resources.tunnels > 0 {
+                    Text("Start saved tunnels in Port forwarding. Agents can’t start or stop them.").font(.callout).foregroundStyle(Ink.quiet)
+                    Button("Open Port forwarding") { tabs.selected = "Port forwarding" }
+                        .buttonStyle(AgentButtonStyle(quiet:true))
+                }
             }
         }
     }

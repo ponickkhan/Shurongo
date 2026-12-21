@@ -908,6 +908,53 @@ import CryptoKit
     }
 
     @MainActor static func main() throws {
+        let domain = "shurongo.starter."+UUID().uuidString
+        let fresh = UserDefaults(suiteName:domain)!
+        defer { fresh.removePersistentDomain(forName:domain) }
+        precondition(StarterGuide.claimFirstVisit(defaults:fresh,hasProjects:false))
+        precondition(!StarterGuide.claimFirstVisit(defaults:fresh,hasProjects:false))
+        fresh.removePersistentDomain(forName:domain)
+        fresh.set(Data(),forKey:"savedHosts.v1")
+        precondition(!StarterGuide.claimFirstVisit(defaults:fresh,hasProjects:false))
+        fresh.removePersistentDomain(forName:domain)
+        precondition(!StarterGuide.claimFirstVisit(defaults:fresh,hasProjects:true))
+        print("PASS onboarding only once in empty workspaces")
+        let chatRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let linkedURL = chatRoot.appendingPathComponent("Project with spaces")
+        let nested = linkedURL.appendingPathComponent("Sources")
+        try FileManager.default.createDirectory(at:nested,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:chatRoot) }
+        let savedLink = try ChatLink(project:UUID(),url:linkedURL)
+        precondition(savedLink.matches(linkedURL) && !savedLink.matches(nested))
+        try FileManager.default.moveItem(at:linkedURL,to:chatRoot.appendingPathComponent("moved"))
+        try FileManager.default.createDirectory(at:linkedURL,withIntermediateDirectories:false)
+        precondition(!savedLink.matches(linkedURL))
+        print("PASS linked chat folder identity, subfolder and replacement protection")
+        let imported = SSHStarter.drafts("""
+        Host staging
+            HostName app.example.test
+            User dev
+            Port 2200
+            IdentityFile ~/.ssh/unused
+        Host *
+            HostName ignored.example.test
+        Host jump
+            HostName other.example.test
+            ProxyJump ignored
+        Host local
+            HostName hidden.example.test
+            LocalCommand echo ignore
+        Host invalid
+            HostName %h
+        Host multi another
+            HostName ignored.example.test
+        Match exec "ignored"
+            HostName ignored.example.test
+        """)
+        precondition(imported.count == 1 && imported[0].address == "dev@app.example.test" && imported[0].port == "2200")
+        precondition(imported[0].identityID == nil && imported[0].environment == nil && imported[0].keyPath == nil)
+        print("PASS simple SSH draft import never copies commands, keys or environment permissions")
+
         if try RecoverySmoke.placementChild() { return }
         #if OLONGHON_WORKSPACE
         try checkSnippets()

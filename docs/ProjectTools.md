@@ -209,6 +209,17 @@ Projects from earlier previews keep clients with a saved rule, explicit access s
 2. Reconnect MCP in your client or restart it once from the linked folder and resume your conversation. The link applies to every local chat started there by that client. A subfolder, a separate worktree or a replacement directory gets no access through this link.
 3. With a disposable host enabled, close the project window and ask “Use Shurongo to check uptime on development.” Set Host uptime to Ask, reconnect MCP and repeat to see the approval on your Mac.
 
+### Use a PhpStorm terminal
+
+In PhpStorm, open the **Terminal** tab in the same folder you linked in Shurongo. Check the directory with `pwd`. Start `codex` or `claude` there and enter `/mcp`. Look for `shurongo`. You can also choose **Open Terminal** next to the linked folder in Shurongo. It opens a Terminal window there and leaves the command to you.
+
+Ask “Which Shurongo tools can you see? Do not run any actions.” For a first read, ask “Use only Shurongo to check uptime on development. If unavailable, stop.” Check **Activity log → Agents** for the request. If you see no tools, check the folder, agent switch and Access settings, then restart that client from the linked folder. If you moved the app, unlink it and link again from Applications.
+
+The built-in PhpStorm AI Assistant chat and its generic MCP connection are separate. Shurongo checks the direct parent process for a signed local Codex or Claude Code client. An IDE session works only if the signed client starts Shurongo directly with the linked directory and the same registration. Use the terminal steps above when the IDE uses its own agent or profile.
+
+Saved port forwards are manual. Choose **Open Port forwarding** in Agents or **Port forwarding** in the sidebar and start the saved tunnel. MCP offers policy-controlled SSH actions and supported PostgreSQL operations. It provides neither an unrestricted SSH shell nor a database connection to the IDE. A direct database client connecting through a tunnel has its own permissions.
+
+
 The link adds one local MCP entry to the chosen client's default user settings, named `shurongo` (`shurongo_preview` for the preview). The client starts a helper from the app on demand. No daemon or separate Olonghon installation is required. Each project can link one folder per client. Unlink before moving the app. Shurongo refuses to replace an unrelated registration with the same name.
 
 **Allow** bypasses the routine prompt. The change policy or a stricter inherited rule can still require review. **Ask** opens a native dialog on the Mac. **Block** hides the tool. The client can still ask for its own approval. In the Shurongo composer, Codex hands off approval of the reserved project_action tool to Shurongo for that run. An independently launched noninteractive Codex client may refuse the action if it cannot show its own prompt. The location comes from the local client's working directory at connection time. The signed client and folder identify the project, not an individual person or conversation.

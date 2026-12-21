@@ -6,6 +6,7 @@ struct AgentChatView:View {
     let client: InvestigationClient.Kind
     let blocked:Bool
     let hint:String
+    let starterHosts:[ResourceHost]
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject private var chats=AgentChats.shared
     @ObservedObject private var model=WorkspaceInvestigation.shared
@@ -156,8 +157,24 @@ struct AgentChatView:View {
         let recent=chats.history(scope).filter { !$0.turns.isEmpty }.prefix(3)
         return VStack(alignment:.leading,spacing:6){
             Text("Ask "+scope.client).font(.title2.weight(.semibold))
-            Text("Try “What’s using CPU and RAM on staging?” Open Monitor for live graphs or Access for permissions.")
-                .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            if starterHosts.isEmpty {
+                Text("Open Access to check permissions. Open Monitor for live graphs.")
+                    .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+            } else if let chat = current, (chats.drafts[chat.id] ?? "").isEmpty {
+                Text("Draft a read-only question about a Linux server. Review it before sending.")
+                    .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+                Menu {
+                    ForEach(starterHosts) { server in
+                        Button(server.host.title + " · " + server.env.rawValue) {
+                            guard chats.drafts[chat.id,default:""].isEmpty,
+                                  ResourceCatalog.load(scope.project).hosts.contains(server) else { return }
+                            chats.drafts[chat.id] = "Check "+server.env.rawValue+" using only server_metrics on "+server.alias+" once. Which processes are using the most CPU and memory? Make no changes."
+                        }
+                    }
+                } label: {
+                    Label("Draft a server health question",systemImage:"waveform.path.ecg")
+                }.fixedSize().disabled(blocked).padding(.top,6)
+            }
             if !recent.isEmpty {
                 HStack {
                     Text("Continue a chat").fontWeight(.semibold)

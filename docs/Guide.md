@@ -6,6 +6,22 @@ Open Shurongo from Applications. If macOS can’t verify the developer and you t
 
 This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
 
+## Get started
+
+An empty workspace shows the guide once. Reopen it from **Help → Get Started** at any time. Add a test server or choose **Import from SSH config**. Import reads simple named Host entries with a literal HostName from the standard SSH config on this Mac. It offers drafts for review. It does not evaluate commands, follow includes or import private keys. Review the destination, user and port, especially if your normal SSH setup relies on other settings.
+
+1. Choose an environment and a non-interactive SSH key. Select **Save & Connect**. Verify the host fingerprint before trusting it.
+2. Return via **Help → Get Started**, choose the saved server, and create a project or open an existing one.
+3. In **Agents**, choose your signed-in client. Open **Access** and review server permissions. Choose **Draft a server health question** and the intended Linux server. Check the draft before sending. Normal project permissions apply.
+
+**Go to Connections** goes straight to Connections. You can use SSH without Agents or a usage report.
+
+## Optional usage report
+
+Open **Shurongo → Usage & Privacy**. Reporting starts off. Choosing **Start local report only** records milestones on this Mac. Use **View exact report** and **Save report** if you want to share a copy. The exported file contains a random receipt, the enrollment day in UTC days since 1970, a format version and yes/no milestones. Choose **Stop & clear** to stop counting and erase the local report. Previously shared copies stay with their recipients.
+
+If a build offers automatic sharing, it shows the destination first. With Firebase, **Start & share automatically** creates a separate anonymous login and sends the join day and milestones as they change. Google receives your IP address. **View Firebase fields** shows what was recorded. Local reports never switch to automatic sharing. See the [measurement guide](Pilot.md) for exact counting rules.
+
 ## Check a Linux server
 
 In a saved project, open **Monitor**. Confirm the host and environment. Choose the refresh arrow for one reading or **Start live** for a running chart. Select **Memory** to find the largest visible processes by resident memory. Pause to inspect the last reading. Leaving Monitor stops the checks and clears the chart.
@@ -18,7 +34,7 @@ Shurongo includes [Olonghon](https://github.com/ponickkhan/olonghon) to check ag
 
 1. Open a saved project and choose **Agents**. Select the signed-in client you use. Review the environment assigned to each saved SSH host before enabling access.
 2. In **Access → Action permissions**, enable one disposable host. Ask “Use Shurongo to check uptime on development.” Review **Activity log → Agents**.
-3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder.
+3. To continue from an existing chat, choose **MCP settings → Use in existing chats → Link folder…**. Pick the exact folder where the client starts and reconnect MCP. This permission covers that client's chats in that folder. Choose **Open Terminal** or [use the terminal in PhpStorm](ProjectTools.md#use-a-phpstorm-terminal).
 4. For automatic discovery, choose **Environment policy**. Docker logs, diagnostic commands and container changes have separate switches. Prefer limited accounts. Start with Ask on sensitive actions.
 
 If a host is unavailable, [fix the SSH connection](ProjectTools.md#fix-an-unavailable-ssh-connection) directly in **Agents**. You can keep your question in place. Once access is enabled, try “Which processes are using the most memory on this server?” Open another tab to check a service without losing the first conversation.

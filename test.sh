@@ -56,6 +56,9 @@ finally:
 PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
+suite usage-smoke -parse-as-library Sources/Usage.swift Sources/FirebaseUsage.swift Tests/UsageSmoke.swift
+python3 -IB Tests/UsageReceiver.py
+python3 -IB Tests/HomebrewCask.py
 suite signing-policy -suppress-warnings -D SIGNING_POLICY_TEST Tools/SignUpdate.swift
 suite pty-lifecycle -D TESTING "${common[@]}" Tests/PTYLifecycle.swift
 suite folder-smoke -D TESTING "${common[@]}" Tests/FolderSmoke.swift
@@ -65,6 +68,7 @@ suite search-smoke -parse-as-library Sources/SessionSearch.swift Sources/Termina
 if command -v node >/dev/null; then
   node Tests/SessionSearch.js
   node Tests/TerminalViewport.js
+  node Tests/PilotDashboard.js
 else
   echo 'SKIP terminal renderer tests (Node.js is required for these fixtures)'
 fi

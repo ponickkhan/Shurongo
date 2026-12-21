@@ -113,13 +113,28 @@ enum ChatRegistration {
     static let shared = ChatLinks()
     @Published var busy = false
     @Published var message:String?
+    func openTerminal(_ link:ChatLink,_ kind:InvestigationClient.Kind) {
+        let url = URL(fileURLWithPath:link.folder,isDirectory:true)
+        guard link.matches(url), (try? ChatLink.all(kind))?.contains(link) == true else {
+            message = "This folder moved or was replaced. Choose the folder again."
+            return
+        }
+        // Hand Terminal a directory only. Never interpolate a path into a shell command.
+        let terminal = URL(fileURLWithPath:"/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.open([url],withApplicationAt:terminal,configuration:.init()) { _,error in
+            Task { @MainActor in
+                self.message = error == nil ? "Run "+kind.rawValue+" in the new Terminal window. Enter /mcp to check for shurongo." :
+                    "Open the linked folder in Terminal, then run "+kind.rawValue+"."
+            }
+        }
+    }
     func link(_ project:Project,_ kind:InvestigationClient.Kind) {
         guard !busy else { return }
         let choose = NSOpenPanel()
         choose.canChooseFiles = false
         choose.canChooseDirectories = true
         choose.prompt = "Select folder"
-        choose.message = "Where do you start \(kind.title) chats for \(project.name)?"
+        choose.message = "Choose the exact folder where you run \(kind.title). For PhpStorm, choose the project root opened in its Terminal."
         guard choose.runModal() == .OK, let url = choose.url,
               let link = try? ChatLink(project:project.id,url:url) else { return }
         guard let existing = try? ChatLink.all(kind), !existing.contains(where:{ $0.folder == link.folder && $0.project != project.id }) else {
@@ -158,7 +173,7 @@ enum ChatRegistration {
                     if link != nil { try ChatLink.save(next.filter { $0.project != id },kind) }
                     throw LabError.invalid
                 }
-                message = link == nil ? "Folder access removed." : "Linked. Reconnect MCP or restart \(kind.title) once in that folder."
+                message = link == nil ? "Folder access removed." : "Linked. Run \(kind.rawValue) in this folder or reconnect your chat. Check /mcp for shurongo."
             } catch {
                 message = link == nil ? "Check the saved link and client settings. Cleanup failed." : "Couldn’t register this app. Check the client installation and any existing \(ChatRegistration.name) entry."
             }

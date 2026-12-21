@@ -123,7 +123,10 @@ private struct InvestigationAudit: Decodable {
         sessions[id]=child
         observersByChat[id]=child.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         child.start(client,in:tabs,includeAsk:true,operation:.workflow,question:request)
-        if child.lastQuestion != nil { chats.drafts[id]=nil }
+        if child.lastQuestion != nil {
+            chats.drafts[id]=nil
+            Usage.shared.observe(.agentSubmitted)
+        }
         if !child.busy { sessions[id]=nil; observersByChat[id]=nil }
     }
     private init(chatID:UUID?=nil) {
@@ -652,6 +655,9 @@ private struct InvestigationAudit: Decodable {
             store.observersByChat[chatID]=nil
             store.sessions[chatID]=nil
             AgentChats.shared.finish(chatID,AgentTurn(question:lastQuestion,answer:answer,record:row))
+            if workflow && outcome == "Completed" && count > 0 && closed == true {
+                Usage.shared.observe(.agentCompleted)
+            }
         }
         state = outcome
         expires = nil

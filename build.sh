@@ -97,8 +97,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.14</string>
-<key>CFBundleVersion</key><string>16</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.15</string>
+<key>CFBundleVersion</key><string>17</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -112,6 +112,9 @@ if [[ -n ${SHURONGO_UPDATE_PUBLIC_KEY:-} ]]; then
 fi
 mkdir -p "$app/Resources/en.lproj"
 printf '%s\n' '"CFBundleDisplayName" = "Shurongo";' '"CFBundleName" = "Shurongo";' > "$app/Resources/en.lproj/InfoPlist.strings"
+if [[ -n ${SHURONGO_USAGE_URL:-} ]]; then
+  plutil -insert ShurongoUsageURL -string "$SHURONGO_USAGE_URL" "$app/Info.plist"
+fi
 python3 scripts/firebase_config.py "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then

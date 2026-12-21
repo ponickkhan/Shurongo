@@ -2,6 +2,8 @@
 
 Review the [Beta 14 checks](Beta14-Validation.md), [Beta 12 checklist](Beta12-Validation.md) and [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
+For Beta 15 use the reviewed Apple client plist and set `SHURONGO_FIREBASE_USAGE=1` when publishing the pilot build. Leave `SHURONGO_USAGE_URL` unset. This enables the option to share, and each user must still opt in. See the [pilot guide](Pilot.md) before changing the reporting destination or rules.
+
 Use the same command for every beta from a clean macOS release checkout.
 
 ~~~sh
@@ -44,7 +46,8 @@ A user coming from Beta 12 must first install a release containing the new updat
 
 Edit the [cask template](../scripts/homebrew/Casks/shurongo.rb) and [tap README](../scripts/homebrew/README.md) together. The publisher fills in the release version, universal ZIP SHA-256 and release notes link after verifying the assets. A DMG has a different checksum.
 
-- Omit `auto_updates true` while beta tags share the same short app version. Homebrew 7 compared 0.1.1 to 0.1.1-beta.13 and skipped an explicit upgrade from Beta 12, even with the greedy option. Beta 12 still runs that command. Run `brew upgrade --dry-run --cask ponickkhan/tap/shurongo` on the previous beta and check that both versions appear. Verify the new tag in About after restarting. Shurongo’s direct updater uses its signed release independently of this setting.
+- Keep `auto_updates true`. The cask version pairs `CFBundleShortVersionString` with `CFBundleVersion` from the verified ZIP. Increase the numeric build for every release, including betas with the same short version. For example, Beta 14 has version `0.1.1,16` and the ZIP URL still uses `v0.1.1-beta.14`.
+- On a Mac with an older build, preview the explicit upgrade with `brew upgrade --dry-run --cask ponickkhan/tap/shurongo`. After updating in the app, verify that the same preview offers no upgrade. On Homebrew 7 a regular upgrade check can then refresh the matching receipt. Confirm with `brew list --versions --cask shurongo`. The app and its helper must never depend on that check.
 - Use `depends_on macos: :sonoma` for macOS 14 or later. Homebrew 7 deprecates string comparisons such as `">= :sonoma"` and the `verified:` URL parameter.
 - Remove Ruby `preflight`, `postflight`, `uninstall_preflight` and `uninstall_postflight` blocks. Shurongo needs only the `app` artifact. For other requirements, review the [declarative steps in the Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).
 - Preserve Gatekeeper checks. Explain the macOS Open Anyway flow for verified copies and the ZIP signature check.

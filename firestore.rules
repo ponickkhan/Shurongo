@@ -13,5 +13,37 @@ service cloud.firestore {
         && request.resource.data.encrypted.size() >= 48
         && request.resource.data.encrypted.size() <= 786432;
     }
+
+    // Separate anonymous identity. No client reads, lists or deletes.
+    match /shurongoPilotV1/{uid} {
+      function participant() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'anonymous';
+      }
+      // A milestone, if present, contains the UTC enrollment day (not
+      // its event date). This permits private single-index aggregate counts.
+      function milestone(d, name, delay) {
+        return !(name in d) || (d[name] is int && d[name] == d.joined
+          && (d.joined + delay) * 86400000 <= request.time.toMillis());
+      }
+      function valid(d) {
+        return d.keys().hasOnly(['joined','connected','triedAgents','agentResult','both',
+                                  'day7','week7','day30','week30'])
+          && d.joined is int && d.joined >= 0
+          && d.joined * 86400000 <= request.time.toMillis()
+          && milestone(d,'connected',0) && milestone(d,'triedAgents',0)
+          && milestone(d,'agentResult',0) && milestone(d,'both',0)
+          && milestone(d,'day7',7) && milestone(d,'week7',7)
+          && milestone(d,'day30',30) && milestone(d,'week30',30)
+          && (!('agentResult' in d) || 'triedAgents' in d)
+          && (('both' in d) == ('connected' in d && 'triedAgents' in d))
+          && (!('day7' in d) || 'week7' in d)
+          && (!('day30' in d) || 'week30' in d);
+      }
+      allow create: if participant() && valid(request.resource.data);
+      allow update: if participant() && valid(request.resource.data)
+        && request.resource.data.diff(resource.data).changedKeys().size() == 0
+        && request.resource.data.diff(resource.data).removedKeys().size() == 0;
+    }
   }
 }

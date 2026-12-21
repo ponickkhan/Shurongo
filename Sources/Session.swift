@@ -197,6 +197,7 @@ private final class TerminalWebView: WKWebView {
             if let host {
                 ConnectionArrangement.record(host.id)
                 ActivityLog.shared.record(.ssh,"Connected",host.logTarget,.success)
+                Usage.shared.observe(.sshAuthenticated)
             }
             probe?.start()
         }

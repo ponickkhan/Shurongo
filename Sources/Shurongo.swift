@@ -27,6 +27,8 @@ struct Shurongo: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width:1200,height:740)
         .commands { WorkspaceCommands() }
+        Window("Usage & Privacy",id:"usage") { UsageSettings() }
+            .windowResizability(.contentSize)
         Window("Terminal Settings",id:"terminal-settings") { TerminalSettings() }
             .windowResizability(.contentSize)
         Window("About Shurongo",id:"about") { AboutPanel() }

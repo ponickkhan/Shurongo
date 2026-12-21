@@ -20,7 +20,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.14 ~/Downloads/Shurongo-0.1.1-beta.14-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.15 ~/Downloads/Shurongo-0.1.1-beta.15-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.
@@ -39,9 +39,15 @@ The bell in the forwarding panel controls optional macOS notifications. Banners 
 
 Find across sessions and Follow read normal terminal buffers in the current workspace. Switching projects keeps running sessions and their in-memory search state. A search sends the literal query to included local renderers. They return temporary excerpts and line references. These actions do not write to a shell, start another login or store queries and excerpts in Activity, preferences or connection backups. Excerpts can reveal sensitive output from background tabs. Close the panel before sharing your screen. Closing search leaves the original scrollback and any shell history intact.
 
+## Optional pilot measurement
+
+Off by default. Enabling the report creates a fresh random identifier in local preferences. It links that enrollment’s updates and is separate from account data and backups. The [pilot guide](docs/Pilot.md) documents the entire payload. There are no host identifiers, machine identifiers, client names, arbitrary event fields, prompts or tool results. Local mode never uploads. If this build includes a receiver, automatic reporting requires separate explicit consent for that exact destination. The receiver and network infrastructure can see the source IP while handling requests. Disable access logs and keep the database and exports private. Clearing the local report stops future uploads but does not recall prior submissions.
+
+In Firebase pilot builds, automatic reporting uses an independent anonymous login and the shurongoPilotV1 collection. Google can see IP addresses and write timestamps. Rules restrict client writes to the owner’s cumulative milestones and deny client reads. The private maintainer tool uses Google Cloud access to query counts only. An opted-in app can retry an unsent report when it returns to the foreground.
+
 ## Optional accounts and backups
 
-Shurongo sends no account requests on launch. Google sign-in uses a regular system browser session, a random state and PKCE. The browser can reuse its Google login. Signing out of Shurongo leaves the browser session intact. Email sign-in sends credentials to Firebase Authentication over HTTPS. Firebase processes account identity, email and login metadata. By default, session tokens stay in memory until sign-out or quit. If you opt into **Stay signed in on this Mac**, the Firebase refresh token is stored in this Mac’s login Keychain. Opening Account uses it to renew the session. Sign out to remove it. Connection templates are local preferences and can contain server details and SSH key references. They exclude passwords and S3 access keys. There is no analytics SDK. The Firebase Apple client configuration is public and cannot replace server-side access controls.
+Shurongo sends no personal account requests on launch. Google sign-in uses a regular system browser session, a random state and PKCE. The browser can reuse its Google login. Signing out of Shurongo leaves the browser session intact. Email sign-in sends credentials to Firebase Authentication over HTTPS. Firebase processes account identity, email and login metadata. By default, session tokens stay in memory until sign-out or quit. If you opt into **Stay signed in on this Mac**, the Firebase refresh token is stored in this Mac’s login Keychain. Opening Account uses it to renew the session. Sign out to remove it. Connection templates are local preferences and can contain server details and SSH key references. They exclude passwords and S3 access keys. There is no analytics SDK. The Firebase Apple client configuration is public and cannot replace server-side access controls.
 
 Connections and Port forwarding keep local usage counts and last successful connection times by ID. These preferences are separate from Activity and excluded from connection backups. Turn off **Remember usage on this Mac** in each sort menu to clear and disable that history. Manual ordering stores only item IDs.
 
