@@ -133,7 +133,13 @@ import CryptoKit
         precondition(same == nil)
         let releaseNotes = try String(contentsOfFile:"BETA.md",encoding:.utf8)
         let highlights = ReleaseVersion.highlights(releaseNotes)
-        precondition(!highlights.isEmpty && highlights.joined().contains("Agents"))
+        // The website feed contains just the What’s new section, without its heading.
+        let sections = releaseNotes.components(separatedBy:"## What’s new")
+        precondition(sections.count == 2)
+        let feedNotes = sections[1].components(separatedBy:"\n## ")[0]
+        precondition(!highlights.isEmpty && highlights == ReleaseVersion.highlights(feedNotes))
+        let example = "# Beta\n## What’s new\n- **Agents** checks\n- Signed updates\n## Install\n- Download"
+        precondition(ReleaseVersion.highlights(example) == ["Agents checks", "Signed updates"])
         print("PASS Beta 10 discovers Beta 12 directly and Beta 12 does not offer itself")
         print("PASS Beta 9.1 recognizes the Beta 10 fixture without contacting GitHub")
         print("PASS Beta 9 discovers the Beta 9.1 security update")
