@@ -8,6 +8,8 @@ import Darwin
         #if OLONGHON_WORKSPACE
         if ChatHost.startIfRequested() { return }
         #endif
+        // A Dock click during extraction must not reopen the outgoing UI.
+        guard !UpdateHandoff.replacing(Bundle.main.bundleURL) else { return }
         Shurongo.main()
     }
 }

@@ -17,6 +17,11 @@ jobs:
           persist-credentials: false
       - name: Verify source allowlist and tracked content
         run: python3 scripts/audit.py --staged .
+      - name: Verify native in-app update and single relaunch without Homebrew
+        timeout-minutes: 5
+        run: |
+          test "$(uname -m)" = "${{ matrix.runner == 'macos-15-intel' && 'x86_64' || 'arm64' }}"
+          python3 -I Tests/UpdateIntegration.py
       - name: Run offline smoke tests
         run: bash test.sh
       - name: Set up Go for the bundled croc helper

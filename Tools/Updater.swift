@@ -44,9 +44,19 @@ import Darwin
                 guard kill(pid,0) == -1 && errno == ESRCH else { throw UpgradeError("Shurongo is still open. No update was installed.") }
                 try await SignedAppUpdate.install(app:app,folder:folder,current:current,target:target,key:key,signature:signature) {
                     title.stringValue = "Reopening Shurongo…"
-                    _ = try await NSWorkspace.shared.openApplication(at:app,configuration:.init())
+                    // Never activate a preview or an old instance with the same bundle ID.
+                    let configuration = NSWorkspace.OpenConfiguration()
+                    configuration.createsNewApplicationInstance = true
+                    configuration.allowsRunningApplicationSubstitution = false
+                    let launched = try await NSWorkspace.shared.openApplication(at:app,configuration:configuration)
+                    guard launched.processIdentifier != pid, !launched.isTerminated,
+                          launched.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path else {
+                        throw UpgradeError("The updated copy of Shurongo did not open.")
+                    }
                 }
             } catch {
+                // Release the outgoing directory before offering to reopen a restored app.
+                try? FileHandle.standardInput.close()
                 let alert = NSAlert()
                 alert.messageText = "Couldn’t finish the update"
                 alert.informativeText = error.localizedDescription
