@@ -20,7 +20,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.15 ~/Downloads/Shurongo-0.1.1-beta.15-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.16 ~/Downloads/Shurongo-0.1.1-beta.16-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.

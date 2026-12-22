@@ -1,6 +1,6 @@
 # Shurongo for Homebrew
 
-This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Website](https://ponickkhan.github.io/Shurongo/) · [Guide](https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md) · [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.15)
+This tap distributes [Shurongo](https://github.com/ponickkhan/Shurongo), a native SSH, SFTP and Amazon S3 client for macOS 14 or later. [Website](https://ponickkhan.github.io/Shurongo/) · [Guide](https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md) · [Release notes](https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.16)
 
 ## Install
 
@@ -24,7 +24,7 @@ Choose **Shurongo → Check for Updates** and then **Update Now**. Shurongo veri
 
 If Beta 12 restarts without updating, quit Shurongo, run `brew update` to fetch the corrected tap, then run `brew upgrade --cask ponickkhan/tap/shurongo`. Starting with Beta 13, the in-app updater works independently of Homebrew.
 
-Homebrew lists the app version and build together. For example, `0.1.1,17` means Beta 15. **About Shurongo** shows the release name.
+Homebrew lists the app version and build together. For example, `0.1.1,18` means Beta 16. **About Shurongo** shows the release name.
 
 After an in-app update, Homebrew may still list the previous receipt until its next upgrade check. With Homebrew 7 and the current tap, `brew upgrade --cask ponickkhan/tap/shurongo` refreshes a matching installation without downloading the app again. If the tap has a newer build, that command upgrades the app. Use `--dry-run` first to preview the result without updating the receipt.
 

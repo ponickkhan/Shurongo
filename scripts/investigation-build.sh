@@ -32,7 +32,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.shurongo.beta11.$name</string>
 <key>CFBundleExecutable</key><string>Shurongo</string>
-<key>CFBundleName</key><string>Shurongo Beta 15 Lab</string>
+<key>CFBundleName</key><string>Shurongo Beta 16 Lab</string>
 <key>CFBundleIconFile</key><string>Shurongo.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
