@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.15",
-      "notes": "- Get Started opens once in an empty workspace. Add a server or import a draft from SSH config, check the destination and try a read-only question. Reopen the guide from Help.\n- Link your chat folder in Agents → MCP settings. Open Terminal there and start Codex or Claude Code. Agents now shows where to start a saved tunnel manually.\n- Usage & Privacy lets you keep a report locally or opt into automatic reporting through Firebase. Reporting starts off. Shurongo works fully either way.",
-      "bytes": 34956338
+      "tag": "v0.1.1-beta.16",
+      "notes": "- Install & Restart now prevents the outgoing copy from opening again during replacement. Shurongo reopens the updated app even when another copy is running.\n- Homebrew can identify the installed build after an in-app update. Shurongo checks for and installs signed updates without running Homebrew or calling the GitHub API.",
+      "bytes": 34961661
     }
   ]
 }
