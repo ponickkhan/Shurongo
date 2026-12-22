@@ -70,9 +70,16 @@ import WebKit
                             "removes":[Int](),"snapshot":true,"done":true],from:b)
             search.move(1)
             precondition(!search.acceptsKeys(a) && !search.acceptsKeys(b))
+            let beforeJump = b.web.commands.count
             search.jump(search.results[0])
             precondition(!search.acceptsKeys(a) && search.acceptsKeys(b))
-            try await Task.sleep(for:.milliseconds(70))
+            // The controller sends "jump" only after the target accepts focus.
+            // Wait for this orientation's command even on a busy Mac.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !b.web.commands.dropFirst(beforeJump).contains("jump") {
+                precondition(!search.expired && ContinuousClock.now < deadline, "Search jump did not complete")
+                try await Task.sleep(for:.milliseconds(10))
+            }
             precondition(window.firstResponder === b.web)
             ping()
             // Reopen without a new DOM focus event, then simulate an old event
