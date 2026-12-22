@@ -35,7 +35,10 @@ class LocalRelease(BaseHTTPRequestHandler):
 
 
 def run(*args, **kwargs):
-    sp.run(args, check=True, timeout=90, **kwargs)
+    # Cold Swift SDK module builds can take over 90s on hosted Intel Macs.
+    # Keep launch probes and other runtime commands on their original deadline.
+    timeout = 240 if args[0] == 'swiftc' else 90
+    sp.run(args, check=True, timeout=timeout, **kwargs)
 
 
 with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), LocalRelease) as server:

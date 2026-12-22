@@ -10,7 +10,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -18,7 +18,7 @@ jobs:
       - name: Verify source allowlist and tracked content
         run: python3 scripts/audit.py --staged .
       - name: Verify native in-app update and single relaunch without Homebrew
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           test "$(uname -m)" = "${{ matrix.runner == 'macos-15-intel' && 'x86_64' || 'arm64' }}"
           python3 -I Tests/UpdateIntegration.py
