@@ -305,6 +305,9 @@ struct SiteRail:View {
                 SidebarIcon(name:icon,selected:on)
                 Text(title).font(.system(size:14,weight:on ? .medium : .regular))
                 Spacer()
+                #if OLONGHON_WORKSPACE
+                if title == "Security" { SecurityBadge(watch:tabs.security) }
+                #endif
                 if title == "Share" { ShareBadge(share:tabs.sharing) }
                 if title == "Files" && tabs.fileTabs.count > 1 {
                     Text(String(tabs.fileTabs.count)).font(.caption).foregroundStyle(Ink.quiet)
@@ -351,6 +354,7 @@ struct SiteRail:View {
                         link("Overview","rectangle.grid.2x2",to:"Project details")
                         #if OLONGHON_WORKSPACE
                         link("Monitor","waveform.path.ecg")
+                        link("Security","checkmark.shield")
                         link("Agents","cpu")
                         #endif
                     }

@@ -519,6 +519,9 @@ struct TerminalView: NSViewRepresentable {
     }
     @Published var searching = false
     let workspaceID = UUID()
+    #if OLONGHON_WORKSPACE
+    var security = SecurityWatch()
+    #endif
     let projectStore:ProjectStore
     init(store:ProjectStore? = nil) {
         projectStore = store ?? .shared

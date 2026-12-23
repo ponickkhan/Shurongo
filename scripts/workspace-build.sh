@@ -29,6 +29,7 @@ cp -X Assets/Shurongo-Midnight.png "$res/Brand.png"
 cp -X Assets/GoogleSignIn{,Dark}@2x.png "$res/"
 cp -X Terminal/Studio/.zshrc "$res/Terminal/Studio/"
 cp -X Terminal/{LICENSE,index.html,search.js,session.js,xterm.css,xterm.js} "$res/Terminal/"
+cp -X Tools/ServerWatch.py "$res/ServerWatch.py"
 cp -X Assets/Olonghon.svg "$res/Olonghon.svg"
 cp -X "$OLONGHON_SOURCE/examples/shurongo-investigation/diagnostics.py" "$res/"
 target="$(uname -m)-apple-macosx14.0"
@@ -44,12 +45,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.shurongo.beta11.$name</string>
 <key>CFBundleExecutable</key><string>Shurongo</string>
-<key>CFBundleName</key><string>Shurongo Beta 16 Preview</string>
+<key>CFBundleName</key><string>Shurongo Beta 17 Preview</string>
 <key>CFBundleIconFile</key><string>Shurongo.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.16-preview</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.17-preview</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST

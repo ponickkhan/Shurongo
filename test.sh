@@ -62,8 +62,10 @@ python3 -IB Tests/HomebrewCask.py
 suite signing-policy -suppress-warnings -D SIGNING_POLICY_TEST Tools/SignUpdate.swift
 suite pty-lifecycle -D TESTING "${common[@]}" Tests/PTYLifecycle.swift
 suite folder-smoke -D TESTING "${common[@]}" Tests/FolderSmoke.swift
-suite project-smoke -D TESTING -D PROJECT_TEST -D OLONGHON_WORKSPACE -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift Tests/RecoverySmoke.swift
+suite project-smoke -D TESTING -D PROJECT_TEST -D OLONGHON_WORKSPACE -parse-as-library -import-objc-header Sources/PTY.h build/PTY-test.o Sources/*.swift Tests/ProjectSmoke.swift Tests/RecoverySmoke.swift Tests/SecuritySmoke.swift Tests/SecurityChannelSmoke.swift Tests/WatchPersistenceSmoke.swift
 python3 -I Tests/MonitorRanking.py
+python3 -IB Tests/SecurityCollector.py
+python3 -IB Tests/ServerWatch.py
 suite search-smoke -parse-as-library Sources/SessionSearch.swift Sources/TerminalMount.swift Tests/SearchWorkspaceSmoke.swift
 if command -v node >/dev/null; then
   node Tests/SessionSearch.js

@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
-APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Resources/ServerWatch.py', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
@@ -101,6 +101,8 @@ def main():
                 require((item.external_attr >> 16) & 0o170000 != 0o120000, 'symlink')
                 data = archive.read(item)
                 check(item.filename,data)
+                if item.filename == BUNDLE+'Resources/ServerWatch.py':
+                    require(data == (ROOT/'Tools/ServerWatch.py').read_bytes(), 'Server watch mismatch')
                 if item.filename == BUNDLE+'Resources/Olonghon-LICENSE':
                     require(data == (ROOT/'ThirdParty/Olonghon/LICENSE').read_bytes(), 'Olonghon license mismatch')
                 if path == args.source_zip:

@@ -204,6 +204,79 @@ protocol SSHDispatchGate: AnyObject {
 }
 extension SessionGate: SSHDispatchGate {}
 
+extension ResourceHost {
+    // Called off the main actor after authorization. Use an explicit identity,
+    // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
+    func runSSH(_ remote:String,input payload:String?,limit:Int,timeout:TimeInterval = 10,watchInput:Data?=nil,gate:SSHDispatchGate,current:()->Bool)throws ->Data {
+        try checkHost(host.address)
+        let path:String
+        if let id = host.identityID { path = try SSHIdentity.resolve(id).path }
+        else if let key = host.keyPath { path = key; _ = try SSHIdentity.digest(key) }
+        else { throw LabError.invalid }
+        let process = Process(),pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath:"/usr/bin/ssh")
+        process.environment = ["PATH":"/usr/bin:/bin","SSH_ASKPASS_REQUIRE":"never","LC_ALL":"C"]
+        var args = ["-F","/dev/null","-T","-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oUpdateHostKeys=no",
+                    "-oForwardAgent=no","-oIdentityAgent=none","-oClearAllForwardings=yes","-oControlPath=none",
+                    "-oConnectTimeout=4","-oNumberOfPasswordPrompts=0","-oPreferredAuthentications=publickey"]
+        #if OLONGHON_DIALOG_TEST || SECURITY_WATCH_LAB
+        guard host.hostname == "127.0.0.1", host.username == "investigator", path.hasSuffix("/identity"),
+              path.contains("/build/chat-test.") else { throw LabError.invalid }
+        let known = URL(fileURLWithPath:path).deletingLastPathComponent().appendingPathComponent("known_hosts").path
+        args += ["-oGlobalKnownHostsFile=/dev/null","-oUserKnownHostsFile=\""+known+"\""]
+        #endif
+        args += try SSHIdentity.fileOptions(path)
+        process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,remote]
+        if let watchInput {
+            // Send the server watch and its destination credentials only on stdin.
+            // A bounded, prefilled local socket avoids temp files and pipe deadlocks.
+            guard payload==nil,gate is MonitorGate,watchInput.count<=98304 else { throw LabError.invalid }
+            var pair=[Int32](repeating:0,count:2)
+            guard socketpair(AF_UNIX,SOCK_STREAM,0,&pair)==0 else { throw LabError.service }
+            let reader=FileHandle(fileDescriptor:pair[0],closeOnDealloc:true)
+            defer { Darwin.close(pair[1]) }
+            var size:Int32=131072
+            guard setsockopt(pair[1],SOL_SOCKET,SO_SNDBUF,&size,socklen_t(MemoryLayout<Int32>.size))==0,
+                  watchInput.withUnsafeBytes({ Darwin.send(pair[1],$0.baseAddress,$0.count,MSG_DONTWAIT) })==watchInput.count
+            else { throw LabError.service }
+            process.standardInput=reader
+        } else if let sql = payload {
+            let input = Pipe()
+            guard sql.utf8.count < 4096 else { throw LabError.invalid }
+            try input.fileHandleForWriting.write(contentsOf:Data(sql.utf8))
+            try input.fileHandleForWriting.close()
+            process.standardInput = input
+        } else { process.standardInput = FileHandle.nullDevice }
+        process.standardError = FileHandle.nullDevice
+        process.standardOutput = pipe
+        let reader = pipe.fileHandleForReading
+        defer { try? reader.close() }
+        let fd = reader.fileDescriptor
+        guard fcntl(fd,F_SETFL,O_NONBLOCK) != -1, current() else { throw LabError.invalid }
+        try gate.dispatch(process)
+        defer { if process.isRunning { process.terminate() } }
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var bytes = Data(), buffer = [UInt8](repeating:0,count:min(16384,limit+1))
+        var eof = false
+        while !eof || process.isRunning {
+            guard gate.live, ProcessInfo.processInfo.systemUptime <= deadline else { throw LabError.service }
+            if !eof {
+                let n = Darwin.read(fd,&buffer,buffer.count)
+                if n > 0 {
+                    guard bytes.count+n <= limit else { throw LabError.service }
+                    bytes.append(contentsOf:buffer.prefix(n))
+                    continue
+                }
+                if n == 0 { eof = true }
+                else if errno != EAGAIN && errno != EINTR { throw LabError.service }
+            }
+            usleep(20_000)
+        }
+        guard process.terminationStatus == 0, current() else { throw LabError.service }
+        return bytes
+    }
+}
+
 struct ResourceBinding:Equatable {
     let target:ResourceHost
     let action:ResourceAction
@@ -308,63 +381,8 @@ struct ResourceBinding:Equatable {
         }
     }
 
-    // Called off the main actor after authorization. Use an explicit identity,
-    // no user SSH configuration, no agent, prompts, multiplexing or forwarding.
     func runSSH(_ remote:String,input payload:String?,limit:Int,timeout:TimeInterval = 10,gate:SSHDispatchGate,current:()->Bool)throws ->Data {
-        let host = target.host
-        try checkHost(host.address)
-        let path:String
-        if let id = host.identityID { path = try SSHIdentity.resolve(id).path }
-        else if let key = host.keyPath { path = key; _ = try SSHIdentity.digest(key) }
-        else { throw LabError.invalid }
-        let process = Process(),pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath:"/usr/bin/ssh")
-        process.environment = ["PATH":"/usr/bin:/bin","SSH_ASKPASS_REQUIRE":"never","LC_ALL":"C"]
-        var args = ["-F","/dev/null","-T","-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oUpdateHostKeys=no",
-                    "-oForwardAgent=no","-oIdentityAgent=none","-oClearAllForwardings=yes","-oControlPath=none",
-                    "-oConnectTimeout=4","-oNumberOfPasswordPrompts=0","-oPreferredAuthentications=publickey"]
-        #if OLONGHON_DIALOG_TEST
-        guard host.hostname == "127.0.0.1", host.username == "investigator", path.hasSuffix("/identity"),
-              path.contains("/build/chat-test.") else { throw LabError.invalid }
-        let known = URL(fileURLWithPath:path).deletingLastPathComponent().appendingPathComponent("known_hosts").path
-        args += ["-oGlobalKnownHostsFile=/dev/null","-oUserKnownHostsFile=\""+known+"\""]
-        #endif
-        args += try SSHIdentity.fileOptions(path)
-        process.arguments = args + ["-p",String(UInt16(host.port) ?? 22),host.address,remote]
-        if let sql = payload {
-            let input = Pipe()
-            guard sql.utf8.count < 4096 else { throw LabError.invalid }
-            try input.fileHandleForWriting.write(contentsOf:Data(sql.utf8))
-            try input.fileHandleForWriting.close()
-            process.standardInput = input
-        } else { process.standardInput = FileHandle.nullDevice }
-        process.standardError = FileHandle.nullDevice
-        process.standardOutput = pipe
-        let reader = pipe.fileHandleForReading
-        defer { try? reader.close() }
-        let fd = reader.fileDescriptor
-        guard fcntl(fd,F_SETFL,O_NONBLOCK) != -1, current() else { throw LabError.invalid }
-        try gate.dispatch(process)
-        defer { if process.isRunning { process.terminate() } }
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var bytes = Data(), buffer = [UInt8](repeating:0,count:min(16384,limit+1))
-        var eof = false
-        while !eof || process.isRunning {
-            guard gate.live, ProcessInfo.processInfo.systemUptime <= deadline else { throw LabError.service }
-            if !eof {
-                let n = Darwin.read(fd,&buffer,buffer.count)
-                if n > 0 {
-                    guard bytes.count+n <= limit else { throw LabError.service }
-                    bytes.append(contentsOf:buffer.prefix(n))
-                    continue
-                }
-                if n == 0 { eof = true }
-                else if errno != EAGAIN && errno != EINTR { throw LabError.service }
-            }
-            usleep(20_000)
-        }
-        guard process.terminationStatus == 0, current() else { throw LabError.service }
-        return bytes
+        try target.runSSH(remote,input:payload,limit:limit,timeout:timeout,gate:gate,current:current)
     }
 
     func execute(_ arguments:String,plan:AgentPlan?,policy:ResourcePolicy,docker:inout DockerSession,gate:SessionGate,current:()->Bool)throws ->String {

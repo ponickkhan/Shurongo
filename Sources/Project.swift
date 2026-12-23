@@ -289,6 +289,14 @@ struct Project:Identifiable,Codable,Equatable {
     func isOpen(_ id:UUID) -> Bool { windows.values.contains(id) }
     func delete(_ id:UUID) throws {
         guard !isOpen(id) else { throw Failure("Close this project in all windows before deleting its saved layout.") }
+        #if OLONGHON_WORKSPACE
+        if ServerWatches.shared.has(id) { throw Failure("Remove Always On and external availability checks in Security first. Deleting a project cannot stop a scheduled check on another server.") }
+        if SecurityBackground.shared.hasWatch(id) { throw Failure("Stop the project’s security watches in the menu bar before deleting it.") }
+        if !unreadable {
+            do { try SecurityChannels.shared.deleteProject(id); try WatchStore.shared.remove(id) }
+            catch { throw Failure("Couldn’t remove watch history or notification settings. Check storage and Keychain access.") }
+        }
+        #endif
         try commit(projects.filter { $0.id != id })
         dismissRecovery(id)
     }

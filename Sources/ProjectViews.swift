@@ -49,6 +49,12 @@ extension Tabs {
     }
 
     func associate(_ project:Project) {
+        #if OLONGHON_WORKSPACE
+        if projectID != project.id {
+            if let old=projectID { SecurityBackground.shared.detach(old,owner:workspaceID,windowClosed:false) }
+            security=SecurityBackground.shared.attach(project.id,owner:workspaceID)
+        }
+        #endif
         projectID = project.id
         projectStore.opened(project.id,in:workspaceID)
         applyOpeningLayout(project)
@@ -354,7 +360,7 @@ struct ProjectsView:View {
             Button("Delete project",role:.destructive) {
                 change { try store.delete(item.id) }
             }
-        } message: { item in Text("Delete “"+item.name+"” from Projects? Your files, connections, tunnel rules and keys will stay in place.") }
+        } message: { item in Text("Delete “"+item.name+"” from Projects? Its watch history, rules, baselines and notification destinations will be removed. Your files, connections, tunnel rules and SSH keys will stay in place.") }
     }
 
     @ViewBuilder private func group(_ title:String,_ items:[Project]) -> some View {

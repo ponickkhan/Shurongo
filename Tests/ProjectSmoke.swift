@@ -908,6 +908,9 @@ import CryptoKit
     }
 
     @MainActor static func main() throws {
+        checkSecurity()
+        try checkSecurityChannels()
+        try checkWatchPersistence()
         let domain = "shurongo.starter."+UUID().uuidString
         let fresh = UserDefaults(suiteName:domain)!
         defer { fresh.removePersistentDomain(forName:domain) }

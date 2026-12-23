@@ -101,6 +101,9 @@ enum TunnelAlertMode:String,CaseIterable {
         let clicked = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         Task { @MainActor in
             defer { complete() }
+            #if OLONGHON_WORKSPACE
+            if clicked,key.hasPrefix("shurongo.security.") { SecurityWatch.open(key); return }
+            #endif
             guard clicked,key.hasPrefix(Self.prefix),let id = UUID(uuidString:String(key.dropFirst(Self.prefix.count))) else { return }
             self.open?(id)
         }

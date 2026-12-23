@@ -62,6 +62,10 @@ struct WorkspaceCommands:Commands {
         }
         CommandGroup(replacing:.appSettings) {
             #if OLONGHON_WORKSPACE
+            Button("Notification Settings…") {
+                SecurityChannels.shared.project=workspace?.projectID
+                openWindow(id:"notification-settings")
+            }
             Button("Project MCP Settings…") { workspace?.showMCPSettings = true }.disabled(workspace?.projectID == nil)
             #endif
             Button("Usage & Privacy…") { openWindow(id:"usage") }
@@ -131,6 +135,7 @@ struct QuickGuide:View {
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Projects","rectangle.3.group","Save related terminals, file locations and tunnels together. From Overview, choose Start workspace to review what to connect. Disconnecting keeps a saved terminal in place. Use ••• beside the project name to edit or close it. Switch projects at the top left to keep work running.")
                 #if OLONGHON_WORKSPACE
+                topic("Security","checkmark.shield","Choose a Linux server and run a read-only check. Always On installs a scheduled watch on the server so it can alert you when your Mac is offline. Mac monitoring continues after you close the window while Shurongo is running and your Mac is awake. Open the menu bar shield to review or stop watches. Open Change history for saved comparisons. Choose Alert rules for SSH failures and usage limits. Enable Record metrics for background history. Use Channels to set up phone alerts or review pending deliveries. No AI client is needed.")
                 topic("Monitor","waveform.path.ecg","Choose a Linux server in your project. Refresh once or start live readings over SSH. Sort processes by CPU or memory. Ask about this server opens a draft in Agents. Sending it requests a separate reading under your project rules.")
                 topic("Agent chats","bubble.left.and.bubble.right","Use + for a separate issue. Choose the clock to search history. Save chat keeps an encrypted copy on this Mac. Temporary chats close when you quit. Check Include history before sending a follow-up.")
                 topic("Agents","person.2","Choose Claude Code or Codex in a project. Review saved SSH hosts under Action permissions. Start with a read such as uptime. Use Allow, Ask or Block for each environment. Olonghon applies these rules to Shurongo tools in linked chats. Results go to your AI provider. Revoke access stops further requests. Review decisions in Activity log.")
@@ -162,7 +167,12 @@ struct QuickGuide:View {
     static var upgradeOnQuit = false
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
     private var systemAppearance:NSKeyValueObservation?
-    func applicationDidFinishLaunching(_ notification:Notification) { TunnelMenu.shared.start() }
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        TunnelMenu.shared.start()
+        #if OLONGHON_WORKSPACE
+        SecurityChannels.shared.resume()
+        #endif
+    }
     func applicationWillFinishLaunching(_ notification:Notification) {
         if Bundle.main.bundleURL.pathExtension == "app" {
             TunnelAlerts.shared.install { id in TunnelMenu.shared.show(id) }
@@ -183,6 +193,7 @@ struct QuickGuide:View {
     func applicationWillTerminate(_ notification:Notification) {
         #if OLONGHON_WORKSPACE
         WorkspaceInvestigation.shared.revoke()
+        SecurityBackground.shared.quit()
         #endif
         ProjectStore.shared.quit()
         TunnelManager.shared.quit()
@@ -200,6 +211,9 @@ struct QuickGuide:View {
         if work.contains(where:{ $0.sharing.active }) { reasons.append("Finish or stop sharing") }
         if work.contains(where:{ $0.sessions.contains { !$0.closed } }) { reasons.append("Close active terminals") }
         if TunnelManager.shared.busy { reasons.append("Stop running tunnels") }
+        #if OLONGHON_WORKSPACE
+        if SecurityBackground.shared.running { reasons.append("Stop security watches in the menu bar") }
+        #endif
         if work.contains(where:{ tabs in
             tabs.filePanes.contains { $0.location.fileLink?.run.phase.active == true }
         }) { reasons.append("Disconnect SFTP in Files") }
@@ -243,12 +257,21 @@ struct QuickGuide:View {
                 return .terminateCancel
             }
         }
-        guard transferring || connected else { return .terminateNow }
+        #if OLONGHON_WORKSPACE
+        let watching=SecurityBackground.shared.running
+        #else
+        let watching=false
+        #endif
+        guard transferring || connected || watching else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit Shurongo?"
         alert.informativeText = transferring
             ? "File transfers will stop at their last saved checkpoint. Review them in Files → Transfers when you reopen Shurongo. Share sessions and terminals will close."
             : "Quitting closes active terminals and tunnels. Running commands may be interrupted."
+        if watching {
+            let message="Mac watches will stop. Always On continues on the server. Close the window instead to keep monitoring from the menu bar."
+            alert.informativeText = connected || transferring ? alert.informativeText+"\n\n"+message : message
+        }
         alert.addButton(withTitle:"Keep Working")
         alert.addButton(withTitle:"Quit")
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }

@@ -1,13 +1,25 @@
-# Shurongo Beta 16
+# Shurongo Beta 17
 
-**0.1.1-beta.16** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.17** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- Install & Restart now prevents the outgoing copy from opening again during replacement. Shurongo reopens the updated app even when another copy is running.
-- Homebrew can identify the installed build after an in-app update. Shurongo checks for and installs signed updates without running Homebrew or calling the GitHub API.
+- **Security Watch** checks Linux sign-ins, account changes and SSH keys. Review changes against a saved reference. No AI account is needed.
+- **Monitor** keeps 30 days of usage history on your Mac. Set alerts when CPU, memory, root disk or network use stays above a threshold.
+- **Always On** can keep checks running on a Linux server when your Mac is offline. **External availability** uses a separate server to detect an SSH outage or a failing website or API.
+- **Phone alerts** support Telegram, ntfy and webhooks. Choose how many failed checks should trigger an alert. If a channel loses a delivery receipt, review it before later availability messages go out on that channel.
+
+## Try it on a test server
+
+Open **Security → Check now** in a saved project. Review the initial account and key readings, then choose **Watch on Mac**. To try phone alerts, open **Channels** and send a test with your phone locked. Check the lock screen before opening the receiving app.
+
+For coverage when the Mac sleeps, choose **Always On** or **External availability**. Both require a Linux account with Python 3.8 or newer and cron. Scheduled checks copy selected notification credentials to the machine that runs them. Remove them there before retiring the connection.
+
+## Timing and coverage
+
+At one-minute intervals, two consecutive failed checks usually detect an outage in one to two minutes. Notifications take additional time. Devices and providers can delay delivery. Verify your setup before relying on it. A server cannot report its own power loss. Choose an observer on a separate network.
 
 ## Try the pilot
 
@@ -29,9 +41,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 Save edits and finish transfers, then close sessions and stop tunnels. Choose **Shurongo → Check for Updates → Update Now** and select **Install & Restart** when ready.
 
-When updating from Beta 15, let the installer reopen Shurongo. The previous version handles this restart. The new relaunch protection applies to updates started from Beta 16 onward.
-
-Homebrew users can check **About Shurongo** for Beta 16 (build 18). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
+Homebrew users can check **About Shurongo** for Beta 17 (build 19). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
 
 ## Install
 
@@ -41,23 +51,23 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.16/Shurongo-0.1.1-beta.16-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.16/Shurongo-0.1.1-beta.16-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.17/Shurongo-0.1.1-beta.17-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.17/Shurongo-0.1.1-beta.17-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.16-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.17-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.16-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.17-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.16/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.17/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
 ## Limits to check before using real data
 
-- Monitor keeps the last 60 readings while the view is open. Only processes visible to the SSH user across both samples are eligible. A brief snapshot cannot establish a sustained trend.
+- The live Monitor chart shows up to 60 readings. History keeps up to 30 days of recorded summaries on your Mac. Only processes visible to the SSH user across both samples are eligible. A brief snapshot cannot establish a sustained trend.
 - Temporary chats disappear when you quit. Review the history included with follow-ups. Never put secrets into saved commands.
 - Verified recovery covers supported transfers between your Mac and SFTP or S3. Keep the original connection and source available. SFTP verification needs read access and may transfer extra data. Multipart uploads need compatible checksum support and may incur storage charges until cleaned up.
 - Discard removes verified partials. Completed files and created directories stay. Uncertain remote placement requires inspection before retrying.

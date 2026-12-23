@@ -78,8 +78,17 @@ Sources/SFTP.swift
 Sources/SSHIdentity.swift
 Sources/SSHRun.swift
 Sources/SearchPanel.swift
+Sources/SecurityBackground.swift
+Sources/SecurityChannels.swift
+Sources/SecurityDelivery.swift
+Sources/SecurityPage.swift
+Sources/SecuritySettings.swift
+Sources/SecuritySnapshot.swift
+Sources/SecurityWatch.swift
 Sources/ServerMetrics.swift
 Sources/ServerMonitor.swift
+Sources/ServerWatch.swift
+Sources/ServerWatchViews.swift
 Sources/Session.swift
 Sources/SessionSearch.swift
 Sources/Share.swift
@@ -109,6 +118,8 @@ Sources/Updates.swift
 Sources/Usage.swift
 Sources/Vault.swift
 Sources/VaultKeychain.swift
+Sources/WatchStore.swift
+Sources/WatchViews.swift
 Sources/WorkspaceCommands.swift
 Sources/WorkspaceInvestigation.swift
 Terminal/LICENSE
@@ -135,9 +146,13 @@ Tests/ProjectSmoke.swift
 Tests/ProjectTools.py
 Tests/RecoverySmoke.swift
 Tests/SearchWorkspaceSmoke.swift
+Tests/SecurityChannelSmoke.swift
+Tests/SecurityCollector.py
+Tests/SecuritySmoke.swift
 Tests/SessionSearch.js
 Tests/ShareRelay.py
 Tests/ShareSmoke.swift
+Tests/ServerWatch.py
 Tests/ShellSmoke.swift
 Tests/SitePreview.swift
 Tests/Smoke.swift
@@ -148,6 +163,7 @@ Tests/UpdateIntegration.py
 Tests/UpdateSmoke.swift
 Tests/UsageReceiver.py
 Tests/UsageSmoke.swift
+Tests/WatchPersistenceSmoke.swift
 ThirdParty/Olonghon/LICENSE
 ThirdParty/Olonghon/README.md
 ThirdParty/Olonghon/cmd/olonghon-mcp/actions.go
@@ -166,6 +182,7 @@ Tools/InvestigationLab/recovery.go
 Tools/InvestigationLab/recovery_test.go
 Tools/InvestigationLab/relay/main.go
 Tools/PilotDashboard.html
+Tools/ServerWatch.py
 Tools/SignUpdate.swift
 Tools/Updater.swift
 Tools/UsageDashboard.command

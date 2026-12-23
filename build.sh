@@ -17,6 +17,7 @@ if [[ ${1:-} == --release ]]; then
 fi
 app="$tmp/Shurongo.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/Terminal"
+cp -X Tools/ServerWatch.py "$app/Resources/ServerWatch.py"
 cp -X Assets/Shurongo-Midnight.icns "$app/Resources/Shurongo.icns"
 cp -X Assets/Shurongo-Midnight.png "$app/Resources/Brand.png"
 cp -X Assets/GoogleSignIn{,Dark}@2x.png "$app/Resources/"
@@ -97,8 +98,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.16</string>
-<key>CFBundleVersion</key><string>18</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.17</string>
+<key>CFBundleVersion</key><string>19</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

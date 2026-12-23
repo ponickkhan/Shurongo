@@ -24,9 +24,23 @@ If a build offers automatic sharing, it shows the destination first. With Fireba
 
 ## Check a Linux server
 
-In a saved project, open **Monitor**. Confirm the host and environment. Choose the refresh arrow for one reading or **Start live** for a running chart. Select **Memory** to find the largest visible processes by resident memory. Pause to inspect the last reading. Leaving Monitor stops the checks and clears the chart.
+In a saved project, open **Monitor**. Confirm the host and environment. Choose the refresh arrow for one reading or **Start live** for a running chart. Select **Memory** to find the largest visible processes by resident memory. Pause to inspect the last reading. Leaving Monitor stops live checks and clears the chart. **History** keeps 30 days of usage summaries on this Mac. Choose **Record in background** to collect readings between visits.
 
 **Ask about this server** opens an editable draft. Sending it asks your chosen agent to request a new snapshot through the project rules. Monitoring itself needs no AI login. [What gets measured and shared](ProjectTools.md#monitor-a-linux-server)
+
+## Choose where checks run
+
+In a saved project, open **Security** and select a Linux server. Start with **Check now**. Review any unavailable checks and confirm the initial account and SSH key references against a trusted record.
+
+| What you need | Choose | Where it runs |
+| --- | --- | --- |
+| Monitor while the window is closed | **Watch on Mac** | Your awake Mac. Use the shield in the menu bar to stop it. |
+| Keep checking security and usage while the Mac is offline | **Always On** | The selected Linux server. It cannot report its own power loss. |
+| Know when a site, API or SSH service goes down | **External availability → Add check** | A second Linux server. Choose one on a separate network. |
+
+Open **Channels** to test Telegram, ntfy or a webhook. Check the receiving device before relying on alerts. Each scheduled check keeps a copy of its channel settings. Reapply changes on the server or observer after editing them on your Mac.
+
+For a website, choose **Website or API** and use the final URL of a read-only health endpoint. With one-minute checks and two consecutive failures, an outage normally takes one to two minutes to detect. Phone delivery adds time. [Set up checks and review pending alerts](ProjectTools.md#watch-server-security)
 
 ## Use a project from Claude Code or Codex
 

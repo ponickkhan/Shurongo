@@ -14,13 +14,103 @@ Use **Setup help** beside your chosen agent in Agents or MCP settings. Follow th
 
 Add a saved SSH terminal to a project as described below. Open **Monitor** or search for it with **⌘K**. Pick a server and choose **Start live** or the refresh icon for one reading. No AI client is required. Monitoring uses a noninteractive SSH key and a previously trusted host key. It expects a Linux shell with procfs, awk, getconf, df and sleep. No remote agent, database or sudo is required.
 
-- The display retains up to 60 readings in memory. Switching servers or leaving the page clears them and stops the checks. Pause retains the last readings. Failed checks back off and stop after three failures.
+- **Live** shows the latest 60 readings. Pause keeps them visible. Switching servers or leaving Monitor clears this live buffer and stops foreground sampling. Three failed reads stop it too. A separately started background watch continues.
+- **History** shows CPU, RAM, root disk and combined network traffic over 1 hour, 24 hours, 7 days or 30 days. Hover to see the average and peak in a time interval. Blank areas have no readings. A manual reading contributes to history. The local database keeps minute summaries for 30 days and excludes process names and IDs.
+- For background sampling choose **Record in background** and confirm, or turn on **Record metrics** before starting a watch in Security. Each interval adds a second read-only SSH session. The background watch handles usage alerts while both views are active.
+- In **Alert rules** turn on individual metrics, set limits and choose a duration from 1 to 60 minutes. Network limits use incoming plus outgoing MiB/s. Shurongo checks the sampled values, so short spikes between readings may go unseen. A gap breaks the pending timer. The first reading spanning the chosen duration triggers one alert. A reading below the limit triggers one recovery. Choose a polling interval shorter than the duration for finer timing. Starting a new watch or changing the rules restarts evaluation. A one-time read saves data without sending alerts.
 - Each sample measures roughly one second of activity. CPU excludes idle and I/O wait. RAM is total minus available memory. Disk figures cover the root filesystem. Network rates sum non-loopback interfaces and may count traffic more than once on hosts with virtual interfaces. A container can expose host counters.
 - The table includes the six largest resident memory users and up to six other processes with the highest CPU usage. This keeps both top six lists visible within a single 12-row snapshot. Processes must be visible across both samples. Select CPU or Memory to sort the rows. A process using two cores can reach 200%. Shared memory can appear in more than one process. Process names are shortened and sanitized. Command lines and environment variables are excluded.
 
 For an agent check, enable the host under **Agents → Access**. The **Server metrics** rule defaults to **Ask** and respects a stricter root disk rule. From Monitor, **Ask about this server** prepares an editable question for the selected provider. Or ask directly in Agents, “Check CPU, RAM, root disk, network and the busiest processes on staging. Make no changes.”
 
 The agent requests a fresh reading through `server_metrics`. The provider receives the authorized snapshot, including process names and IDs. The local graphs and past readings stay on your Mac. Changing servers or stopping the manual monitor does not revoke an agent request. Use **Revoke access** in Agents to stop an active request.
+
+## Watch server security
+
+Open **Security** in a saved project or press **⌘K** and search for Security. Choose a Linux server and verify its address and environment. **Check now** runs once. **Watch on Mac** checks immediately and repeats every 1, 5 or 10 minutes. Choose another server to watch more than one. The menu marks active watches. **Stop watching** stops the selected server. Mac checks use SSH and require no remote installation, AI client or sudo. For checks while this Mac is offline, see **Always On** below.
+
+The check uses the same trusted, noninteractive SSH connection as Monitor. Each poll opens an SSH session, which the server may log. The fixed checks use the current SSH user’s access and record no remote configuration changes.
+
+| Check | When to review |
+| --- | --- |
+| Failed SSH sign-ins | Five matching OpenSSH failures in ten minutes by default. Set the count from 1 to 500 in **Alert rules**. Check for unexpected activity or a misconfigured client. |
+| Root SSH sign-ins | Any matching successful root login in that window. Use a non-root connection to avoid counting the watcher itself. |
+| Local privileges | Any local account besides root with UID 0. Confirm whether that access is intended. |
+| Password file | Group write or public access on /etc/shadow. Only the mode is inspected. |
+| Accounts and SSH keys | A changed /etc/passwd or a change to the signed-in account’s ~/.ssh/authorized_keys, including creation or removal. Check the change independently before accepting a new reference. |
+
+The first readable fingerprint becomes the comparison point. Verify that initial state independently. Shurongo saves fingerprints, rules and history on this Mac for each project, server and saved connection. The comparison survives a restart. Changing the connection can start a separate history. An unreadable file leaves its previous reference intact. After checking a change independently, choose **Review reference changes** to accept the latest readings. **Change history** lists up to 100 recent events from the past 30 days, including first readings and accepted changes. Saved references and rules remain until the project is deleted. Checks cover the standard local paths only. Fingerprints use sha256sum on regular files up to 1 MiB. SSH checks sample up to 501 recent sshd, sshd-session and sshd-auth messages from the systemd journal. A limited sample can miss events. An empty journal selection counts as unavailable. **Unavailable** means Shurongo can’t give a complete result. A failed connection leaves any earlier reading marked out of date.
+
+Turn on **Notify on this Mac** to receive a generic macOS notification when a watched server has a new finding or loses coverage. This setting applies to all watches in the project, including while its window is closed. Alerts omit addresses, usernames and key data. During a running session, a repeated finding triggers once until it clears or you accept a reference change. On relaunch, a new check can report an unresolved finding again. When Activity logging is enabled, look under **SSH** for starts, stops, findings and reference changes. Raw logs, account lists and key contents stay on the server.
+
+**Closing the window keeps active watches running.** Use the shield in the Mac menu bar to reopen the selected server in Security or stop it directly. Opening the same project in another window shares the current watch and its reference readings. One-time checks end when their last window closes. Other workspace resources follow their own close settings.
+
+**Close project** in the last window for that project to stop its Mac watches, or quit Shurongo to stop Mac monitoring. Mac watches do not automatically restart at login or on relaunch. Sleep, network interruptions and time between checks can leave gaps. Failed reads retry with increasing delays up to ten minutes. A changed connection stops its watch. Start a new watch after relaunch to continue checking.
+
+### Keep checking when the Mac is offline
+
+**Always On** runs the checks and sends alerts from the selected Linux server. The Mac can sleep, disconnect or quit. No AI client, inbound listener or separate monitoring account is needed.
+
+1. In **Security**, confirm the server name, address and environment. Choose **Check now**. Verify the account and SSH key references independently. Review any changes before continuing.
+2. In **Channels**, enable a destination and choose its alert filters. Use dedicated, limited credentials suitable for this server. Set **Alert rules** for SSH failures and any CPU, RAM, disk or network thresholds.
+3. In **Always On → Set up**, choose a 1, 5 or 10 minute interval and select which enabled destinations to copy. Review the confirmation and choose **Install on server**. A server watch replaces any Mac watch for this connection.
+4. Wait for **Running on server**. Scheduling alone does not confirm a successful run. The first scheduled reading usually appears within two minutes. **Send test from server** checks the server’s own network path and credentials. Check your receiver for the test.
+5. Reopen **Manage** to refresh status, see recent events, inspect missing checks and resolve uncertain deliveries. Review the receiver before retrying a message. **Change setup** copies the current local rules, filters, accepted references and selected destinations again. Resolve pending deliveries before changing setup.
+
+**Requirements.** Use a trusted, non-root Linux SSH account with a home directory it owns that other accounts cannot write to. The server needs Python 3.8 or later, a running cron service, permission to use crontab, and the Linux tools described above. Shurongo installs no system packages. The helper runs using this account’s existing access. Restricted journal access or an empty ten-minute journal sample can make login checks unavailable. Check those warnings before relying on alert coverage.
+
+**What changes on the server.** After confirmation, Shurongo copies the bundled helper and state to a private folder named `~/.shurongo-watch-<watch ID>` and adds a marked job to the account’s crontab. Each minute it checks whether another sample or delivery is due. The folder has mode 0700 and the files have mode 0600. The credentials are readable by the account and server administrators. They travel over SSH input. The Mac’s SSH private key stays on the Mac. Installation rejects a mismatch with either saved file reference.
+
+**Independent settings.** Changing or pausing a Mac channel does not update a server copy. Use **Change setup** or **Remove from server** for each server. Changing setup restarts the threshold timers and can report unresolved findings again. Revoke the dedicated token at the provider if you lose access to a server. Monitor charts still show readings collected by this Mac. The server retains evaluation state, up to 50 recent event descriptions and a separate queue of up to 256 alerts. Manage shows the latest 10 events and first 12 pending messages.
+
+**Delivery limits.** The server retries transient connection failures and HTTP 429 or 503 responses with backoff, preserving webhook delivery IDs. It holds interrupted or uncertain sends for review. A provider can process a request and still report an error. Deduplicate by ID at the webhook receiver. A stopped or compromised server cannot reliably report its own failure. Use **External availability** for independent outage detection.
+
+**Removal.** Use **Remove from server** before changing the SSH connection or deleting the project. This removes the marked job, helper, credentials and local server state. Unrelated jobs remain. If the connection changed, restore it first. An administrator can also remove the matching job and folder using the watch ID. **Forget link** only clears the Mac’s reminder. It leaves the server job and credentials in place.
+
+### Get an alert if a website, API or SSH service goes down
+
+**External availability** runs on a second Linux server while your Mac is asleep or offline. You can check several URLs and SSH independently, with or without Always On. No installation is needed on the monitored server.
+
+1. Save both SSH connections in this project. Choose an observer on a different network or provider, with a non-root account, Python 3.8 or newer and cron. It needs access to your notification providers and the service you want to check. Avoid relying on a VPN running only on the Mac.
+2. Open **Security**, select the server to monitor and choose **External availability → Add check**. Choose **Website or API** for a URL or **SSH availability** for the saved SSH address and port. Select the observer if you have several. Check both names, addresses and environments.
+3. For a web check, enter the full HTTP or HTTPS URL of a read-only endpoint, such as **https://api.example.com/health**. Choose **Any 2xx** or **Exact status** with a code from 200 to 299. Use a separate check and a distinct label for each service.
+4. Choose how often to check and how many consecutive failures should trigger an alert. The default is two misses one minute apart. A success or long gap breaks a pending streak. Enter a short label safe to include in messages. Select destinations enabled in **Channels**. These choices enable outage and recovery notices independently of the security filters.
+5. Confirm **Install on server**. The observer must get a successful response during setup. Shurongo copies the URL or SSH address and port, label, rules and selected notification credentials to the observer over SSH. Each check uses a separate scheduled job and the same private file permissions as Always On. The observer account and its administrators can read these settings. Shurongo never copies the target SSH key or signs in to the target for these checks.
+6. Wait for the first scheduled reading and use **Send test from server** to verify delivery. **Manage** shows the latest result, last success, missed checks, active incident, recent events and delivery queue. Resolve pending deliveries before changing the setup. Remove checks before retiring either connection.
+
+**What gets checked**
+
+- Web checks use an unauthenticated GET with a ten-second overall deadline. Use the final URL because redirects count as failures. HTTPS verifies the hostname and certificate chain against the observer’s trust store. Logins, query strings and fragments are unsupported. Keep secrets out of paths and labels. The observer checks the status code only. It does not store the response body or include the URL in notifications. If your site displays an error page with status 200, choose a health endpoint that reports failures with an appropriate status.
+- SSH checks wait for a greeting. A greeting cannot confirm server identity or application health. An alert means the observer could not reach the service successfully. A firewall, DNS failure or stopped service can also cause this. If both servers fail together, the observer cannot send alerts.
+
+One alert opens an incident. Additional failures keep it open without repeated alerts. If a delivery needs review, later availability alerts on that channel wait in order. Other channels continue. Check the receiver first. If the original arrived, choose **Discard** to clear its pending copy. Use **Retry** only when a duplicate is acceptable. The next successful check sends a recovery with the observed duration. The webhook types are **availability.alert** and **availability.test**. Incident identifiers are **unreachable** and **available**. The webhook delivery ID remains stable across retries. If the observer loses internet access, delivery can be delayed.
+
+### Receive Security Watch alerts on your phone
+
+Choose **Shurongo → Notification Settings**, search for **Notification Settings** with **⌘K**, or click **Channels** in Security. Check the project name at the top. Each project can have one Telegram chat, one ntfy topic and one webhook. All start off.
+
+1. Pick a destination below. Choose which findings it should receive. **Lost coverage or failed checks** includes inaccessible checks, failed SSH or metric readings and a changed connection that stops the watch. Choose the CPU, RAM, root disk or network filters to receive their sustained alerts and recoveries.
+2. Add a short optional label your team can recognize. Anyone who receives a message can see the label and selected alert types. Keep private addresses and client names out of the label.
+3. Click **Send test** to send a sample using the current fields. Check your phone or receiver. A successful response confirms server acceptance only. Click **Save & enable** to start routing new findings. Save before switching projects or channels.
+4. Choose a server in **Security** and click **Watch on Mac**. A one-time check never sends a phone alert. The **Notify on this Mac** switch controls local notifications independently.
+
+| Destination | Setup |
+| --- | --- |
+| Telegram | Create a bot with [BotFather](https://t.me/BotFather). Start a chat with it, or add it to your group. Enter the bot token and numeric chat ID. For a channel, grant posting rights and enter its @username. |
+| ntfy | Subscribe in the phone app using the same HTTPS server and topic. Use an access-controlled topic and a publishing token on a private server. Anyone who knows an unprotected topic may be able to read messages. See [ntfy publishing](https://docs.ntfy.sh/publish/). |
+| Webhook | Enter the HTTPS receiver URL and an optional bearer token. Shurongo sends JSON with a type of `security.test` or `security.alert`, a title, message, array of alert identifiers and UTC event time. For alerts, use the stable `Idempotency-Key` request header to deduplicate retries. A 2xx response acknowledges receipt. Redirects are refused. |
+
+The webhook alert identifiers are `failedSSH`, `rootSSH`, `privilegedAccount`, `passwordFile`, `accounts`, `keys`, `coverage`, `cpu`, `memory`, `disk` and `network`. The message distinguishes a threshold crossing from a recovery. A test has an empty alert array. Each destination gets at most one grouped message per reading. Shurongo omits server names, project names, usernames, raw logs and key material. A destination’s URL, recipient, token, label and filters are saved together in this Mac’s Keychain. Changing the receiver address clears its bearer token. Only enter the token again after checking the new address.
+
+### Review pending deliveries
+
+Shurongo saves each remote alert locally before sending it. Open **Notification Settings** and select the project, destination and **Delivery queue**. Each destination has a separate queue for up to 256 messages. A full or unavailable queue reports a failure. Check the SSH activity log for delivery outcomes. Test messages and local macOS banners use a separate path.
+
+- Offline connections, unavailable Keychain items and HTTP 429 or 503 responses get up to six retries. Delays start at 15 seconds and increase to three hours. A longer delay requested by the receiver can postpone an attempt. Pending deliveries resume on app launch even if a watch is stopped.
+- If delivery was interrupted, the reply was lost, retries ran out or the alert is over a day old on relaunch, check the receiver first. Choose **Discard** for a message already received or **Retry** to send it again. A receiver can process a request without confirming it. A repeated send can produce a duplicate.
+- **Pause alerts** keeps the destination in Keychain. Pausing, changing or removing a destination cancels its pending messages. Already dispatched requests may still arrive. Deleting a project removes its notification settings and local watch data.
+
+For Mac watches, keep Shurongo running on an awake Mac for new checks and delivery. Sleep, a lost network connection or quitting can leave gaps in monitoring. The queue cannot recover events that were never observed.
 
 ## Work on multiple issues in Agents
 

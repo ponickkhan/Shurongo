@@ -29,6 +29,10 @@ struct Shurongo: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width:1200,height:740)
         .commands { WorkspaceCommands() }
+        #if OLONGHON_WORKSPACE
+        Window("Notification Settings",id:"notification-settings") { SecuritySettings() }
+            .windowResizability(.contentSize)
+        #endif
         Window("Usage & Privacy",id:"usage") { UsageSettings() }
             .windowResizability(.contentSize)
         Window("Terminal Settings",id:"terminal-settings") { TerminalSettings() }

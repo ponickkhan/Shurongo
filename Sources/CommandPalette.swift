@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CommandPalette:View {
     @EnvironmentObject private var tabs:Tabs
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @AppStorage("savedHosts.v1") private var hosts = Data()
     @AppStorage("vault.connections.v1") private var files = Data()
@@ -81,6 +82,13 @@ struct CommandPalette:View {
             #if OLONGHON_WORKSPACE
             commands.append(Command("waveform.path.ecg","Monitor","Live CPU, RAM, disk, network and processes",project:true) {
                 tabs.selected = "Monitor"
+            })
+            commands.append(Command("bell","Notification Settings","Telegram, ntfy and webhook alerts for Security Watch",project:true) {
+                SecurityChannels.shared.project=tabs.projectID
+                openWindow(id:"notification-settings")
+            })
+            commands.append(Command("checkmark.shield","Security","Check SSH sign-ins, accounts and keys or watch for changes",project:true) {
+                tabs.selected = "Security"
             })
             commands.append(Command("cpu","Agents","Operations, Olonghon permissions and audit trail") {
                 tabs.selected = "Agents"

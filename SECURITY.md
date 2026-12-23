@@ -20,7 +20,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.16 ~/Downloads/Shurongo-0.1.1-beta.16-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.17 ~/Downloads/Shurongo-0.1.1-beta.17-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.
@@ -30,6 +30,14 @@ Stop if verification fails. This verifies the ZIP and tag only. The DMG has a se
 This build uses the file-based macOS Keychain for SFTP passwords, S3 keys and optional account refresh tokens. Access follows the item's permissions and the Keychain lock state. Locking the screen alone does not guarantee that Keychain is locked. Use session-only credentials if you require that protection.
 
 Since Beta 9.1, Shurongo checks the S3 connection ID, provider and exact custom HTTPS endpoint before returning credentials. The default AWS endpoint allows region changes. Older entries have no server binding, so check the destination and enter keys again. **Connect once** leaves the old record untouched. Saving replacement keys updates the existing item.
+
+## Monitoring and alerts
+
+Mac checks use your saved SSH access. Security references, event history, pending notifications and usage summaries are stored locally. Metric history excludes process names and IDs. Channel credentials are saved in Keychain. Notification providers receive the configured label and selected events. Use a label that is safe to display on a locked phone.
+
+**Always On** installs a scheduled Python check on the selected Linux server. **External availability** installs the check on a separate observer. Both copy the selected notification credentials to private files readable by the remote account and its administrators. Use dedicated credentials and trusted accounts. The observer also stores the URL or SSH address it checks. Keep secrets out of URLs. The monitored server’s SSH key is never copied to the observer.
+
+Pausing a Mac channel, quitting Shurongo and forgetting a connection do not stop remote checks. Remove scheduled checks before retiring a server. If you lose access, revoke the notification credentials with the provider and arrange for the server administrator to remove the job and its files. [Setup, limitations and removal](docs/ProjectTools.md#keep-checking-when-the-mac-is-offline)
 
 ## Tunnel alerts
 

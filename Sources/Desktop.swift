@@ -31,6 +31,9 @@ struct Desktop: View {
                 if NSApp.isActive { Usage.shared.observe(.foreground) }
                 #endif
                 TunnelMenu.shared.register(projects.active,openWindow)
+                #if OLONGHON_WORKSPACE
+                SecurityBackground.shared.register(projects.active,openWindow)
+                #endif
             }
             .onChange(of:Appearance.shared.theme) { _,_ in
                 for tabs in projects.work { tabs.sessions.forEach { $0.applyAppearance() } }
@@ -71,6 +74,9 @@ private struct WorkspaceContent:View {
             #endif
             ZStack {
                 #if OLONGHON_WORKSPACE
+                if tabs.selected == "Security", let project=tabs.projectStore.find(tabs.projectID) {
+                    SecurityPage(project:project,watch:tabs.security).id(project.id)
+                }
                 if tabs.selected == "Monitor", let project=tabs.projectStore.find(tabs.projectID) {
                     ServerMonitorPage(project:project).id(project.id)
                 }

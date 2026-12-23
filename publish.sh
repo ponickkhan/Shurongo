@@ -201,9 +201,9 @@ with tempfile.TemporaryDirectory() as work:
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     require(info.get('ShurongoFirebaseUsage',False)==(os.getenv('SHURONGO_FIREBASE_USAGE')=='1') and
             info.get('ShurongoUsageURL','')==os.getenv('SHURONGO_USAGE_URL',''),'Review reporting configuration before signing.')
-    if tag=='v0.1.1-beta.16':
+    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17'):
         require(info.get('ShurongoFirebaseUsage') is True and info.get('ShurongoProject')=='shurongo-93831'
-                and 'ShurongoUsageURL' not in info,'Beta 16 expects the Shurongo Firebase pilot configuration.')
+                and 'ShurongoUsageURL' not in info,'This beta expects the Shurongo Firebase pilot configuration.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp,label='Testing two simultaneous transfers')
     note('✓ Both architectures, updater and local file sharing')
     note(style('Keychain · Choose Allow for ShurongoReleaseSigner this time only.','1'))

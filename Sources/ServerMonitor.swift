@@ -2,7 +2,7 @@
 import SwiftUI
 
 // Manual monitoring is a separate, fixed read. Agent calls always use SessionGate.
-private final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
+final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
     private let lock=NSLock()
     private var active=true
     var live:Bool { lock.withLock { active } }
@@ -18,6 +18,8 @@ private final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
 @MainActor final class ServerMonitor:ObservableObject {
     @Published private(set) var history:[ServerMetrics]=[]
     @Published private(set) var running=false
+    @Published private(set) var firing=Set<MetricKind>()
+    @Published private(set) var storageIssue=false
     @Published private(set) var busy=false
     @Published private(set) var issue:String?
     private var job:Task<Void,Never>?
@@ -34,11 +36,12 @@ private final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
         job?.cancel()
         job=nil
         running=false
+        firing=[]
         busy=false
         if clear { history=[];issue=nil }
     }
 
-    func start(_ target:ResourceHost,project:UUID,interval:Int,continuous:Bool) {
+    func start(_ target:ResourceHost,project:UUID,interval:Int,continuous:Bool,watch:SecurityWatch) {
         stop()
         let token=MonitorGate()
         gate=token
@@ -49,14 +52,15 @@ private final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
         issue=nil
         job=Task { [weak self] in
             var failures=0
+            var evaluation=MetricEvaluator()
+            let scope=WatchScope(project,target)
             repeat {
                 guard token.live else { return }
                 self?.busy=true
                 let began=ProcessInfo.processInfo.systemUptime
                 let sample=await Task.detached(priority:.utility) { () -> ServerMetrics? in
-                    let binding=ResourceBinding(target:target,action:.server_metrics)
                     do {
-                        let data=try binding.runSSH(ServerMetrics.command,input:nil,limit:ServerMetrics.limit,gate:token) {
+                        let data=try target.runSSH(ServerMetrics.command,input:nil,limit:ServerMetrics.limit,gate:token) {
                             token.live && ResourceCatalog.load(project).hosts.contains(target)
                         }
                         return try ServerMetrics(data)
@@ -64,6 +68,16 @@ private final class MonitorGate:SSHDispatchGate,@unchecked Sendable {
                 }.value
                 guard token.live, !Task.isCancelled, let owner=self else { return }
                 owner.busy=false
+                do {
+                    if let sample { try watch.archive.append(sample,scope) }
+                    if continuous && watch.servers[target.id]?.includeMetrics != true && !ServerWatches.shared.tracks(scope) {
+                        let events=evaluation.sample(sample,rules:try watch.archive.rules(scope),interval:interval)
+                        owner.firing=evaluation.firing
+                        try watch.archive.record(scope,events.map(\.label))
+                        watch.liveEvents(events,project:project,target:target)
+                    } else { evaluation=MetricEvaluator(); owner.firing=[] }
+                    owner.storageIssue=false
+                } catch { evaluation=MetricEvaluator(); owner.firing=[]; owner.storageIssue=true }
                 if let sample {
                     failures=0
                     owner.issue=nil
@@ -95,6 +109,7 @@ struct ServerMonitorPage:View {
     @StateObject private var monitor=ServerMonitor()
     @State private var selected:UUID?
     @State private var interval=5
+    @State private var past=false
     @AppStorage("savedHosts.v1") private var saved=Data()
     @AppStorage(SSHIdentity.storage) private var keys=Data()
     @AppStorage("olonghon.preferredClient") private var preferred=InvestigationClient.Kind.claude
@@ -113,7 +128,11 @@ struct ServerMonitorPage:View {
                 Divider().frame(height:18)
                 Text(project.name).foregroundStyle(Ink.quiet).lineLimit(1)
                 Spacer()
-                if let host { ask(host) }
+                if let host {
+                    Picker("Monitor mode",selection:$past) { Text("Live").tag(false); Text("History").tag(true) }
+                        .pickerStyle(.segmented).labelsHidden().frame(width:150)
+                    ask(host)
+                }
             }
             if !inventory.hosts.isEmpty {
                 HStack(spacing:12) {
@@ -132,13 +151,13 @@ struct ServerMonitorPage:View {
                         ForEach([5,10,30,60],id:\.self) { Text("\($0) sec").tag($0) }
                     }.labelsHidden().fixedSize().disabled(monitor.running)
                     Button {
-                        if let host { monitor.start(host,project:project.id,interval:interval,continuous:false) }
+                        if let host { monitor.start(host,project:project.id,interval:interval,continuous:false,watch:tabs.security) }
                     } label:{ Image(systemName:"arrow.clockwise") }.buttonStyle(AgentButtonStyle())
                         .disabled(host == nil || monitor.running || monitor.busy)
                         .help("Take one reading").accessibilityLabel("Take one reading")
                     Button {
                         if monitor.running || monitor.busy { monitor.stop() }
-                        else if let host { monitor.start(host,project:project.id,interval:interval,continuous:true) }
+                        else if let host { monitor.start(host,project:project.id,interval:interval,continuous:true,watch:tabs.security) }
                     } label:{
                         Label(monitor.running ? "Pause" : monitor.busy ? "Cancel" : "Start live",
                               systemImage:monitor.running || monitor.busy ? "pause.fill" : "play.fill")
@@ -148,11 +167,24 @@ struct ServerMonitorPage:View {
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
+                    if let host {
+                        WatchControls(project:project.id,target:host,watch:tabs.security).id(host.id)
+                    }
+                    if monitor.storageIssue {
+                        Label("Couldn’t save this reading or evaluate local rules. Check storage.",systemImage:"exclamationmark.triangle").foregroundStyle(Ink.warning)
+                    }
+                    if !monitor.firing.isEmpty {
+                        Text("Above threshold · "+monitor.firing.map(\.rawValue).sorted().joined(separator:", ")).foregroundStyle(Ink.warning)
+                    }
                     if let warning=monitor.issue {
                         Label(warning,systemImage:"exclamationmark.triangle").foregroundStyle(Ink.warning)
                             .fixedSize(horizontal:false,vertical:true)
                     }
-                    if let last=monitor.history.last, host != nil {
+                    if past,let host {
+                        let scope=WatchScope(project.id,host)
+                        MetricHistoryView(scope:scope).id(scope)
+                        WatchTimeline(scope:scope,stamp:monitor.history.last?.date).id(scope)
+                    } else if let last=monitor.history.last, host != nil {
                         MonitorReadings(last:last,history:monitor.history)
                     } else if inventory.hosts.isEmpty {
                         Text("Add a Linux server").font(.title2.weight(.semibold))

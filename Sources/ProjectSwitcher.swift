@@ -8,7 +8,7 @@ import SwiftUI
     @Published var closing:Tabs?
     var windowWarnings:[String] {
         work.compactMap { tabs in
-            let warnings = tabs.closeWarnings
+            let warnings = tabs.closingWarnings(windowClosed:true)
             return warnings.isEmpty ? nil : ([tabs.workspaceTitle] + warnings).joined(separator:"\n")
         }
     }
@@ -104,9 +104,10 @@ import SwiftUI
         finish(tabs)
     }
 
-    private func finish(_ tabs:Tabs) {
+    private func finish(_ tabs:Tabs,windowClosed:Bool=false) {
         #if OLONGHON_WORKSPACE
         WorkspaceInvestigation.shared.revoke(tabs.workspaceID)
+        if let project=tabs.projectID { SecurityBackground.shared.detach(project,owner:tabs.workspaceID,windowClosed:windowClosed) }
         #endif
         tabs.isForeground = false
         tabs.switcher = nil
@@ -123,7 +124,7 @@ import SwiftUI
     func shutdown() {
         guard mounted else { return }
         mounted = false
-        for tabs in work { finish(tabs) }
+        for tabs in work { finish(tabs,windowClosed:true) }
     }
 }
 
@@ -132,8 +133,12 @@ extension Tabs {
         guard let projectID else { return "General" }
         return projectStore.find(projectID)?.name ?? "Unsaved project"
     }
-    var closeWarnings:[String] {
+    var closeWarnings:[String] { closingWarnings(windowClosed:false) }
+    func closingWarnings(windowClosed:Bool)->[String] {
         var reasons:[String] = []
+        #if OLONGHON_WORKSPACE
+        if !windowClosed,security.watching,let projectID,SecurityBackground.shared.isLast(projectID) { reasons.append("Security watches will stop.") }
+        #endif
         let terminals = sessions.filter { !$0.closed }.count
         if terminals > 0 {
             reasons.append("Closing \(terminals) active terminal\(terminals == 1 ? "" : "s") may interrupt running commands.")
