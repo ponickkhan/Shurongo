@@ -61,6 +61,12 @@ struct CommandPalette:View {
         let directory = HostDirectory(hosts:servers,files:storage,query:"",service:"All",group:nil,favorites:false,order:ConnectionArrangement.order,arrangement:.current)
         var commands = [Command("terminal","New local shell","⌘T",terminal:true) { tabs.open() },
                         Command("terminal.fill","New Studio shell","⌥⌘T",terminal:true) { tabs.open(studio:true) }]
+        if let pane = tabs.search.selectedPane, pane.phase == .connected, tabs.draftTarget == nil {
+            commands.append(Command("square.and.pencil","Compose command","Complete and insert · ⌘J",terminal:true) {
+                guard tabs.search.selectedPane === pane else { return }
+                tabs.compose(pane)
+            })
+        }
         if !tabs.sessions.isEmpty {
             commands.append(Command("rectangle.on.rectangle","Find across sessions","Search terminal logs · ⇧⌘F") { tabs.search.open() })
         }
@@ -138,8 +144,18 @@ struct CommandPalette:View {
             let detail = ["Open tab",session.host?.environment?.rawValue,session.host?.projectAddress ?? session.directory].compactMap { $0 }.joined(separator:" · ")
             commands.append(Command("macwindow",tabs.search.label(session.id),detail,terminal:true,project:true) { tabs.showProjectTab(session) })
         }
-        for (index,page) in ["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"].enumerated() {
-            commands.append(Command("sidebar.left",page == "Account" ? "Account & backup" : page,"⌘"+String(index+1)) { tabs.selected = page })
+        if tabs.projectID == nil {
+            #if OLONGHON_WORKSPACE
+            commands.append(Command("rectangle.stack","Choose a project","Monitor, Security and Agents") { tabs.selected = "Projects" })
+            #endif
+        }
+        commands.append(Command("slider.horizontal.3","Terminal Settings","Theme, Slate preset and Studio · ⌘,",terminal:true) { openWindow(id:"terminal-settings") })
+        commands.append(Command("sidebar.left",tabs.railVisible ? "Hide sidebar" : "Show sidebar","⌃⌘S") { tabs.railVisible.toggle() })
+        commands.append(Command("book","Shurongo Guide","Help and keyboard shortcuts") { openWindow(id:"guide") })
+        let icons = ["Connections":"rectangle.connected.to.line.below","Keychain":"key","Port forwarding":"arrow.left.arrow.right",
+                     "Files":"folder","Activity log":"list.bullet.rectangle","Share":"square.and.arrow.up","Account":"person.crop.circle"]
+        for (index,page) in Tabs.destinations.enumerated() {
+            commands.append(Command(icons[page] ?? "sidebar.left",page == "Account" ? "Account & backup" : page,"⌘"+String(index+1)) { tabs.selected = page })
         }
         return commands
     }
@@ -225,12 +241,22 @@ struct CommandPalette:View {
                                     if index == offset { Image(systemName:"return").foregroundStyle(Ink.mint) }
                                 }.lineLimit(1).padding(.horizontal,12).frame(height:42).contentShape(Rectangle())
                             }.buttonStyle(SidebarStyle()).id(offset)
+                                .accessibilityAddTraits(index == offset ? .isSelected : [])
                                 .background(index == offset ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:8))
                         }
                     }
                 }.padding(8)
                     .onChange(of:scope) { _,_ in proxy.scrollTo(0,anchor:.top) }
-                    .overlay { if results.isEmpty { Text(scope == .snippets && query.isEmpty ? "Save a command with New snippet." : "No matches. Try fewer words.").foregroundStyle(Ink.quiet) } }
+                    .overlay {
+                        if results.isEmpty {
+                            VStack(spacing:10) {
+                                Text(scope == .snippets && query.isEmpty ? "Save a command with New snippet." : "No matches. Try fewer words.").foregroundStyle(Ink.quiet)
+                                if !query.isEmpty {
+                                    Button("Clear search") { query = ""; index = 0; focus = true }.buttonStyle(.link)
+                                }
+                            }
+                        }
+                    }
                     .onChange(of:index) { _,value in proxy.scrollTo(value) }
                     .onChange(of:query) { _,_ in proxy.scrollTo(0,anchor:.top) }
             }

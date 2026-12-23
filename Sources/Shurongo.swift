@@ -128,10 +128,11 @@ struct SidebarStyle: ButtonStyle {
     }
     struct SidebarRow: View {
         let configuration: ButtonStyle.Configuration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hover = false
         var body: some View {
             configuration.label.background(RoundedRectangle(cornerRadius:7).fill(Ink.white.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0)))
-                .onHover { hover = $0 }
+                .onHover { inside in withAnimation(reduceMotion ? nil : .easeOut(duration:0.10)) { hover = inside } }
         }
     }
 }

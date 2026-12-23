@@ -313,6 +313,7 @@ struct SiteRail:View {
     private func link(_ title:String,_ icon:String,to destination:String? = nil) -> some View {
         let key = destination ?? title
         let on = tabs.selected == key
+        let hint = Tabs.destinations.firstIndex(of:key).map { title + " · ⌘" + String($0+1) } ?? title
         return Button { tabs.selected = key } label: {
             HStack(spacing:10) {
                 SidebarIcon(name:icon,selected:on)
@@ -336,6 +337,8 @@ struct SiteRail:View {
             }.padding(.horizontal,11).frame(height:35).contentShape(Rectangle())
         }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.mint : Ink.white.opacity(0.87))
             .background(on ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:8))
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .help(hint)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {

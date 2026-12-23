@@ -131,7 +131,7 @@ struct TerminalActions:View {
                     tabs.search.close(restore:false)
                     tabs.searching = true
                 }
-            }.keyboardShortcut("f").disabled(active.dormant != nil)
+            }.keyboardShortcut("f").disabled(active.dormant != nil || tabs.draftTarget != nil)
                 .foregroundStyle(tabs.searching ? Ink.mint : Ink.quiet)
             RowAction("Find across sessions · ⇧⌘F","rectangle.on.rectangle") {
                 if tabs.search.visible { tabs.search.close() } else { tabs.search.open() }

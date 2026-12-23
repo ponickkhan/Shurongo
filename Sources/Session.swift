@@ -399,7 +399,13 @@ struct TerminalView: NSViewRepresentable {
 @MainActor final class FileTab:Identifiable {
     let id = UUID()
     let left = Browser(fm.homeDirectoryForCurrentUser.path)
-    let right = Browser(fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path)
+    let right:Browser = {
+        let home = fm.homeDirectoryForCurrentUser
+        let downloads = home.appendingPathComponent("Downloads")
+        var directory:ObjCBool = false
+        let exists = fm.fileExists(atPath:downloads.path,isDirectory:&directory)
+        return Browser(exists && directory.boolValue ? downloads.path : home.path)
+    }()
     func pane(_ side:ProjectFolder.Side) -> Browser { side == .left ? left : right }
 }
 
@@ -483,12 +489,15 @@ struct TerminalView: NSViewRepresentable {
             issue = "The reviewed terminal is no longer ready. Reopen the snippet to try again."
         }
     }
+    // The order is also the Command-1 through Command-7 shortcut mapping.
+    static let destinations = ["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"]
     @Published var selected = "Connections" {
         didSet {
             #if OLONGHON_WORKSPACE
             if selected != "Activity log" { agentLogProject = nil; agentLogRun = nil }
             #endif
             if selected != oldValue {
+                if draftTarget != nil { draftTarget = nil }
                 if expandedPane { expandedPane = false }
                 if searching { searching = false }
             }
@@ -534,6 +543,7 @@ struct TerminalView: NSViewRepresentable {
         }
         selectTerminal(pane)
         guard search.selectedPane === pane else { return }
+        if searching { searching = false }
         draftTarget = pane.id
     }
     @Published var searching = false

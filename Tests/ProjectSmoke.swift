@@ -1140,6 +1140,14 @@ import CryptoKit
         let selectedWorker = suiteTabs.sessions[1]
         precondition(SnippetTarget.live(selectedWorker,in:suiteTabs) == nil)
         suiteTabs.showProjectTab(selectedWorker)
+        suiteTabs.compose(selectedWorker)
+        precondition(suiteTabs.draftTarget == nil)
+        suiteTabs.draftTarget = selectedWorker.id
+        suiteTabs.selected = "Files"
+        precondition(suiteTabs.draftTarget == nil)
+        precondition(Tabs.destinations == ["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"])
+        print("PASS inactive terminal rejects Compose, navigation clears draft focus and sidebar shortcuts stay in order")
+        suiteTabs.showProjectTab(selectedWorker)
         suiteTabs.toggleExpandedPane()
         precondition(suiteTabs.expandedPane && suiteTabs.search.selectedPane === selectedWorker)
         suiteTabs.stepTerminal(-1)

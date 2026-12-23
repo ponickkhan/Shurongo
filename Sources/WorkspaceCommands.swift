@@ -8,11 +8,21 @@ extension FocusedValues {
     }
 }
 
+private struct ComposeCommand: View {
+    @ObservedObject var pane:Session
+    @ObservedObject var tabs:Tabs
+    var body:some View {
+        Button(tabs.draftTarget == pane.id ? "Close Composer" : "Compose Command…") {
+            tabs.compose(pane)
+        }.keyboardShortcut("j").disabled(pane.phase != .connected || tabs.palette)
+    }
+}
+
 private struct TerminalSearchCommands: View {
     @ObservedObject var tabs: Tabs
     var body: some View {
         Button("Find Across Sessions…") { tabs.search.open() }
-            .keyboardShortcut("f",modifiers:[.command,.shift]).disabled(tabs.sessions.isEmpty)
+            .keyboardShortcut("f",modifiers:[.command,.shift]).disabled(tabs.sessions.isEmpty || tabs.draftTarget != nil)
         if let pane = tabs.search.selectedPane {
             Button("Next Terminal") { tabs.stepTerminal(1) }
                 .keyboardShortcut(.tab,modifiers:.control).disabled(tabs.sessions.count < 2)
@@ -25,7 +35,7 @@ private struct TerminalSearchCommands: View {
                     .keyboardShortcut(.return,modifiers:[.command,.shift])
             }
             if pane.dormant == nil {
-                Button("Compose Command…") { tabs.compose(pane) }.keyboardShortcut("j")
+                ComposeCommand(pane:pane,tabs:tabs)
                 Menu("Terminal Text Size") {
                     Button("Larger") { pane.zoomText(1) }.keyboardShortcut("=")
                     Button("Smaller") { pane.zoomText(-1) }.keyboardShortcut("-")
@@ -84,7 +94,7 @@ struct WorkspaceCommands:Commands {
             Button("New Studio Shell") { workspace?.open(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
             Divider()
-            ForEach(Array(["Connections","Keychain","Port forwarding","Files","Activity log","Share","Account"].enumerated()),id:\.offset) { index,title in
+            ForEach(Array(Tabs.destinations.enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
                     .keyboardShortcut(KeyEquivalent(Character(String(index+1))),modifiers:.command)
                     .disabled(workspace == nil)
@@ -133,6 +143,8 @@ struct QuickGuide:View {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
                 topic("Search   ⌘K","magnifyingglass","Click Search under the workspace name to find projects, connections and commands. Use ↑ and ↓ to choose a result, Return to open it or Escape to cancel. Hover over a control to see its action.")
+                topic("Terminal   ⌘T","terminal","Open a local shell with ⌘T. Try Studio with ⌥⌘T for a Git prompt and inline hints. In Terminal Settings (⌘,), choose a theme or apply the Slate preset. SSH uses the server’s own shell and history.")
+                topic("Compose   ⌘J","square.and.pencil","In a connected terminal, draft a command on your Mac. Tab completes a suggestion. Return inserts the line for you to review before you run it. Remember in this tab keeps drafts in memory until disconnect. Leave it off for private commands.")
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Projects","rectangle.3.group","Save related terminals, file locations and tunnels together. From Overview, choose Start workspace to review what to connect. Disconnecting keeps a saved terminal in place. Use ••• beside the project name to edit or close it. Switch projects at the top left to keep work running.")
                 #if OLONGHON_WORKSPACE

@@ -100,9 +100,18 @@ struct GettingStarted: View {
                     Button("Go to Connections") { tabs.selected = "Connections" }
                         .buttonStyle(.plain).foregroundStyle(Ink.quiet)
                 }
+                HStack(spacing:18) {
+                    Button { tabs.open() } label: {
+                        Label("Local terminal  ⌘T",systemImage:"terminal")
+                    }.buttonStyle(ActionStyle()).help("Open your default local shell")
+                    Button { tabs.open(studio:true) } label: {
+                        Label("Try Studio  ⌥⌘T",systemImage:"terminal.fill")
+                    }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                        .help("Open a local shell with Git status and inline suggestions")
+                }
                 VStack(alignment:.leading,spacing:14) {
-                    Label("Connect a server",systemImage:"terminal").font(.title3.weight(.semibold))
-                    Text("Choose a test server first. For Agents, select an environment and SSH key. Use Save & Connect to check your login, then return via Help → Get Started.")
+                    Label("Connect a server",systemImage:"server.rack").font(.title3.weight(.semibold))
+                    Text("Add a server or import one from your SSH config. Choose Save & Connect to check your login. You can return here from Help → Get Started.")
                         .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                     if !hosts.isEmpty {
                         HStack {
@@ -137,8 +146,8 @@ struct GettingStarted: View {
                 }.padding(20).frame(maxWidth:.infinity,alignment:.leading).directoryPanel()
                 #if OLONGHON_WORKSPACE
                 VStack(alignment:.leading,spacing:12) {
-                    Label("Try Agents in a project",systemImage:"cpu").font(.title3.weight(.semibold))
-                    Text("Choose Claude Code or Codex. In Access, review server permissions. Then draft a server health question. Opening a project won’t send a message.")
+                    Label("Work in a project",systemImage:"rectangle.stack").font(.title3.weight(.semibold))
+                    Text("Organize terminals, files and tunnels together. Open the project to use Monitor, Security or Agents. Review access before sending an agent request.")
                         .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                     if let host = selectedHost {
                         HStack {
@@ -146,7 +155,7 @@ struct GettingStarted: View {
                             Button("Create project & open Agents") { openAgents(host) }.buttonStyle(ActionStyle())
                         }
                     }
-                    Button("Open existing projects") { tabs.selected = "Projects" }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                    Button("View projects") { tabs.selected = "Projects" }.buttonStyle(.plain).foregroundStyle(Ink.mint)
                 }.padding(20).frame(maxWidth:.infinity,alignment:.leading).directoryPanel()
                 #endif
                 if !issue.isEmpty { Text(issue).foregroundStyle(Ink.warning).textSelection(.enabled) }
@@ -158,9 +167,9 @@ struct GettingStarted: View {
                         Image(systemName:"chevron.right")
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
-                Text("Help us learn whether people connect, try Agents and come back. You can use every feature with reporting off.")
+                Text("All features work with reporting off.")
                     .font(.callout).foregroundStyle(Ink.quiet)
-            }.frame(maxWidth:660).padding(.horizontal,36).padding(.vertical,40).frame(maxWidth:.infinity)
+            }.frame(maxWidth:660).padding(.horizontal,36).padding(.vertical,26).frame(maxWidth:.infinity)
         }
         .sheet(isPresented:$privacy) { UsageSettings() }
         .sheet(item:$draft) { host in

@@ -74,6 +74,7 @@ extension Tunnel {
         didSet { if file != nil { preferences.set(!enabled,forKey:"activity.disabled") } }
     }
     private let preferences:UserDefaults
+    var persistsOnDisk:Bool { file != nil }
     private let file:URL?
     private let writer = DispatchQueue(label:"shurongo.activity",qos:.utility)
     init(file:URL?,preferences:UserDefaults = .standard) {

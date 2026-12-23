@@ -1,15 +1,19 @@
-# Shurongo Beta 17
+# Shurongo Beta 18
 
-**0.1.1-beta.17** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.18** · macOS 14 Sonoma or later · Apple silicon and Intel
 
-[Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 60-second tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
+[Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 4:12 product tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- **Security Watch** checks Linux sign-ins, account changes and SSH keys. Review changes against a saved reference. No AI account is needed.
-- **Monitor** keeps 30 days of usage history on your Mac. Set alerts when CPU, memory, root disk or network use stays above a threshold.
-- **Always On** can keep checks running on a Linux server when your Mac is offline. **External availability** uses a separate server to detect an SSH outage or a failing website or API.
-- **Phone alerts** support Telegram, ntfy and webhooks. Choose how many failed checks should trigger an alert. If a channel loses a delivery receipt, review it before later availability messages go out on that channel.
+- **Compose over SSH** with ⌘J. Type locally, press Tab to complete a suggestion and Return to insert it at an empty prompt. Review the line in the terminal before pressing Return to run it.
+- **Try Slate** in Terminal Settings (⌘,). Compact tabs show the active pane and recognize common foreground programs on your Mac. Your existing prompt and appearance stay in place until you choose a preset.
+- **Find your way around** with ⌘K. Search for Compose, terminal settings or the guide. Get Started opens your usual local shell with ⌘T or a Studio shell with Git status and inline hints with ⌥⌘T.
+- **Fix a saved connection** from Monitor or Security. Both now distinguish a missing server from a linked server that needs attention.
+
+## Try it in a terminal
+
+Open a terminal and press ⌘J. Type **pw**, select **pwd** and press Tab. Press Return to insert it and check the destination before running it. Choose **Remember in this tab** only for commands you want kept in memory until disconnect. Your SSH server still handles its own Tab completion and history. Keep secrets out of drafts and snippets.
 
 ## Try it on a test server
 
@@ -41,7 +45,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 Save edits and finish transfers, then close sessions and stop tunnels. Choose **Shurongo → Check for Updates → Update Now** and select **Install & Restart** when ready.
 
-Homebrew users can check **About Shurongo** for Beta 17 (build 19). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
+Homebrew users can check **About Shurongo** for Beta 18 (build 20). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
 
 ## Install
 
@@ -51,17 +55,17 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.17/Shurongo-0.1.1-beta.17-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.17/Shurongo-0.1.1-beta.17-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.18/Shurongo-0.1.1-beta.18-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.18/Shurongo-0.1.1-beta.18-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.17-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.18-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.17-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.18-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.17/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.18/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 

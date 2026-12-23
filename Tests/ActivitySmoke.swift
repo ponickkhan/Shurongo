@@ -42,6 +42,7 @@ import Foundation
     restored.flush()
     precondition(!fm.fileExists(atPath:file.path) && restored.events.isEmpty)
     let memory = ActivityLog(file:nil)
+    precondition(log.persistsOnDisk && !memory.persistsOnDisk)
     for index in 0...ActivityLog.limit { memory.record(.files,"Loaded folder",String(index)) }
     precondition(memory.events.count == ActivityLog.limit && memory.events.last?.target == "1")
     print("PASS activity privacy, permissions, persistence, recording toggle, filters, JSON export, clear and retention")

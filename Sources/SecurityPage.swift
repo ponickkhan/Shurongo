@@ -98,8 +98,11 @@ struct SecurityPage:View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:14) {
                         ForEach(disconnected,id:\.self) { id in MissingWatchLink(id:id) }
-                        Text("Add a Linux server").font(.title3.weight(.semibold))
-                        Text("Choose a saved SSH connection in the project’s Terminals. Use a trusted host and a noninteractive key.")
+                        Text(inventory.issues.isEmpty ? "Add a Linux server" : "Check your SSH connections").font(.title2.weight(.semibold))
+                        Text(inventory.issues.isEmpty
+                            ? "Add a saved SSH connection under Terminals in this project. Choose an environment and a key that can sign in without a prompt."
+                            : "Use Fix connection below to review each saved server. You can also choose a different server in Edit project.")
+                            .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                         Button("Edit project…") { tabs.editingProject=project }.buttonStyle(AgentButtonStyle())
                         if !inventory.issues.isEmpty { AgentSSHRepairs(project:project,problems:inventory.issues) }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,20)

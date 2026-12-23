@@ -326,7 +326,7 @@ struct ProjectsView:View {
             if let details {
                 ScrollView { ProjectOverview(item:details,catalog:catalog).padding(.top,4) }.scrollBounceBehavior(.basedOnSize)
             } else if store.projects.isEmpty {
-                ProjectPlaceholder(title:"Bring a workspace together",subtitle:"Choose New project to arrange terminals, folders and tunnels.\nAlready working? Save layout captures your current layout.")
+                ProjectPlaceholder(title:"Create your first project",subtitle:"Group terminals, folders and tunnels with New project.\nUse Save layout to keep your current workspace.")
             } else {
                 ScrollView {
                     VStack(alignment:.leading,spacing:16) {

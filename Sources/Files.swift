@@ -342,7 +342,7 @@ struct Pane:View {
                     Text("Refreshing…")
                 } else { snapshotStatus(date) }
             } else {
-                Text(pane.selection.isEmpty ? "\(pane.shown.count) items" : "\(pane.selection.count) selected")
+                Text(pane.selection.isEmpty ? (pane.shown.count == 1 ? "1 item" : "\(pane.shown.count) items") : "\(pane.selection.count) selected")
             }
             Spacer()
             if canManage {

@@ -21,7 +21,9 @@ struct TerminalSettings:View {
     private let fonts = ["Automatic","Menlo","Monaco","SF Mono","JetBrains Mono","Hack Nerd Font"]
     private var style:String { theme == "Workspace" ? Appearance.shared.theme.rawValue : theme }
     private var settings:[String] { [theme,String(size),font,String(height),cursor,String(blink),String(lines)] }
+    @State private var behavior = false
     private var sample:some View {
+        let showStudio = studio || behavior
         let light = ["Clean","Paper"].contains(style)
         let bg:[String:Int] = ["Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
                               "Ember":0x1d1816,"Ink":0x08090b,"Clean":0xffffff,"Paper":0xfaf8f2]
@@ -32,80 +34,103 @@ struct TerminalSettings:View {
         let sampleFont = font == "Hack Nerd Font" ? "HackNerdFontMono-Regular" : font
         let face = sampleFont == "Automatic" || NSFont(name:sampleFont,size:pt) == nil ? "Menlo" : sampleFont
         return VStack(alignment:.leading,spacing:pt * (height-1)) {
-            if studio && !compact {
+            if showStudio && !compact {
                 HStack { Text("~/Projects/studio").foregroundStyle(light ? Color.blue : Color.cyan); Text("git:main").foregroundStyle(accent) }
             }
             HStack(spacing:0) {
-                if !studio { Text("studio % ") }
+                if !showStudio { Text("local % ") }
                 else if compact { Text("studio ❯ ").foregroundStyle(accent) }
                 else { Text("❯ ").foregroundStyle(accent) }
                 Text("git st")
                 Rectangle().fill(accent).frame(width:cursor == "bar" ? 2 : pt*0.56,height:cursor == "underline" ? 2 : pt)
                     .offset(y:cursor == "underline" ? pt*0.45 : 0)
-                if studio && suggestions { Text("atus").opacity(0.55) }
+                if showStudio && suggestions { Text("atus").opacity(0.55) }
             }
         }.font(.custom(face,size:pt))
             .foregroundStyle(light ? Color.black : Color.white).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal,18).frame(maxWidth:.infinity,minHeight:80,alignment:.leading).surface(12,color:paper)
     }
+    private var usingSlate:Bool {
+        theme == "Slate" && font == "Hack Nerd Font" && size == 14 && height == 1.1 && cursor == "block" && !blink
+    }
+    @ViewBuilder private var appearanceOptions:some View {
+        HStack {
+            Text("Compact tabs, tight spacing and a steady cursor.")
+                .foregroundStyle(Ink.quiet).font(.callout)
+            Spacer()
+            Button(usingSlate ? "Slate applied" : "Use Slate preset") {
+                theme = "Slate"; font = "Hack Nerd Font"; size = 14; height = 1.1
+                cursor = "block"; blink = false
+            }.disabled(usingSlate).help("Use Slate with Hack Nerd Font, 14 px and compact spacing. Leaves shell and paste settings unchanged.")
+        }
+        Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:12) {
+            GridRow {
+                Text("Theme")
+                Picker("Theme",selection:$theme) {
+                    ForEach(themes,id:\.self) { Text($0) }
+                }.labelsHidden()
+                Stepper("\(size) px",value:$size,in:10...32).help("Text size").accessibilityLabel("Text size")
+            }
+            GridRow {
+                Text("Typeface")
+                Picker("Typeface",selection:$font) {
+                    ForEach(fonts,id:\.self) { Text($0) }
+                }.labelsHidden()
+                Picker("Spacing",selection:$height) {
+                    Text("Compact").tag(1.1)
+                    Text("Regular").tag(1.25)
+                    Text("Relaxed").tag(1.4)
+                }.labelsHidden().help("Line spacing")
+            }
+            GridRow {
+                Text("Cursor")
+                Picker("Cursor",selection:$cursor) {
+                    Text("Block").tag("block")
+                    Text("Bar").tag("bar")
+                    Text("Underline").tag("underline")
+                }.labelsHidden()
+                Toggle("Blink",isOn:$blink)
+            }
+            GridRow {
+                Text("Scrollback")
+                Picker("Scrollback",selection:$lines) {
+                    ForEach([1000,5000,10000,25000,50000],id:\.self) { Text("\($0) lines") }
+                }.labelsHidden()
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        Text("Applies to local and SSH tabs. Missing fonts fall back to Menlo.").font(.callout).foregroundStyle(Ink.quiet)
+    }
+    @ViewBuilder private var shellOptions:some View {
+        Text("SSH").font(.headline)
+        Toggle("Confirm multiline pastes on production hosts",isOn:$confirmProductionPaste)
+        Text("Tab and history use the server’s shell. Press ⌘J to compose on your Mac before inserting a command.").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+        Divider()
+        Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
+        Text("Press ⌥⌘T to open Studio anytime. It skips personal startup files and keeps history in memory. Leave this off for your usual prompt with ⌘T.")
+            .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
+        Picker("Prompt",selection:$compact) {
+            Text("Two lines · Git").tag(false)
+            Text("Compact").tag(true)
+        }.pickerStyle(.segmented)
+        Toggle("Inline command hints · press → to accept",isOn:$suggestions)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
-            sample
-            HStack {
-                Text("Compact tabs, tight spacing and a steady cursor.")
-                    .foregroundStyle(Ink.quiet).font(.callout)
-                Spacer()
-                Button("Use Slate preset") {
-                    theme = "Slate"; font = "Hack Nerd Font"; size = 14; height = 1.1
-                    cursor = "block"; blink = false
-                }.help("Use Slate with Hack Nerd Font, 14 px and compact spacing. Leaves shell and paste settings unchanged.")
-            }
-            Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:12) {
-                GridRow {
-                    Text("Theme")
-                    Picker("Theme",selection:$theme) {
-                        ForEach(themes,id:\.self) { Text($0) }
-                    }.labelsHidden()
-                    Stepper("\(size) px",value:$size,in:10...32)
-                }
-                GridRow {
-                    Text("Typeface")
-                    Picker("Typeface",selection:$font) {
-                        ForEach(fonts,id:\.self) { Text($0) }
-                    }.labelsHidden()
-                    Picker("Spacing",selection:$height) {
-                        Text("Compact").tag(1.1)
-                        Text("Regular").tag(1.25)
-                        Text("Relaxed").tag(1.4)
-                    }.labelsHidden().help("Line spacing")
-                }
-                GridRow {
-                    Text("Cursor")
-                    Picker("Cursor",selection:$cursor) {
-                        Text("Block").tag("block")
-                        Text("Bar").tag("bar")
-                        Text("Underline").tag("underline")
-                    }.labelsHidden()
-                    Toggle("Blink",isOn:$blink)
-                }
-                GridRow {
-                    Text("Scrollback")
-                    Picker("Scrollback",selection:$lines) {
-                        ForEach([1000,5000,10000,25000,50000],id:\.self) { Text("\($0) lines") }
-                    }.labelsHidden()
-                }
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            Text("Applies to local and SSH tabs. Missing fonts fall back to Menlo.").font(.callout).foregroundStyle(Ink.quiet)
+            Picker("Terminal settings",selection:$behavior) {
+                Text("Appearance").tag(false)
+                Text("Studio & SSH").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+            sample.accessibilityLabel(behavior ? "Studio preview" : "Terminal preview")
+            ScrollView {
+                VStack(alignment:.leading,spacing:14) {
+                    if behavior {
+                        shellOptions
+                    } else {
+                        appearanceOptions
+                    }
+                }.padding(.trailing,6).padding(.vertical,3)
+            }.scrollBounceBehavior(.basedOnSize).id(behavior)
             Divider()
-            Toggle("Confirm multiline pastes on production hosts",isOn:$confirmProductionPaste)
-            Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
-            Text("Leave Studio off to use your own zsh prompt, including Powerlevel10k. Studio skips personal startup files and keeps history in memory. SSH uses the remote shell.")
-                .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
-            Picker("Prompt",selection:$compact) {
-                Text("Two lines · Git").tag(false)
-                Text("Compact").tag(true)
-            }.pickerStyle(.segmented)
-            Toggle("Inline command hints · press → to accept",isOn:$suggestions)
             HStack {
                 Button("Reset defaults") {
                     theme = "Workspace"; size = 16; font = "Automatic"; height = 1.25
@@ -114,7 +139,7 @@ struct TerminalSettings:View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-        }.padding(22).frame(width:480).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
+        }.padding(22).frame(width:510,height:526).background(Ink.canvas).foregroundStyle(Ink.white).tint(Ink.accent)
             .preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark)
             .onChange(of:settings) { _,_ in NotificationCenter.default.post(name:.terminalSettingsChanged,object:nil) }
     }

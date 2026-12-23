@@ -22,7 +22,10 @@ struct ActivityView:View {
     private var recordingTitle: String { "Record general activity" }
     private var clearTitle: String { "Clear general activity…" }
     private var clearQuestion: String { "Clear general activity?" }
-    private var privacy: String { "General activity stays in memory for this preview. Agent audit events are saved separately on this Mac, even when general recording is paused. Clearing general activity keeps the audit trail." }
+    private var privacy: String {
+        let location = log.persistsOnDisk ? "on this Mac" : "in memory for this session"
+        return "Keeps up to \(ActivityLog.limit) general events \(location), including server and bucket names. Agent checks are logged separately on this Mac. Pausing or clearing general activity keeps the agent audit trail."
+    }
     #else
     private var combined: [ActivityEvent] { log.events }
     private var areaLabel: String { area?.displayName ?? "All areas" }
@@ -182,7 +185,7 @@ struct ActivityView:View {
                 }.font(.callout).foregroundStyle(Ink.mint)
             }
             #endif
-            if totalCount == 0 {
+            if totalCount == 0 && area == nil {
                 ContentUnavailableView {
                     Label(log.enabled ? "No activity yet" : "Recording paused",systemImage:"clock.arrow.circlepath")
                 } description: {
@@ -207,7 +210,7 @@ struct ActivityView:View {
                 if !entries.isEmpty && entries.count != totalCount {
                     Button("Clear filters",action:reset).buttonStyle(.link)
                 }
-                Text("\(entries.count) of \(totalCount) events").monospacedDigit()
+                Text(totalCount == 1 ? "\(entries.count) of 1 event" : "\(entries.count) of \(totalCount) events").monospacedDigit()
             }.font(.callout).foregroundStyle(Ink.quiet)
         }.pageInsets().background(Ink.canvas)
         #if OLONGHON_WORKSPACE

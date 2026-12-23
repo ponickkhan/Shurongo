@@ -187,8 +187,11 @@ struct ServerMonitorPage:View {
                     } else if let last=monitor.history.last, host != nil {
                         MonitorReadings(last:last,history:monitor.history)
                     } else if inventory.hosts.isEmpty {
-                        Text("Add a Linux server").font(.title2.weight(.semibold))
-                        Text("Choose a saved SSH host for this project with an environment and a key that works without a prompt.")
+                        Text(inventory.issues.isEmpty ? "Add a Linux server" : "Check your SSH connections").font(.title2.weight(.semibold))
+                        Text(inventory.issues.isEmpty
+                            ? "Add a saved SSH connection under Terminals in this project. Choose an environment and a key that can sign in without a prompt."
+                            : "Use Fix connection below to review each saved server. You can also choose a different server in Edit project.")
+                            .foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
                         Button("Edit project…") { tabs.editingProject=project }
                     } else if !monitor.busy && monitor.issue == nil {
                         VStack(alignment:.leading,spacing:10) {

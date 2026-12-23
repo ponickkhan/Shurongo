@@ -134,7 +134,7 @@ One sender can use local network discovery at a time. Additional simultaneous se
 
 Open **Activity log** in the sidebar to review SSH connections, file server access, folder creation, transfer batches, tunnels and changes to saved hosts or SSH identities. Search by action, hostname or bucket. Events are grouped by day. Choose **Failed** to isolate errors, or filter by area, outcome or today. Expand an event to see its full target and local timestamp. Use **Copy event** or right-click the row to copy it. The export icon writes the filtered events to JSON, including server and bucket names.
 
-Recording starts enabled. The sliders button lets you pause recording or clear all events. Shurongo keeps the latest 500 events in a local JSON file at `~/Library/Application Support/Shurongo/Activity/events.json`. This history can be edited or cleared by the Mac account owner. It only covers actions recorded by Shurongo. Terminal commands and output, raw errors, credentials, filenames and paths are excluded. Previously exported files remain when the log is cleared.
+Recording starts enabled. The sliders button lets you pause or clear general activity. Agent audit events are saved separately on this Mac and remain available when general activity is paused or cleared. Shurongo keeps the latest 500 general events in a local JSON file at `~/Library/Application Support/Shurongo/Activity/events.json`. This history can be edited or cleared by the Mac account owner. It only covers actions recorded by Shurongo. Terminal commands and output, raw errors, credentials, filenames and paths are excluded. Previously exported files remain when the log is cleared.
 
 ## SSH Keychain
 
@@ -190,7 +190,7 @@ Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet*
 
 ## Terminal
 
-To try a denser layout, open **Terminal Settings** with ⌘, and choose **Use Slate preset**. This moves the status bar above each live pane, shortens local tab titles and sets a steady block cursor with 14 px Hack Nerd Font. Missing fonts fall back to Menlo. Choosing **Slate** in the Theme menu alone keeps your current font, spacing and cursor settings.
+Search for **Terminal Settings** in ⌘K to change the theme, font, cursor or scrollback. To try a denser layout, open **Terminal Settings** with ⌘, and choose **Use Slate preset**. This moves the status bar above each live pane, shortens local tab titles and sets a steady block cursor with 14 px Hack Nerd Font. Missing fonts fall back to Menlo. Choosing **Slate** in the Theme menu alone keeps your current font, spacing and cursor settings.
 
 Slate shows a matching icon and name when it recognizes a foreground program in a local tab. For example, run `caffeinate -t 10` to see a coffee cup for ten seconds. Switching tabs keeps the cup visible. When the command ends, the tab returns to zsh or Studio. Background jobs, very short commands and programs inside a saved SSH connection do not drive these icons. The app checks the local foreground executable name without reading its arguments or parsing your prompt.
 
