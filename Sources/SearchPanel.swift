@@ -17,7 +17,21 @@ struct SearchWorkspace: View {
                         .frame(width:bottom ? nil : 346,height:bottom ? min(288,space.size.height * 0.43) : nil)
                 }
             }
+        }.overlay {
+            if let target = tabs.draftTarget, let pane = search.selectedPane, pane.id == target {
+                ZStack(alignment:.top) {
+                    Color.black.opacity(0.18).contentShape(Rectangle()).onTapGesture {
+                        tabs.draftTarget = nil
+                        search.focus(pane)
+                    }
+                    CommandDraft(session:pane).id(target).padding(.horizontal,14).padding(.top,48)
+                }
+            }
         }
+        .onChange(of:search.selectedPane?.id) { _,id in
+            if tabs.draftTarget != id { tabs.draftTarget = nil }
+        }
+        .onDisappear { tabs.draftTarget = nil }
     }
 }
 

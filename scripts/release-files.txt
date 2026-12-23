@@ -35,6 +35,7 @@ Sources/Browser.swift
 Sources/ChatHost.swift
 Sources/ChatLinks.swift
 Sources/CloudAccount.swift
+Sources/CommandDraft.swift
 Sources/CommandPalette.swift
 Sources/ConnectionBackup.swift
 Sources/ConnectionTest.swift

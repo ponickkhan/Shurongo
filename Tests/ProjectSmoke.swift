@@ -1069,6 +1069,26 @@ import CryptoKit
 
         precondition(Session.cleanPaste("a\u{1b}\u{7f}\u{009b}\u{202e}\u{0}b\t\r\n") == "ab\t\r\n")
         precondition(Session.cleanPaste("λ 🎨") == "λ 🎨")
+        var recall = CommandRecall()
+        let separate = CommandRecall()
+        precondition(recall.matches("doc").first == "docker ps")
+        precondition(recall.matches("disk-usage").isEmpty)
+        for invalid in [""," \t","one\ntwo","one\rtwo","~.","\u{1b}[A","x\u{202e}","a\u{200b}",String(repeating:"a",count:4097)] {
+            precondition(!CommandRecall.valid(invalid))
+            recall.remember(invalid)
+        }
+        recall.remember(" hidden")
+        precondition(recall.recent.isEmpty)
+        recall.remember("du -sh /srv/checkout")
+        recall.remember("df -h")
+        recall.remember("du -sh /srv/checkout")
+        precondition(recall.recent == ["du -sh /srv/checkout","df -h"])
+        precondition(recall.matches("CHECKOUT").first == recall.recent.first)
+        precondition(recall.matches("df").filter { $0 == "df -h" }.count == 1)
+        precondition(separate.matches("checkout").isEmpty)
+        for i in 0..<50 { recall.remember("echo \(i)") }
+        precondition(recall.recent.count == 40 && recall.recent.last == "echo 10")
+        print("PASS command draft validation, prefix completion, separate recall, deduplication and limit")
         let preview = Session.pastePreview("hello\rworld\u{1b}\u{202e}")
         precondition(preview.hasPrefix("hello↵\nworld") && !preview.contains("\u{1b}") && !preview.contains("\u{202e}"))
         precondition(Session.pastePreview(String(repeating:"x",count:1025)).hasSuffix("Preview truncated"))

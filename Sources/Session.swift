@@ -99,6 +99,7 @@ private final class TerminalWebView: WKWebView {
     @Published private(set) var hasOutput = false
     @Published private(set) var canFollow = false
     @Published private(set) var readingHistory = false
+    @Published var recall = CommandRecall()
     @Published private(set) var zoom = 0
     private var defaultSize:Int {
         let size = UserDefaults.standard.integer(forKey:"terminalSize")
@@ -210,6 +211,8 @@ private final class TerminalWebView: WKWebView {
         display(visible,ack:ack)
     }
     private func finish(_ status:Int32) {
+        recall = CommandRecall()
+        if owner?.draftTarget == id { owner?.draftTarget = nil }
         owner?.search.remove(self)
         let pending = login.flush()
         if !pending.isEmpty { display(pending) }
@@ -318,7 +321,7 @@ private final class TerminalWebView: WKWebView {
         // A WebKit message can arrive after a tab, project or split changed.
         // Terminal status replies still belong to the PTY that requested them.
         if !reply || paste {
-            guard owner?.search.acceptsKeys(self) == true,web.window?.isKeyWindow == true else { return }
+            guard owner?.draftTarget == nil, owner?.search.acceptsKeys(self) == true,web.window?.isKeyWindow == true else { return }
         }
         let payload = paste ? Self.cleanPaste(raw) : raw
         let filtered = paste && (unsafe || payload.utf8.count != raw.utf8.count)
@@ -520,6 +523,18 @@ struct TerminalView: NSViewRepresentable {
     func stepTerminal(_ delta:Int) {
         guard let pane = search.selectedPane,let i = sessions.firstIndex(where:{ $0 === pane }),sessions.count > 1 else { return }
         selectTerminal(sessions[(i + sessions.count + delta) % sessions.count])
+    }
+    @Published var draftTarget:UUID?
+    func compose(_ pane:Session) {
+        guard pane.phase == .connected, sessions.contains(where:{ $0 === pane }) else { return }
+        if draftTarget == pane.id {
+            draftTarget = nil
+            search.focus(pane)
+            return
+        }
+        selectTerminal(pane)
+        guard search.selectedPane === pane else { return }
+        draftTarget = pane.id
     }
     @Published var searching = false
     let workspaceID = UUID()

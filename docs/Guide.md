@@ -200,6 +200,14 @@ The prompt comes from your shell. Leave **Studio for new local shells** off to u
 
 Press Command-T for a local login shell. Each session runs in its own pseudo-terminal. Switching to Connections or Files keeps sessions alive. Closing the window ends them.
 
+### Typing over SSH
+
+At an empty shell prompt, click **Compose** in the pane header or press **⌘J**. Edit locally with no round trip per key. Type part of a command, use ↑ and ↓ to highlight a suggestion and press Tab to complete it. Return inserts your line in the selected terminal without adding a newline. Review what the shell received before pressing Return there. Esc cancels. Use the regular terminal for passwords, interactive programs and full-screen editors.
+
+Choose **Remember in this tab** for a draft you want to reuse. The last 40 opted-in lines stay in memory for this connection. A leading space skips recall. **Clear recent** removes them. For commands you want across sessions, save a snippet with ⌘K. Never save secrets in drafts or snippets.
+
+The remote shell still handles directory and file completion, history, and line editing. Common Bash shortcuts include Tab for completion, ↑ for the last command, Control-R for history search and Control-U to clear back to the beginning of the line. Availability depends on the remote shell. Shurongo does not import its history or install a server profile. A server can still log the commands you send.
+
 ## Files
 
 If a saved S3 host cannot open its Keychain item, check the macOS error shown and choose **Retry**. For a temporary connection, choose **Enter keys → Connect once**. This keeps the stored item and saved host unchanged. Only enable **Save replacement keys in macOS Keychain** if you intend to change the stored credentials. Check the displayed server before entering keys. The Keychain status number can be shared for troubleshooting. Never share keys or tokens.

@@ -25,6 +25,7 @@ private struct TerminalSearchCommands: View {
                     .keyboardShortcut(.return,modifiers:[.command,.shift])
             }
             if pane.dormant == nil {
+                Button("Compose Command…") { tabs.compose(pane) }.keyboardShortcut("j")
                 Menu("Terminal Text Size") {
                     Button("Larger") { pane.zoomText(1) }.keyboardShortcut("=")
                     Button("Smaller") { pane.zoomText(-1) }.keyboardShortcut("-")
