@@ -174,7 +174,10 @@ private struct TerminalTab:View {
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @Binding var closing:Session?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    private var fade:Animation? { slate && !reduceMotion ? .easeOut(duration:0.13) : nil }
+    private var darkSlate:Bool { slate && !Appearance.shared.theme.isLight }
     private var active:Bool { tabs.search.selectedPane === session }
     private var paired:Bool {
         guard let selected = tabs.search.selectedPane else { return false }
@@ -187,34 +190,51 @@ private struct TerminalTab:View {
         if slate { return session.studio ? "chevron.left.forwardslash.chevron.right" : "terminal" }
         return session.studio ? "chevron.left.forwardslash.chevron.right" : "apple.logo"
     }
-    private var title:String {
-        let label = tabs.search.label(session.id)
-        guard slate,session.host == nil,session.dormant == nil else { return label }
-        let duplicate = tabs.sessions.contains { $0 !== session && $0.title == session.title && $0.directory == session.directory }
-        let base = duplicate ? label : session.title
-        let name = !session.studio && session.title == "Local" ? "zsh" + base.dropFirst(5) : base
-        let path = (session.directory as NSString).abbreviatingWithTildeInPath
-        return name+"  "+path.safeDisplay
+    private var path:String? {
+        guard slate,session.host == nil,session.dormant == nil else { return nil }
+        return (session.directory as NSString).abbreviatingWithTildeInPath.safeDisplay
     }
+    private var name:String {
+        guard path != nil else { return tabs.search.label(session.id) }
+        let duplicate = tabs.sessions.contains { $0 !== session && $0.title == session.title && $0.directory == session.directory }
+        let base = duplicate ? tabs.search.label(session.id) : session.title
+        return !session.studio && session.title == "Local" ? "zsh" + base.dropFirst(5) : base
+    }
+    private var title:String { name + (path.map { "  " + $0 } ?? "") }
     private var tint:Color {
         if session.phase == .failed { return Ink.warning }
-        if active && slate && !Appearance.shared.theme.isLight { return SlateTerminal.accent }
+        if active && darkSlate { return SlateTerminal.accent }
         return active ? Ink.mint : Ink.quiet
     }
     private var tabLabel:some View {
-        HStack(spacing:7) {
-            if session.phase == .connecting { ProgressView().controlSize(.mini) }
-            else { Image(systemName:icon).foregroundStyle(tint) }
-            Text(title).font(.system(size:13,weight:active ? .semibold : .medium))
-                .foregroundStyle(active ? Ink.white : Ink.quiet).lineLimit(1).truncationMode(.middle)
+        HStack(spacing:slate ? 6 : 7) {
+            if session.phase == .connecting { ProgressView().controlSize(.mini).frame(width:slate ? 20 : nil) }
+            else if slate {
+                Image(systemName:icon).font(.system(size:13,weight:.medium))
+                    .foregroundStyle(tint).frame(width:20,height:21)
+            } else { Image(systemName:icon).foregroundStyle(tint) }
+            if slate {
+                // Keep the same metrics in both states so neighboring tabs stay put.
+                Text(name).font(.system(size:13,weight:.semibold)).lineLimit(1)
+                    .truncationMode(.middle).layoutPriority(1)
+                    .foregroundStyle(active || hovering ? Ink.white : Ink.quiet)
+                if let path {
+                    Text(path).font(.system(size:13,weight:.regular)).foregroundStyle(Ink.quiet)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            } else {
+                Text(title).font(.system(size:13,weight:active ? .semibold : .medium))
+                    .foregroundStyle(active ? Ink.white : Ink.quiet).lineLimit(1).truncationMode(.middle)
+            }
             if session.layout.environment == .production {
                 Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.warning).help("Production")
+                    .fixedSize().layoutPriority(slate ? 2 : 0)
             }
             SearchBadge(search:tabs.search,id:session.id)
         }.padding(.leading,10).padding(.trailing,5).frame(height:33).contentShape(Rectangle())
     }
     private var selectButton:some View {
-        let environment = session.layout.environment?.rawValue ?? "SSH"
+        let environment = session.layout.environment?.rawValue ?? (session.host == nil ? "Local" : "SSH")
         return Button(action:{ tabs.selectTerminal(session) },label:{ tabLabel })
             .buttonStyle(.plain)
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -222,22 +242,41 @@ private struct TerminalTab:View {
     }
     private var closeButton:some View {
         let action = session.projectPane == nil ? "Close \(title)" : "Disconnect \(title) and keep saved terminal"
-        return RowAction(action,"xmark",size:21) {
+        let close = {
             if session.closed { tabs.close(session) } else { closing = session }
-        }.foregroundStyle(Ink.quiet).opacity(hovering || active ? 1 : 0.55)
+        }
+        return Group {
+            if slate {
+                Button(action:close) {
+                    Image(systemName:"xmark").font(.system(size:10,weight:.semibold))
+                        .frame(width:23,height:23).contentShape(Rectangle())
+                }.buttonStyle(SidebarStyle()).accessibilityLabel(action).help(action)
+                    .opacity(hovering ? 1 : (active ? 0.85 : 0.48)).animation(fade,value:hovering)
+            } else {
+                RowAction(action,"xmark",size:21,action:close).opacity(hovering || active ? 1 : 0.55)
+            }
+        }.foregroundStyle(Ink.quiet)
     }
     var body:some View {
         let address = session.host?.projectAddress ?? session.layout.title
-        let darkSlate = slate && !Appearance.shared.theme.isLight
         let fill:Color = active ? (darkSlate ? SlateTerminal.selected : Ink.highlight)
             : (paired || hovering ? (darkSlate ? SlateTerminal.hover : Ink.subtle) : .clear)
-        let shape = RoundedRectangle(cornerRadius:slate ? 11 : 8,style:.continuous)
+        let shape = RoundedRectangle(cornerRadius:slate ? 13 : 8,style:.continuous)
         HStack(spacing:3) {
             selectButton
             if session.projectPane == nil || session.dormant == nil { closeButton }
         }.padding(.trailing,5).frame(maxWidth:slate ? 250 : 210)
-            .background(fill,in:shape)
-            .overlay { if slate && active { shape.strokeBorder(Ink.quiet.opacity(0.20)).allowsHitTesting(false) } }
+            .background {
+                if slate {
+                    shape.fill(fill)
+                        .overlay {
+                            shape.fill(LinearGradient(colors:[.white.opacity(darkSlate ? 0.045 : 0.25),.clear],
+                                                      startPoint:.top,endPoint:.bottom)).opacity(active ? 1 : 0)
+                        }
+                        .overlay { shape.strokeBorder(Ink.white.opacity(active ? 0.12 : 0),lineWidth:0.75) }
+                        .animation(fade,value:active).animation(fade,value:hovering)
+                } else { shape.fill(fill) }
+            }
             .onHover { hovering = $0 }
             .help(Text("\(title) · \(address) · \(session.label)"))
     }

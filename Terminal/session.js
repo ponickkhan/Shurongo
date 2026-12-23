@@ -79,7 +79,7 @@
   // FitAddon clamps a detached/zero-size view to 2 × 1. Even a single
   // resize to that sentinel reflows history and makes zsh redraw over it.
   // Validate before mutating xterm and send the same geometry to the PTY.
-  let attached = false, frame = null;
+  let attached = false, frame = null, syncGrid = true;
   function fitWhenVisible() {
     if (frame !== null || !attached || document.hidden) return;
     frame = requestAnimationFrame(() => {
@@ -91,13 +91,19 @@
       const {cols,rows} = size;
       if (!Number.isInteger(cols) || !Number.isInteger(rows) ||
           cols <= 2 || rows <= 1 || cols > 4096 || rows > 4096) return;
-      if (cols !== terminal.cols || rows !== terminal.rows) terminal.resize(cols,rows);
-      // Resync even on reattachment at the same size. Native code deduplicates.
-      send({cols,rows});
+      // Sub-cell window changes need no PTY traffic. Always resync after
+      // reattachment, even if the first few frames have unusable geometry.
+      const changed = cols !== terminal.cols || rows !== terminal.rows;
+      if (changed) terminal.resize(cols,rows);
+      if (changed || syncGrid) {
+        syncGrid = false;
+        send({cols,rows});
+      }
     });
   }
   window.terminalAttached = value => {
     attached = value;
+    syncGrid = true;
     if (!attached && frame !== null) { cancelAnimationFrame(frame); frame = null; }
     if (attached) fitWhenVisible();
   };
@@ -148,7 +154,9 @@
   };
   window.appearance = ({theme,size,font,height,cursor,blink,lines}) => {
     const colors = palettes[theme] || graphite;
-    search.theme(theme === 'Clean' || theme === 'Paper');
+    const light = theme === 'Clean' || theme === 'Paper';
+    search.theme(light);
+    document.body.style.colorScheme = light ? 'light' : 'dark';
     terminal.options.theme = colors;
     document.body.style.background = colors.background;
     screen.style.background = colors.background;

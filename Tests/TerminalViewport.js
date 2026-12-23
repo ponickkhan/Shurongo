@@ -48,6 +48,7 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
     assert.equal(screen.style.background,background,theme);
     assert.equal(document.body.style.padding,theme === 'Slate' ? '8px 12px' : '',theme);
     assert.equal(lightSearch,light,theme);
+    assert.equal(document.body.style.colorScheme,light ? 'light' : 'dark',theme);
     if (light) assert.notEqual(terminal.options.theme.brightWhite,'#ffffff',theme+' has invisible bright text');
   }
   console.log('PASS terminal palettes and search contrast');
@@ -87,6 +88,16 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
   }
   assert.deepEqual(sizes,[[125,34],...Array(20).fill([[80,33],[77,34],[125,34]]).flat()]);
   assert.deepEqual(messages.filter(m=>!m.ready).map(m=>[m.cols,m.rows]),sizes);
+  const before = messages.length;
+  for (let i=0;i<100;i++) { measure(125,34); paint(); }
+  assert.equal(messages.length,before);
+  window.terminalAttached(false);
+  window.terminalAttached(true);
+  measure(2,1); paint();
+  measure(125,34); paint();
+  measure(125,34); paint();
+  assert.deepEqual(messages.slice(before),[{cols:125,rows:34}]);
+  console.log('PASS 100 same-grid resizes and one reattachment sync');
   const text = () => Array.from({length:terminal.buffer.normal.length},(_,i)=>
     terminal.buffer.normal.getLine(i).translateToString(true)).join('\n');
   assert.equal(text().match(/job-8472/g).length,2);

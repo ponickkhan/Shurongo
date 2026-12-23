@@ -12,6 +12,8 @@ build/vt-lab/WebKitBench
 
 The harness loads a disposable copy of the current terminal resources in WebKit. Each pass sends 48 batches of 640 colored log lines through the same display function and waits for acknowledgements. It alternates the fallback and typed decoder in both orders, checks the retained rows, discards the first round and reports 12 samples per decoder. One-byte acknowledgement measures the software round trip only. Older WebKit versions can skip the comparison.
 
+For a visible rendering check, run `build/vt-lab/WebKitBench --frames` and leave the window in front. With a 120 × 32 Slate terminal, it samples 120 animation callbacks per phase while idle, writing 30 lines per callback and scrolling up two lines per callback. It checks scrollback and the return to live output. Compare median, 95th percentile and maximum intervals against the idle phase on the same display and power settings. These intervals measure WebKit scheduling, not physical display refresh or keystroke latency.
+
 ## Explore native drawing
 
 ```sh

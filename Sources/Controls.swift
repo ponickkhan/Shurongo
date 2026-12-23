@@ -236,6 +236,7 @@ struct TerminalArea:View {
 }
 
 struct Console: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("terminalTheme") private var theme = "Workspace"
     private var slate:Bool { theme == "Slate" }
     @ObservedObject var session:Session
@@ -250,6 +251,10 @@ struct Console: View {
                 VStack(spacing:0) {
                     if slate { TerminalStatus(session:session).environment(\.colorScheme,.dark) }
                     TerminalView(session:session).id(session.id)
+                        // Keep the hosted WebKit surface clear of the pane outline
+                        // while AppKit and SwiftUI resize their layers independently.
+                        .padding(.horizontal,slate ? 1 : 0)
+                        .padding(.bottom,slate ? 6 : 0)
                         .overlay {
                             if let host = session.host,session.phase == .connecting,!session.hasOutput {
                                 LoginProgress(host:host).allowsHitTesting(false).clipped()
@@ -277,7 +282,8 @@ struct Console: View {
                     .overlay {
                         if slate {
                             RoundedRectangle(cornerRadius:10,style:.continuous)
-                                .strokeBorder(split && focused ? SlateTerminal.accent : SlateTerminal.line)
+                                .strokeBorder(split && focused ? SlateTerminal.focus : SlateTerminal.line)
+                                .animation(reduceMotion ? nil : .easeOut(duration:0.12),value:focused)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -298,6 +304,9 @@ struct TerminalStatus:View {
     @ObservedObject var session:Session
     @AppStorage("terminalSize") private var baseSize = 16
 
+    private var displayName:String {
+        slate && session.title == "Local" && session.host == nil ? "zsh" : session.title
+    }
     private var location:String {
         if let host = session.host { return host.projectAddress }
         return (session.directory as NSString).abbreviatingWithTildeInPath
@@ -317,21 +326,33 @@ struct TerminalStatus:View {
     var body:some View {
         HStack(spacing:6) {
             if slate && session.phase == .connected {
-                Image(systemName:session.host == nil ? "terminal" : "lock")
+                Image(systemName:session.host == nil ? "chevron.right" : "lock")
+                    .font(.system(size:12,weight:.semibold))
                     .foregroundStyle(SlateTerminal.text).accessibilityLabel(session.label)
             } else {
                 Circle().fill(session.phase.color).frame(width:7,height:7).help(session.label)
                     .accessibilityLabel(session.label)
             }
             if session.layout.environment == .production { EnvironmentMark(value:.production) }
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:8) {
-                    Text(slate && session.title == "Local" && session.host == nil ? "zsh" : session.title).fontWeight(.medium).foregroundStyle(slate ? SlateTerminal.text : Ink.white)
-                    if session.phase != .connected { Text(session.label) }
-                    else if location != session.title { Text(location).fontDesign(.monospaced) }
-                }.fixedSize()
-                Text(session.title).foregroundStyle(slate ? SlateTerminal.text : Ink.white).lineLimit(1).truncationMode(.middle)
-            }.help(session.label+" · "+location)
+            if slate {
+                HStack(spacing:6) {
+                    Text(displayName).fontWeight(.medium).foregroundStyle(SlateTerminal.text)
+                        .layoutPriority(1)
+                    if session.phase != .connected { Text(session.label).layoutPriority(2) }
+                    else if location != session.title {
+                        Text(location.safeDisplay).truncationMode(.middle)
+                    }
+                }.lineLimit(1).truncationMode(.middle).help(session.label+" · "+location.safeDisplay)
+            } else {
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) {
+                        Text(session.title).fontWeight(.medium).foregroundStyle(Ink.white)
+                        if session.phase != .connected { Text(session.label) }
+                        else if location != session.title { Text(location).fontDesign(.monospaced) }
+                    }.fixedSize()
+                    Text(session.title).foregroundStyle(Ink.white).lineLimit(1).truncationMode(.middle)
+                }.help(session.label+" · "+location)
+            }
             Spacer(minLength:0)
             if session.fileStart == nil,let rule = session.host?.forwarding {
                 Image(systemName:"arrow.left.arrow.right").help("\(rule.kind.rawValue) · \(rule.listen)")
