@@ -85,7 +85,9 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 #caption{color:var(--muted);font-size:17px;text-align:center;text-wrap:balance;max-width:720px;margin:0 auto 36px}
 .gallery-view{width:min(100%,900px);margin:auto;aspect-ratio:30/19;display:grid;place-items:center}
 .gallery-view .app-window{width:100%}
-.gallery-view .app-window:has([data-shot=monitor]){width:95%}
+.gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:95%}
+.gallery-view .app-window:has([data-shot=security]){width:85%}
+.dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}
 .gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(150deg,var(--sky),var(--mist))}
 .dialog-shot{width:min(69%,620px)}
 .dialog-shot:has([data-shot=follow]){width:min(38%,346px)}
@@ -128,7 +130,7 @@ body:has(dialog[open]){overflow:hidden}
 }
 @media(max-width:780px){
  header{gap:14px;border-radius:19px;margin-top:13px;padding:8px}
- nav a:not(:first-child){display:none}
+ header nav a:not(:first-child){display:none}
  .brand{font-size:18px;gap:3px}.brand img{width:35px;height:35px}
  .lead h1{font-size:clamp(36px,8vw,54px);max-width:550px;margin-inline:auto}
  .intro{padding-top:50px}

@@ -110,7 +110,7 @@ document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Shurongo in one minute · Sample project · English captions';
+  description.textContent = 'Shurongo for Mac · 4:12 · Sample project · English captions';
   modal.showModal();
   video.play().catch(() => {});
 }));

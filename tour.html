@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Shurongo in one minute — Shurongo</title>
+<title>Shurongo for Mac — Product tour and transcript</title>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="brand.png">
 <script>
@@ -12,6 +12,22 @@ let savedTheme = 'auto';
 try { savedTheme = localStorage.getItem('appearance') || 'auto'; } catch {}
 document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : savedTheme;
 </script>
+<style>
+.tour-page{padding-block:clamp(32px,5vw,68px)}
+.tour-page h1{font-size:clamp(32px,4vw,50px);margin-bottom:26px}
+.film-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:26px;align-items:start}
+.film-layout video{border-radius:16px;box-shadow:var(--shadow)}
+.chapters{display:grid;gap:1px}
+.chapters a{display:flex;align-items:baseline;gap:13px;font-size:14px;font-weight:500;padding:6px 10px;border-radius:10px}
+.chapters time{min-width:33px;font-variant-numeric:tabular-nums;color:var(--quiet)}
+.chapters [aria-current],.chapters a:hover{color:var(--blue);background:var(--fill)}
+.tour-page .article{margin:auto;padding:10px 0 0}
+.tour-page .tour-title{max-width:none;padding:0}
+.tour-page .article h3{font-size:20px;margin-top:28px}
+.tour-page .article h2{font-size:32px}
+@media(max-width:950px){.film-layout{grid-template-columns:1fr}.chapters{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:630px){.chapters{grid-template-columns:1fr}.chapters a{padding:9px 8px}}
+</style>
 </head>
 <body id="top">
 <header class="wrap glass">
@@ -26,32 +42,96 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 <button data-mode="auto" title="Follow system" aria-label="System"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
 </div>
 </header>
-<main class="wrap article">
-<a class="eyebrow" href="index.html">← Shurongo</a>
-<h1>Shurongo in one minute</h1>
-<p><a href="tour.mp4" data-film>Watch the narrated tour ↗</a></p>
-<h2>Transcript</h2>
-<p>An invoice is late. The customer wants to know why. In Shurongo, open the project and choose the queue worker.</p>
-<p>Monitor shows CPU, memory, disk, and network activity over SSH. There’s nothing to install on the server.</p>
-<p>Ask Codex or Claude Code, “What’s using the most memory?” Your project rules decide what the agent can read. The activity log shows what it checked, and when access ended. Keep that conversation open. Check the queue in another tab.</p>
-<p>Now follow the job across three terminals. There’s the timeout. Five seconds later, the retry starts. And there it is. Invoice sent.</p>
-<p>Next time, press Command K. Pick a saved command, fill in the details, and check the server before you run it. Shurongo. Free and open source for Mac.</p>
-<h2>Follow the sample job</h2>
-<ol>
-<li>An invoice arrived late. Open Invoice service and choose the queue worker in Monitor. Review live CPU, RAM, root disk, network and processes.</li>
-<li>Ask Codex for a fresh reading. The project rules apply to this request. PostgreSQL has the largest resident memory reading. Check Activity log to see when access ended.</li>
-<li>Check the queue worker in a second tab. The service is running, so follow the job ID to see whether the invoice went through.</li>
-<li>Follow job-8472 across three terminals. The first attempt timed out. A retry started five seconds later and the invoice was sent.</li>
-<li>Press ⌘K to find Recent service logs. Fill in the service and line count, then check the destination and command. Inserting leaves the final Return to you.</li>
-</ol>
-</main>
-<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
-<dialog aria-label="Shurongo preview"><button class="close" aria-label="Close preview">×</button>
-<img id="large" alt="" hidden>
-<video controls playsinline preload="none" aria-label="Captioned project workflow with sample data" aria-describedby="description" hidden>
+<main class="wrap tour-page"><div class="article tour-title">
+<h1>Shurongo for Mac</h1></div>
+<div class="film-layout">
+<video id="tour-player" controls playsinline preload="none" poster="overview.png" src="tour.mp4" aria-label="Shurongo product tour with a sample project, 4 minutes 12 seconds">
 <track kind="captions" src="tour.en.vtt" srclang="en" label="English">
 </video>
-<p id="description"></p></dialog>
+<nav class="chapters" aria-label="Tour chapters">
+<a href="#tour-player" data-start="0"><time datetime="PT0S">0:00</time>Shurongo for Mac</a>
+<a href="#tour-player" data-start="17.63"><time datetime="PT17.63S">0:17</time>The missing invoice</a>
+<a href="#tour-player" data-start="27.57"><time datetime="PT27.57S">0:27</time>Project setup</a>
+<a href="#tour-player" data-start="43.17"><time datetime="PT43.17S">0:43</time>Terminals and live search</a>
+<a href="#tour-player" data-start="73"><time datetime="PT73S">1:13</time>Reusable commands</a>
+<a href="#tour-player" data-start="86.67"><time datetime="PT86.67S">1:26</time>Database tunnels</a>
+<a href="#tour-player" data-start="97.52"><time datetime="PT97.52S">1:37</time>Files and sharing</a>
+<a href="#tour-player" data-start="118.28"><time datetime="PT118.28S">1:58</time>Monitor and history</a>
+<a href="#tour-player" data-start="141.77"><time datetime="PT141.77S">2:21</time>Codex and Claude Code</a>
+<a href="#tour-player" data-start="164.55"><time datetime="PT164.55S">2:44</time>Agent permissions and activity</a>
+<a href="#tour-player" data-start="191.84"><time datetime="PT191.84S">3:11</time>Security Watch</a>
+<a href="#tour-player" data-start="210.04"><time datetime="PT210.04S">3:30</time>Always On and availability</a>
+<a href="#tour-player" data-start="224.86"><time datetime="PT224.86S">3:44</time>Outage and recovery alerts</a>
+<a href="#tour-player" data-start="232.61"><time datetime="PT232.61S">3:52</time>Shurongo overview</a>
+</nav>
+</div>
+<section class="article" id="transcript">
+<h2>Transcript</h2>
+<h3>Shurongo for Mac</h3>
+<p>Shurongo is a native SSH client for Mac, built for developers who work with servers every day. It brings your terminals, files, database tunnels, monitoring, and AI agents together in one place, organized around the projects you work on.</p>
+<h3>The missing invoice</h3>
+<p>Let’s see how it works. Imagine you’re running an online store. A customer has placed an order, but their invoice hasn’t arrived.</p>
+<h3>Project setup</h3>
+<p>Where do you start? Open your project in Shurongo. Your servers, working directories, terminal layouts, and database connections are already organized. Choose which connections to start, and pick up where you left off.</p>
+<h3>Terminals and live search</h3>
+<p>Open multiple terminals side by side. Run commands, inspect logs, and follow what’s happening across your servers. Looking for a particular request? Select its ID in one terminal and follow it across the others, as new messages come in. There’s the problem. The first attempt timed out. Five seconds later, another worker picked up the job. And there it is. Invoice sent.</p>
+<h3>Reusable commands</h3>
+<p>For commands you use frequently, save them as reusable snippets. Press Command K, find a command, fill in the variables, and preview exactly what will run, and where.</p>
+<h3>Database tunnels</h3>
+<p>Need to inspect the database? Start a secure tunnel and connect using your favorite database client. You can manage tunnels directly from the Mac menu bar.</p>
+<h3>Files and sharing</h3>
+<p>Working with files is just as simple. Browse your Mac, remote servers, and Amazon S3 side by side. Transfer entire folders, edit remote files, and resume interrupted transfers. You can even share files directly with another computer using a one-time code.</p>
+<h3>Monitor and history</h3>
+<p>Now, let’s take a closer look at the server. Monitor shows live CPU, memory, disk, network activity, and running processes. For live monitoring, there’s nothing to install on the server. Switch to History and explore up to thirty days of recorded metrics. See that spike? Memory usage nearly doubled.</p>
+<h3>Codex and Claude Code</h3>
+<p>Let’s ask Codex. “What’s using the most memory right now?” You can work with Codex or Claude Code directly inside Shurongo, or from your existing connected conversations. Your agents can inspect server resources, query databases, read logs, and work with Docker containers and services.</p>
+<h3>Agent permissions and activity</h3>
+<p>And you decide how much access they have. Allow routine checks. Require approval for sensitive operations. Block changes you don’t want happening in production. Shurongo’s built-in policy engine, powered by Olonghon, checks each request against your project permissions. Keep multiple conversations open, review previous sessions, and see what your agents did in the Activity log.</p>
+<h3>Security Watch</h3>
+<p>But what happens when you step away from your Mac? Security Watch monitors your servers for repeated login failures, unexpected account changes, and changes to SSH keys. Set your own alert thresholds for CPU, memory, disk, and network usage.</p>
+<h3>Always On and availability</h3>
+<p>With Always On, checks continue running on your server, even when your Mac is asleep. And with an independent observer, you can monitor your websites, APIs, and server availability from another machine.</p>
+<h3>Outage and recovery alerts</h3>
+<p>Receive alerts through Telegram, ntfy, or webhooks when something goes wrong, and again when it recovers.</p>
+<h3>Shurongo overview</h3>
+<p>From everyday development to production troubleshooting, Shurongo keeps your infrastructure organized, accessible, and under your control. Shurongo. Free and open source for Mac. No subscription. No account required to get started.</p>
+</section>
+</main>
+<footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
 <script src="install.js"></script>
+<script>
+const player = document.querySelector('#tour-player');
+const chapters = [...document.querySelectorAll('[data-start]')];
+function matchFilm() {
+  const film = asset('tour','mp4');
+  chapters.forEach(link => link.href = film + '#t=' + link.dataset.start);
+  player.poster = asset('overview','png');
+  if (player.getAttribute('src') === film) return;
+  const position = player.currentTime, playing = !player.paused, rate = player.playbackRate;
+  if (position || playing) player.preload = "metadata";
+  player.src = film;
+  if (position) player.currentTime = position;
+  player.playbackRate = rate;
+  if (playing) player.play().catch(() => {});
+}
+new MutationObserver(matchFilm).observe(root,{attributes:true,attributeFilter:['data-theme']});
+matchFilm();
+chapters.forEach(link => link.addEventListener('click',event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  player.currentTime = Number(link.dataset.start);
+  player.play().catch(() => {});
+  player.scrollIntoView({block:'nearest'});
+}));
+function markChapter() {
+  const current = chapters.filter(link => Number(link.dataset.start) <= player.currentTime + 0.015).pop();
+  for (const link of chapters) {
+    if (link === current) link.setAttribute('aria-current','true');
+    else link.removeAttribute('aria-current');
+  }
+}
+player.addEventListener('timeupdate',markChapter);
+markChapter();
+</script>
 </body>
 </html>
