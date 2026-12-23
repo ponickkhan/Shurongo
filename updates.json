@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.16",
-      "notes": "- Install & Restart now prevents the outgoing copy from opening again during replacement. Shurongo reopens the updated app even when another copy is running.\n- Homebrew can identify the installed build after an in-app update. Shurongo checks for and installs signed updates without running Homebrew or calling the GitHub API.",
-      "bytes": 34961661
+      "tag": "v0.1.1-beta.17",
+      "notes": "- **Security Watch** checks Linux sign-ins, account changes and SSH keys. Review changes against a saved reference. No AI account is needed.\n- **Monitor** keeps 30 days of usage history on your Mac. Set alerts when CPU, memory, root disk or network use stays above a threshold.\n- **Always On** can keep checks running on a Linux server when your Mac is offline. **External availability** uses a separate server to detect an SSH outage or a failing website or API.\n- **Phone alerts** support Telegram, ntfy and webhooks. Choose how many failed checks should trigger an alert. If a channel loses a delivery receipt, review it before later availability messages go out on that channel.",
+      "bytes": 35864338
     }
   ]
 }
