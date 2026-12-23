@@ -245,6 +245,8 @@ site/audit-light.png
 site/audit.png
 site/chat-light.png
 site/chat.png
+site/compose-light.png
+site/compose.png
 site/files-light.png
 site/files.png
 site/follow-light.png
