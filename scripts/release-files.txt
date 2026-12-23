@@ -283,6 +283,7 @@ site/select-light.png
 site/select.png
 site/share-light.png
 site/share.png
+site/shurongo-128.png
 site/snippets-light.png
 site/snippets.png
 site/story.html

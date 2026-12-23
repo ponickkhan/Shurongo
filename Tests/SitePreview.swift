@@ -69,7 +69,7 @@ for mode in ["dark","light"] {
     let suffix = mode == "dark" ? "" : "-light"
     let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
     expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
-    expect("document.querySelector('.brand img').naturalWidth>0 && document.querySelector('.float-chat img').src.endsWith('chat\(suffix).png')","film poster and brand "+mode)
+    expect("document.querySelector('.brand img').naturalWidth===128 && document.querySelector('.float-chat img').src.endsWith('chat\(suffix).png')","film poster and brand "+mode)
     expect("document.querySelector('#new a[href=\"https://github.com/ponickkhan/olonghon\"]')?.offsetWidth>0","Olonghon credit "+mode)
     expect("['new','workspace','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","homepage sections "+mode)
     expect("['agents','tour','privacy','story','install'].every(name=>document.querySelector('a[href=\"'+name+'.html\"]'))","guides "+mode)

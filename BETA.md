@@ -10,6 +10,7 @@
 - **Try Slate** in Terminal Settings (⌘,). Compact tabs show the active pane and recognize common foreground programs on your Mac. Your existing prompt and appearance stay in place until you choose a preset.
 - **Find your way around** with ⌘K. Search for Compose, terminal settings or the guide. Get Started opens your usual local shell with ⌘T or a Studio shell with Git status and inline hints with ⌥⌘T.
 - **Fix a saved connection** from Monitor or Security. Both now distinguish a missing server from a linked server that needs attention.
+- **A new app icon** brings the teal mark to the Dock and Finder with a softer glass finish.
 
 ## Try it in a terminal
 
