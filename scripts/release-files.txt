@@ -242,6 +242,8 @@ site/files-light.png
 site/files.png
 site/follow-light.png
 site/follow.png
+site/history-light.png
+site/history.png
 site/hosts-light.png
 site/hosts.png
 site/index.html
@@ -262,8 +264,12 @@ site/projects-light.png
 site/projects.png
 site/queue-light.png
 site/queue.png
+site/recovered-light.png
+site/recovered.png
 site/repair-light.png
 site/repair.png
+site/security-light.png
+site/security.png
 site/select-light.png
 site/select.png
 site/share-light.png

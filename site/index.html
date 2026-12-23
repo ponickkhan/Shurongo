@@ -112,7 +112,9 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 #caption{color:var(--muted);font-size:17px;text-align:center;text-wrap:balance;max-width:720px;margin:0 auto 36px}
 .gallery-view{width:min(100%,900px);margin:auto;aspect-ratio:30/19;display:grid;place-items:center}
 .gallery-view .app-window{width:100%}
-.gallery-view .app-window:has([data-shot=monitor]){width:95%}
+.gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:95%}
+.gallery-view .app-window:has([data-shot=security]){width:85%}
+.dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}
 .gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(150deg,var(--sky),var(--mist))}
 .dialog-shot{width:min(69%,620px)}
 .dialog-shot:has([data-shot=follow]){width:min(38%,346px)}
@@ -155,7 +157,7 @@ body:has(dialog[open]){overflow:hidden}
 }
 @media(max-width:780px){
  header{gap:14px;border-radius:19px;margin-top:13px;padding:8px}
- nav a:not(:first-child){display:none}
+ header nav a:not(:first-child){display:none}
  .brand{font-size:18px;gap:3px}.brand img{width:35px;height:35px}
  .lead h1{font-size:clamp(36px,8vw,54px);max-width:550px;margin-inline:auto}
  .intro{padding-top:50px}
@@ -236,15 +238,15 @@ body:has(dialog[open]){overflow:hidden}
 <small>Free and open source · macOS 14+</small>
 </div>
 </section>
-<section class="tour" id="tour" aria-label="One-minute product film">
-<a class="hero-art" data-film href="tour.mp4" aria-label="Play the one-minute Shurongo tour with narration and English captions">
+<section class="tour" id="tour" aria-label="Shurongo product tour">
+<a class="hero-art" data-film href="tour.mp4" aria-label="Play the full Shurongo tour with narration and English captions">
 <span class="poster">
 <span class="app-window"><img data-shot="overview" src="overview.png" data-light-src="overview-light.png" width="2400" height="1520" alt="Shurongo project overview with terminals, files and tunnels" fetchpriority="high" decoding="sync"></span>
 <span class="float-chat"><img data-shot="chat" src="chat.png" alt="" fetchpriority="high"></span>
 <span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.25Q5 1.8 7.2 3L21 10.7q2 1.3 0 2.6L7.2 21Q5 22.2 5 19.75Z"/></svg></span>
 </span>
 </a>
-<div class="film-caption"><span>Watch Shurongo in action · 1 min</span><a href="tour.html">Read the transcript</a></div>
+<div class="film-caption"><span>Watch Shurongo in action · 4:12</span><a href="tour.html">Chapters and transcript</a></div>
 </section>
 <section id="new" class="wrap showcase" aria-labelledby="agent-title">
 <strong class="eyebrow">Agents</strong>
@@ -269,6 +271,9 @@ body:has(dialog[open]){overflow:hidden}
 <div class="features" role="group" aria-label="Explore the workspace">
 <button data-feature="files" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3.">Files</button>
 <button data-feature="monitor" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Live charts and the busiest processes on a Linux server." data-description="Check CPU, memory, disk and network use over SSH without installing anything on the server.">Monitor</button>
+<button data-feature="history" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="An hour of server metrics with a spike in memory use." data-description="Record up to 30 days of readings on your Mac. Compare a memory spike with CPU, disk and network activity.">History</button>
+<button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps.">Security</button>
+<button data-feature="recovered" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="An independent observer reports that the website recovered after two failed checks." data-description="Check a website or API from a second server. Get outage and recovery alerts through Telegram, ntfy or webhooks.">Alerts</button>
 <button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="A timeout and a successful retry across three terminal sessions." data-description="Select a job ID and press ⇧⌘L to follow it across SSH tabs.">Terminals</button>
 <button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
 <button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Port forwarding controls with database checks and disconnect alerts." data-description="Start a tunnel from the menu bar and check whether the database responds.">Tunnels</button>
@@ -409,7 +414,7 @@ document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Shurongo in one minute · Sample project · English captions';
+  description.textContent = 'Shurongo for Mac · 4:12 · Sample project · English captions';
   modal.showModal();
   video.play().catch(() => {});
 }));

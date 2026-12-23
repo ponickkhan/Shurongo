@@ -81,7 +81,7 @@ for mode in ["dark","light"] {
         expect("['a.download','.play'].every(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})","click targets \(width) "+mode)
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
         if width == 1440 || width == 320 {
-            for feature in ["files","monitor","follow","snippets","menu","share"] {
+            for feature in ["files","monitor","history","security","recovered","follow","snippets","menu","share"] {
                 _ = js("document.querySelector('[data-feature=\(feature)]').click()")
                 let src = "preview.src.endsWith('\(feature)\(suffix).png')"
                 expect("preview.complete && preview.naturalWidth>0 && \(src) && preview.parentElement.href===preview.src && document.documentElement.scrollWidth<=innerWidth && document.querySelector('[data-feature][aria-pressed=true]').dataset.feature==='\(feature)'","gallery "+feature+" "+mode)
@@ -104,7 +104,7 @@ for mode in ["dark","light"] {
     expect("modal.open && !video.hidden && video.controls && !video.muted && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
     expect("!modal.open && video.paused","pause tour")
-    print("PASS "+mode+" site at five widths, poster, guides, agent walkthrough, six workspace views, zoom and tour")
+    print("PASS "+mode+" site at five widths, poster, guides, agent walkthrough, nine workspace views, zoom and tour")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")
@@ -124,6 +124,9 @@ for name in ["agents","tour","privacy","story","install"] {
     expect("document.readyState==='complete' && typeof paint==='function' && document.querySelector('.article h1')?.offsetWidth>0","guide "+name)
     for width in [320,1440] {
         panel.setContentSize(NSSize(width:width,height:960))
+        if name == "tour" {
+            expect("document.querySelectorAll('.chapters [data-start]').length===14 && Array.from(document.querySelectorAll('.chapters a')).every(a=>a.offsetWidth>0) && document.querySelector('#tour-player track[srclang=en]')", "tour chapters and captions at \(width)")
+        }
         expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && Array.from(document.querySelectorAll('img[src]')).every(i=>i.naturalWidth>0)","guide "+name+" at \(width)")
     }
 }

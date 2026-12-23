@@ -2,7 +2,7 @@
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>A native SSH client for macOS with project permissions for Claude Code and Codex, SFTP, Amazon S3 and port forwarding.</strong></p>
 <p align="center">Free · <a href="LICENSE">MIT</a> · macOS 14+ · Apple silicon and Intel · No account required</p>
-<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.17">Beta 17 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">60-second tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.17">Beta 17 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">4:12 product tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
 
 Open a project to see its SSH sessions, folders and tunnels together. Select a job ID in one terminal and press **⇧⌘L** to follow it across the others. Search stays on your Mac.
 
