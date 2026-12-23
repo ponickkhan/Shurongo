@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.17",
-      "notes": "- **Security Watch** checks Linux sign-ins, account changes and SSH keys. Review changes against a saved reference. No AI account is needed.\n- **Monitor** keeps 30 days of usage history on your Mac. Set alerts when CPU, memory, root disk or network use stays above a threshold.\n- **Always On** can keep checks running on a Linux server when your Mac is offline. **External availability** uses a separate server to detect an SSH outage or a failing website or API.\n- **Phone alerts** support Telegram, ntfy and webhooks. Choose how many failed checks should trigger an alert. If a channel loses a delivery receipt, review it before later availability messages go out on that channel.",
-      "bytes": 35864338
+      "tag": "v0.1.1-beta.18",
+      "notes": "- **Compose over SSH** with ⌘J. Type locally, press Tab to complete a suggestion and Return to insert it at an empty prompt. Review the line in the terminal before pressing Return to run it.\n- **Try Slate** in Terminal Settings (⌘,). Compact tabs show the active pane and recognize common foreground programs on your Mac. Your existing prompt and appearance stay in place until you choose a preset.\n- **Find your way around** with ⌘K. Search for Compose, terminal settings or the guide. Get Started opens your usual local shell with ⌘T or a Studio shell with Git status and inline hints with ⌥⌘T.\n- **Fix a saved connection** from Monitor or Security. Both now distinguish a missing server from a linked server that needs attention.\n- **A new app icon** brings the teal mark to the Dock and Finder with a softer glass finish.",
+      "bytes": 38060060
     }
   ]
 }
