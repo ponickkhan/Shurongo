@@ -184,6 +184,12 @@ Tools/InvestigationLab/relay/main.go
 Tools/PilotDashboard.html
 Tools/ServerWatch.py
 Tools/SignUpdate.swift
+Tools/TerminalLab/Grid.c
+Tools/TerminalLab/Grid.h
+Tools/TerminalLab/README.md
+Tools/TerminalLab/WebKitBench.swift
+Tools/TerminalLab/main.swift
+Tools/TerminalLab/run.sh
 Tools/Updater.swift
 Tools/UsageDashboard.command
 Tools/VerifyUpdate.swift

@@ -130,6 +130,7 @@ private struct WorkspaceContent:View {
 }
 
 struct TerminalStrip:View {
+    @AppStorage("terminalTheme") private var theme = "Workspace"
     @EnvironmentObject var tabs:Tabs
     @Binding var closing:Session?
     var body:some View {
@@ -162,11 +163,14 @@ struct TerminalStrip:View {
                 Divider().frame(height:18)
                 TerminalActions(primary:primary)
             }
-        }.buttonStyle(.plain).padding(.horizontal,14).frame(height:50).background(Ink.bar)
+        }.buttonStyle(.plain).padding(.horizontal,14).frame(height:theme == "Slate" ? 45 : 50)
+            .background(theme == "Slate" && !Appearance.shared.theme.isLight ? SlateTerminal.strip : Ink.bar)
     }
 }
 
 private struct TerminalTab:View {
+    @AppStorage("terminalTheme") private var theme = "Workspace"
+    private var slate:Bool { theme == "Slate" }
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @Binding var closing:Session?
@@ -180,10 +184,23 @@ private struct TerminalTab:View {
         if session.dormant != nil { return "terminal" }
         if session.phase == .failed { return "exclamationmark.triangle" }
         if session.host != nil { return "terminal" }
+        if slate { return session.studio ? "chevron.left.forwardslash.chevron.right" : "terminal" }
         return session.studio ? "chevron.left.forwardslash.chevron.right" : "apple.logo"
     }
-    private var title:String { tabs.search.label(session.id) }
-    private var tint:Color { session.phase == .failed ? Ink.warning : (active ? Ink.mint : Ink.quiet) }
+    private var title:String {
+        let label = tabs.search.label(session.id)
+        guard slate,session.host == nil,session.dormant == nil else { return label }
+        let duplicate = tabs.sessions.contains { $0 !== session && $0.title == session.title && $0.directory == session.directory }
+        let base = duplicate ? label : session.title
+        let name = !session.studio && session.title == "Local" ? "zsh" + base.dropFirst(5) : base
+        let path = (session.directory as NSString).abbreviatingWithTildeInPath
+        return name+"  "+path.safeDisplay
+    }
+    private var tint:Color {
+        if session.phase == .failed { return Ink.warning }
+        if active && slate && !Appearance.shared.theme.isLight { return SlateTerminal.accent }
+        return active ? Ink.mint : Ink.quiet
+    }
     private var tabLabel:some View {
         HStack(spacing:7) {
             if session.phase == .connecting { ProgressView().controlSize(.mini) }
@@ -211,12 +228,16 @@ private struct TerminalTab:View {
     }
     var body:some View {
         let address = session.host?.projectAddress ?? session.layout.title
-        let fill:Color = active ? Ink.highlight : (paired || hovering ? Ink.subtle : .clear)
+        let darkSlate = slate && !Appearance.shared.theme.isLight
+        let fill:Color = active ? (darkSlate ? SlateTerminal.selected : Ink.highlight)
+            : (paired || hovering ? (darkSlate ? SlateTerminal.hover : Ink.subtle) : .clear)
+        let shape = RoundedRectangle(cornerRadius:slate ? 11 : 8,style:.continuous)
         HStack(spacing:3) {
             selectButton
             if session.projectPane == nil || session.dormant == nil { closeButton }
-        }.padding(.trailing,5).frame(maxWidth:210)
-            .background(fill,in:RoundedRectangle(cornerRadius:8))
+        }.padding(.trailing,5).frame(maxWidth:slate ? 250 : 210)
+            .background(fill,in:shape)
+            .overlay { if slate && active { shape.strokeBorder(Ink.quiet.opacity(0.20)).allowsHitTesting(false) } }
             .onHover { hovering = $0 }
             .help(Text("\(title) · \(address) · \(session.label)"))
     }

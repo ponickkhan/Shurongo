@@ -17,18 +17,20 @@ struct TerminalSettings:View {
     @AppStorage("compactPrompt") private var compact = false
     @AppStorage("terminalSuggestions") private var suggestions = true
     @Environment(\.dismiss) private var dismiss
-    private let themes = ["Workspace","Midnight","Graphite","Lagoon","Forest","Ember","Ink","Clean","Paper"]
+    private let themes = ["Workspace","Slate","Midnight","Graphite","Lagoon","Forest","Ember","Ink","Clean","Paper"]
     private let fonts = ["Automatic","Menlo","Monaco","SF Mono","JetBrains Mono","Hack Nerd Font"]
     private var style:String { theme == "Workspace" ? Appearance.shared.theme.rawValue : theme }
     private var settings:[String] { [theme,String(size),font,String(height),cursor,String(blink),String(lines)] }
     private var sample:some View {
         let light = ["Clean","Paper"].contains(style)
-        let bg:[String:Int] = ["Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
+        let bg:[String:Int] = ["Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
                               "Ember":0x1d1816,"Ink":0x08090b,"Clean":0xffffff,"Paper":0xfaf8f2]
         let rgb = bg[style] ?? 0x10131b
         let paper = Color(red:Double(rgb >> 16)/255,green:Double(rgb >> 8 & 255)/255,blue:Double(rgb & 255)/255)
-        let accent = light ? Color(red:0.07,green:0.4,blue:0.29) : Color(red:0.42,green:0.88,blue:0.72)
+        let accent = style == "Slate" ? Color(red:0.40,green:0.62,blue:1.0) : light ? Color(red:0.07,green:0.4,blue:0.29) : Color(red:0.42,green:0.88,blue:0.72)
         let pt = CGFloat(min(size,21))
+        let sampleFont = font == "Hack Nerd Font" ? "HackNerdFontMono-Regular" : font
+        let face = sampleFont == "Automatic" || NSFont(name:sampleFont,size:pt) == nil ? "Menlo" : sampleFont
         return VStack(alignment:.leading,spacing:pt * (height-1)) {
             if studio && !compact {
                 HStack { Text("~/Projects/studio").foregroundStyle(light ? Color.blue : Color.cyan); Text("git:main").foregroundStyle(accent) }
@@ -42,13 +44,22 @@ struct TerminalSettings:View {
                     .offset(y:cursor == "underline" ? pt*0.45 : 0)
                 if studio && suggestions { Text("atus").opacity(0.55) }
             }
-        }.font(.custom(font == "Automatic" ? "Menlo" : font,size:pt))
+        }.font(.custom(face,size:pt))
             .foregroundStyle(light ? Color.black : Color.white).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal,18).frame(maxWidth:.infinity,minHeight:80,alignment:.leading).surface(12,color:paper)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             sample
+            HStack {
+                Text("Compact tabs, tight spacing and a steady cursor.")
+                    .foregroundStyle(Ink.quiet).font(.callout)
+                Spacer()
+                Button("Use Slate preset") {
+                    theme = "Slate"; font = "Hack Nerd Font"; size = 14; height = 1.1
+                    cursor = "block"; blink = false
+                }.help("Use Slate with Hack Nerd Font, 14 px and compact spacing. Leaves shell and paste settings unchanged.")
+            }
             Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:12) {
                 GridRow {
                     Text("Theme")
@@ -88,7 +99,7 @@ struct TerminalSettings:View {
             Divider()
             Toggle("Confirm multiline pastes on production hosts",isOn:$confirmProductionPaste)
             Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
-            Text("Studio uses a separate zsh profile with Tab completion. It skips personal startup files and keeps history in memory. SSH uses the remote shell.")
+            Text("Leave Studio off to use your own zsh prompt, including Powerlevel10k. Studio skips personal startup files and keeps history in memory. SSH uses the remote shell.")
                 .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
             Picker("Prompt",selection:$compact) {
                 Text("Two lines · Git").tag(false)

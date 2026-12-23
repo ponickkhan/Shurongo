@@ -39,6 +39,17 @@ extension WorkspaceTheme {
 struct Palette {
     let canvas,bar,rail,panel,field,subtle,highlight,text,quiet,accent,link,button:Int
 }
+// Terminal-only colors stay independent of the rest of the workspace.
+enum SlateTerminal {
+    static let background = Color(rgb:0x10141a)
+    static let strip = Color(rgb:0x0b0e13)
+    static let selected = Color(rgb:0x2b3038)
+    static let hover = Color(rgb:0x191d23)
+    static let text = Color(rgb:0xdfe5ed)
+    static let muted = Color(rgb:0x9fa9b6)
+    static let line = Color(rgb:0x343b46)
+    static let accent = Color(rgb:0x80d9b5)
+}
 enum Ink {
     private static var palette:Palette { Appearance.shared.theme.palette }
     static var field:Color { Color(rgb:palette.field) }

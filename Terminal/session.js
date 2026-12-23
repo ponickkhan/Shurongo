@@ -102,16 +102,27 @@
     if (attached) fitWhenVisible();
   };
   document.addEventListener('visibilitychange',fitWhenVisible);
-  window.display = encoded => new Promise(resolve => {
+  // Keep PTY chunks binary, including partial UTF-8 and escape sequences.
+  // Older WebKit releases lack the typed-array decoder.
+  function decodeChunk(encoded) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(encoded);
     const raw = atob(encoded);
     const bytes = new Uint8Array(raw.length);
     for (let i=0; i<raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    terminal.write(bytes, () => resolve(true));
+    return bytes;
+  }
+  window.display = encoded => new Promise(resolve => {
+    terminal.write(decodeChunk(encoded), () => resolve(true));
   });
   window.insertSnippet = command => { markPaste(); terminal.paste(command); };
   const graphite = {...terminal.options.theme};
   const palettes = {
     Graphite: graphite,
+    Slate: {background:'#10141a',foreground:'#d9e1ea',cursor:'#669ffd',cursorAccent:'#121720',
+      selectionBackground:'#394e6e',black:'#1d232b',red:'#fa8089',green:'#80d9b5',yellow:'#ebbb73',
+      blue:'#79b6fe',magenta:'#c19df0',cyan:'#81cbde',white:'#d9e1ea',brightBlack:'#8994a3',
+      brightRed:'#ff959b',brightGreen:'#99e6c6',brightYellow:'#ffd799',brightBlue:'#94c6ff',
+      brightMagenta:'#d7b6ff',brightCyan:'#a0def1',brightWhite:'#f8fbff'},
     Lagoon: {...graphite, background:'#0b171c', foreground:'#d5e8ee', cursor:'#87dcff', green:'#78dec0', blue:'#6cbcf9', cyan:'#7ae0ed', selectionBackground:'#204e60'},
     Ember: {...graphite, background:'#1d1816', foreground:'#f0dfd2', cursor:'#f9b574', green:'#b5d59a', blue:'#90bfee', yellow:'#ecc07d', cyan:'#79cdc6', magenta:'#da9dba', selectionBackground:'#584029'},
     Ink: {...graphite, background:'#08090b', foreground:'#e1e4e8', cursor:'#ffffff', green:'#9edbc3', blue:'#9dbde9', cyan:'#a2d4df', selectionBackground:'#333a42'},
@@ -141,6 +152,7 @@
     terminal.options.theme = colors;
     document.body.style.background = colors.background;
     screen.style.background = colors.background;
+    document.body.style.padding = theme === 'Slate' ? '8px 12px' : '';
     terminal.options.fontFamily = fonts[font] || fonts.Automatic;
     terminal.options.fontSize = Math.max(10, Math.min(32, size));
     terminal.options.lineHeight = Math.max(1, Math.min(1.6,height));

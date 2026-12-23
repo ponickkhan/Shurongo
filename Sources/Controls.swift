@@ -175,6 +175,7 @@ struct TerminalActions:View {
 }
 
 struct TerminalArea:View {
+    @AppStorage("terminalTheme") private var theme = "Workspace"
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var primary:Session
     @State private var query = ""
@@ -230,11 +231,13 @@ struct TerminalArea:View {
                     HSplitView { Console(session:primary); Console(session:second) }
                 }
             } else { Console(session:primary) }
-        }.background(Ink.canvas)
+        }.background(theme == "Slate" ? SlateTerminal.strip : Ink.canvas)
     }
 }
 
 struct Console: View {
+    @AppStorage("terminalTheme") private var theme = "Workspace"
+    private var slate:Bool { theme == "Slate" }
     @ObservedObject var session:Session
     @EnvironmentObject var tabs:Tabs
     var body:some View {
@@ -245,6 +248,7 @@ struct Console: View {
                 ProjectConsole(session:session,pane:pane)
             } else {
                 VStack(spacing:0) {
+                    if slate { TerminalStatus(session:session).environment(\.colorScheme,.dark) }
                     TerminalView(session:session).id(session.id)
                         .overlay {
                             if let host = session.host,session.phase == .connecting,!session.hasOutput {
@@ -263,12 +267,24 @@ struct Console: View {
                                     .help("Return to live output").accessibilityLabel("Return to live output")
                             }
                         }
-                    Divider()
-                    TerminalStatus(session:session)
+                    if !slate {
+                        Divider()
+                        TerminalStatus(session:session)
+                    }
                 }.frame(minWidth:310,minHeight:135,maxHeight:.infinity)
+                    .background(slate ? SlateTerminal.background : Ink.canvas)
+                    .clipShape(RoundedRectangle(cornerRadius:slate ? 10 : 0,style:.continuous))
+                    .overlay {
+                        if slate {
+                            RoundedRectangle(cornerRadius:10,style:.continuous)
+                                .strokeBorder(split && focused ? SlateTerminal.accent : SlateTerminal.line)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(slate ? 4 : 0)
             }
         }.overlay {
-            if split && focused {
+            if !slate && split && focused {
                 Rectangle().strokeBorder(Ink.mint.opacity(0.78),lineWidth:1.5).allowsHitTesting(false)
             }
         }
@@ -276,6 +292,8 @@ struct Console: View {
 }
 
 struct TerminalStatus:View {
+    @AppStorage("terminalTheme") private var theme = "Workspace"
+    private var slate:Bool { theme == "Slate" }
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @AppStorage("terminalSize") private var baseSize = 16
@@ -292,22 +310,27 @@ struct TerminalStatus:View {
             Button("Reset to \(baseSize) pt    ⌘0") { session.zoomText(0) }
         } label: {
             Text("\(session.fontSize) pt").font(.system(size:12).monospacedDigit())
-                .foregroundStyle(session.zoom == 0 ? Ink.quiet : Ink.mint)
+                .foregroundStyle(session.zoom == 0 ? (slate ? SlateTerminal.muted : Ink.quiet) : (slate ? SlateTerminal.accent : Ink.mint))
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Text size for this pane").accessibilityLabel("Terminal text size, \(session.fontSize) points")
     }
     var body:some View {
         HStack(spacing:6) {
-            Circle().fill(session.phase.color).frame(width:7,height:7).help(session.label)
-                .accessibilityLabel(session.label)
+            if slate && session.phase == .connected {
+                Image(systemName:session.host == nil ? "terminal" : "lock")
+                    .foregroundStyle(SlateTerminal.text).accessibilityLabel(session.label)
+            } else {
+                Circle().fill(session.phase.color).frame(width:7,height:7).help(session.label)
+                    .accessibilityLabel(session.label)
+            }
             if session.layout.environment == .production { EnvironmentMark(value:.production) }
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:8) {
-                    Text(session.title).fontWeight(.medium).foregroundStyle(Ink.white)
+                    Text(slate && session.title == "Local" && session.host == nil ? "zsh" : session.title).fontWeight(.medium).foregroundStyle(slate ? SlateTerminal.text : Ink.white)
                     if session.phase != .connected { Text(session.label) }
                     else if location != session.title { Text(location).fontDesign(.monospaced) }
                 }.fixedSize()
-                Text(session.title).foregroundStyle(Ink.white).lineLimit(1).truncationMode(.middle)
+                Text(session.title).foregroundStyle(slate ? SlateTerminal.text : Ink.white).lineLimit(1).truncationMode(.middle)
             }.help(session.label+" · "+location)
             Spacer(minLength:0)
             if session.fileStart == nil,let rule = session.host?.forwarding {
@@ -316,7 +339,7 @@ struct TerminalStatus:View {
             if session.canFollow && !session.closed {
                 RowAction("Follow selection across sessions · ⇧⌘L","waveform.path",size:25) {
                     tabs.search.followSelection(session)
-                }.foregroundStyle(Ink.mint)
+                }.foregroundStyle(slate ? SlateTerminal.accent : Ink.mint)
             }
             zoomMenu
             if let host = session.host,session.phase == .connected {
@@ -339,8 +362,8 @@ struct TerminalStatus:View {
             if session.closed {
                 ReconnectControl(session:session)
             } else if session.canEndSSH { EndSSHButton(session:session) }
-        }.font(.system(size:12)).foregroundStyle(Ink.quiet)
-            .padding(.horizontal,11).frame(height:34).background(Ink.bar)
+        }.font(.system(size:slate ? 13 : 12)).foregroundStyle(slate ? SlateTerminal.muted : Ink.quiet)
+            .padding(.horizontal,slate ? 14 : 11).frame(height:34).background(slate ? SlateTerminal.background : Ink.bar)
     }
 }
 

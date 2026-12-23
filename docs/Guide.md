@@ -190,6 +190,10 @@ Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet*
 
 ## Terminal
 
+To try a denser layout, open **Terminal Settings** with ⌘, and choose **Use Slate preset**. This moves the status bar above each live pane, shortens local tab titles and sets a steady block cursor with 14 px Hack Nerd Font. Missing fonts fall back to Menlo. Choosing **Slate** in the Theme menu alone keeps your current font, spacing and cursor settings.
+
+The prompt comes from your shell. Leave **Studio for new local shells** off to use your existing zsh setup, including Powerlevel10k. SSH sessions keep the remote prompt. The preset leaves your shell, scrollback and paste preferences alone.
+
 Press Command-T for a local login shell. Each session runs in its own pseudo-terminal. Switching to Connections or Files keeps sessions alive. Closing the window ends them.
 
 ## Files

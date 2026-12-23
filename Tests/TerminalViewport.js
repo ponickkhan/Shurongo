@@ -42,14 +42,28 @@ function measure(cols,rows) { proposed={cols,rows}; resizeObserved(); }
 require(path.join(base,'session.js'));
 const write = text=>window.display(Buffer.from(text).toString('base64'));
 (async()=>{
-  for (const [theme,background,light] of [['Paper','#faf8f2',true],['Ember','#1d1816',false],
+  for (const [theme,background,light] of [['Slate','#10141a',false],['Paper','#faf8f2',true],['Ember','#1d1816',false],
       ['Clean','#ffffff',true],['Midnight','#10131b',false],['Lagoon','#0b171c',false],['Graphite','#111313',false]]) {
     window.appearance({theme,size:16,font:'Automatic',height:1.25,cursor:'block',blink:false,lines:5000});
     assert.equal(screen.style.background,background,theme);
+    assert.equal(document.body.style.padding,theme === 'Slate' ? '8px 12px' : '',theme);
     assert.equal(lightSearch,light,theme);
     if (light) assert.notEqual(terminal.options.theme.brightWhite,'#ffffff',theme+' has invisible bright text');
   }
-  console.log('PASS six workspace palettes and terminal search contrast');
+  console.log('PASS terminal palettes and search contrast');
+  const native = Uint8Array.fromBase64;
+  try {
+    for (const fast of [false,true]) {
+      let calls = 0;
+      Uint8Array.fromBase64 = fast ? s=>{ ++calls; return Uint8Array.from(Buffer.from(s,'base64')); } : undefined;
+      const data = Buffer.from('\x1b[36mAé世界\x1b[0m');
+      for (const byte of data) await window.display(Buffer.of(byte).toString('base64'));
+      assert.equal(terminal.buffer.active.getLine(0).translateToString(true),'Aé世界');
+      assert.equal(calls,fast ? data.length : 0);
+      terminal.reset();
+    }
+  } finally { if (native) Uint8Array.fromBase64=native; else delete Uint8Array.fromBase64; }
+  console.log('PASS fast and legacy decoders preserve split UTF-8 and ANSI sequences');
   assert.equal(focused,0,'background renderer grabbed focus');
   measure(2,1); paint();
   window.terminalAttached(true);
