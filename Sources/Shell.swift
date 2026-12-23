@@ -1,6 +1,32 @@
 import Foundation
 import Darwin
 
+// A display hint only. Never substitute the foreground job for the session
+// identity used by search, connections, policy or command targeting.
+struct TerminalJob:Equatable {
+    let name:String
+    let symbol:String
+
+    init?(_ executable:String) {
+        switch executable {
+        case "caffeinate": symbol = "cup.and.saucer.fill"
+        case "vi","vim","nvim","nano","emacs": symbol = "pencil.line"
+        case "ssh","sftp","scp","mosh": symbol = "network"
+        case "top","htop","btop": symbol = "waveform.path.ecg"
+        case "psql","mysql","sqlite3","redis-cli","mongosh": symbol = "cylinder.split.1x2"
+        case "git","lazygit": symbol = "arrow.triangle.branch"
+        case "docker","podman","kubectl": symbol = "shippingbox.fill"
+        case "python","python3","node","ruby","php","swift","go","deno","bun":
+            symbol = "chevron.left.forwardslash.chevron.right"
+        case "claude","codex": symbol = "sparkles"
+        case "tmux","screen": symbol = "rectangle.split.2x1"
+        case "tail","less","more": symbol = "text.alignleft"
+        default: return nil
+        }
+        name = executable
+    }
+}
+
 final class Shell {
     private var master: FileHandle?
     private let queue = DispatchQueue(label:"shurongo.input")
@@ -130,6 +156,16 @@ final class Shell {
                 ended(code)
             }
         }
+    }
+    // Only the foreground process group leader of this PTY. No arguments,
+    // command history, terminal titles, process listings or shell integration.
+    var foregroundJob:TerminalJob? {
+        guard let fd = master?.fileDescriptor else { return nil }
+        let group = tcgetpgrp(fd)
+        guard group > 0 else { return nil }
+        var bytes = [CChar](repeating:0,count:64)
+        guard proc_name(group,&bytes,UInt32(bytes.count)) > 0 else { return nil }
+        return TerminalJob(String(cString:bytes))
     }
     var echoDisabled:Bool {
         guard let fd = master?.fileDescriptor else { return false }

@@ -86,6 +86,10 @@ private final class TerminalWebView: WKWebView {
     private(set) var lastLoginFolder:String?
     private(set) var savedAtLogin = false
     private let shell = Shell()
+    var localForegroundJob:TerminalJob? {
+        guard host == nil, dormant == nil, phase == .connected else { return nil }
+        return shell.foregroundJob
+    }
     private let args: [String]
     private var shellEnvironment:[String:String] = [:]
     let directory: String

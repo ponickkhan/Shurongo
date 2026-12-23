@@ -176,6 +176,29 @@ private struct TerminalTab:View {
     @Binding var closing:Session?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    @State private var foreground:TerminalJob?
+    private var followsJob:Bool {
+        slate && session.host == nil && session.dormant == nil && session.phase == .connected
+    }
+    private var job:TerminalJob? { followsJob ? foreground : nil }
+
+    // Inactive tabs still need their badges. Stop sampling when the tab strip
+    // disappears. Ignore short jobs so ordinary shell commands don't flicker.
+    @MainActor private func followJob() async {
+        guard followsJob else { foreground = nil; return }
+        while !Task.isCancelled {
+            let next = session.localForegroundJob
+            if next != foreground {
+                if next != nil {
+                    do { try await Task.sleep(for:.milliseconds(150)) } catch { return }
+                    guard !Task.isCancelled, session.localForegroundJob == next else { continue }
+                }
+                foreground = next
+            }
+            do { try await Task.sleep(for:.milliseconds(400),tolerance:.milliseconds(75)) }
+            catch { return }
+        }
+    }
     private var fade:Animation? { slate && !reduceMotion ? .easeOut(duration:0.13) : nil }
     private var darkSlate:Bool { slate && !Appearance.shared.theme.isLight }
     private var active:Bool { tabs.search.selectedPane === session }
@@ -187,6 +210,7 @@ private struct TerminalTab:View {
         if session.dormant != nil { return "terminal" }
         if session.phase == .failed { return "exclamationmark.triangle" }
         if session.host != nil { return "terminal" }
+        if let job { return job.symbol }
         if slate { return session.studio ? "chevron.left.forwardslash.chevron.right" : "terminal" }
         return session.studio ? "chevron.left.forwardslash.chevron.right" : "apple.logo"
     }
@@ -196,6 +220,7 @@ private struct TerminalTab:View {
     }
     private var name:String {
         guard path != nil else { return tabs.search.label(session.id) }
+        if let job { return job.name }
         let duplicate = tabs.sessions.contains { $0 !== session && $0.title == session.title && $0.directory == session.directory }
         let base = duplicate ? tabs.search.label(session.id) : session.title
         return !session.studio && session.title == "Local" ? "zsh" + base.dropFirst(5) : base
@@ -203,15 +228,21 @@ private struct TerminalTab:View {
     private var title:String { name + (path.map { "  " + $0 } ?? "") }
     private var tint:Color {
         if session.phase == .failed { return Ink.warning }
-        if active && darkSlate { return SlateTerminal.accent }
+        if job?.name == "caffeinate" { return darkSlate ? SlateTerminal.coffee : Color.brown }
+        if darkSlate && (active || job != nil) { return SlateTerminal.accent }
         return active ? Ink.mint : Ink.quiet
     }
     private var tabLabel:some View {
         HStack(spacing:slate ? 6 : 7) {
-            if session.phase == .connecting { ProgressView().controlSize(.mini).frame(width:slate ? 20 : nil) }
+            if session.phase == .connecting { ProgressView().controlSize(.mini).frame(width:slate ? 23 : nil) }
             else if slate {
-                Image(systemName:icon).font(.system(size:13,weight:.medium))
-                    .foregroundStyle(tint).frame(width:20,height:21)
+                let tile = RoundedRectangle(cornerRadius:6,style:.continuous)
+                Image(systemName:icon).font(.system(size:12,weight:.medium))
+                    .foregroundStyle(tint).frame(width:23,height:21)
+                    .background(tile.fill(darkSlate ? SlateTerminal.hover : Ink.field))
+                    .overlay(tile.strokeBorder(Ink.white.opacity(0.13),lineWidth:0.75))
+                    .contentTransition(.opacity).animation(fade,value:icon)
+                    .accessibilityHidden(true)
             } else { Image(systemName:icon).foregroundStyle(tint) }
             if slate {
                 // Keep the same metrics in both states so neighboring tabs stay put.
@@ -221,6 +252,7 @@ private struct TerminalTab:View {
                 if let path {
                     Text(path).font(.system(size:13,weight:.regular)).foregroundStyle(Ink.quiet)
                         .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:0)
                 }
             } else {
                 Text(title).font(.system(size:13,weight:active ? .semibold : .medium))
@@ -231,7 +263,8 @@ private struct TerminalTab:View {
                     .fixedSize().layoutPriority(slate ? 2 : 0)
             }
             SearchBadge(search:tabs.search,id:session.id)
-        }.padding(.leading,10).padding(.trailing,5).frame(height:33).contentShape(Rectangle())
+        }.padding(.leading,slate ? 7 : 10).padding(.trailing,5)
+            .frame(width:path == nil ? nil : 189,height:33,alignment:.leading).contentShape(Rectangle())
     }
     private var selectButton:some View {
         let environment = session.layout.environment?.rawValue ?? (session.host == nil ? "Local" : "SSH")
@@ -277,6 +310,7 @@ private struct TerminalTab:View {
                         .animation(fade,value:active).animation(fade,value:hovering)
                 } else { shape.fill(fill) }
             }
+            .task(id:followsJob) { await followJob() }
             .onHover { hovering = $0 }
             .help(Text("\(title) · \(address) · \(session.label)"))
     }

@@ -192,6 +192,10 @@ Open a connected terminal and press **⌘K**. Choose **Snippets → New snippet*
 
 To try a denser layout, open **Terminal Settings** with ⌘, and choose **Use Slate preset**. This moves the status bar above each live pane, shortens local tab titles and sets a steady block cursor with 14 px Hack Nerd Font. Missing fonts fall back to Menlo. Choosing **Slate** in the Theme menu alone keeps your current font, spacing and cursor settings.
 
+Slate shows a matching icon and name when it recognizes a foreground program in a local tab. For example, run `caffeinate -t 10` to see a coffee cup for ten seconds. Switching tabs keeps the cup visible. When the command ends, the tab returns to zsh or Studio. Background jobs, very short commands and programs inside a saved SSH connection do not drive these icons. The app checks the local foreground executable name without reading its arguments or parsing your prompt.
+
+Open **Workspace → New Studio Shell** with ⌥⌘T to use Shurongo’s own prompt and command suggestions alongside your usual local shell.
+
 The prompt comes from your shell. Leave **Studio for new local shells** off to use your existing zsh setup, including Powerlevel10k. SSH sessions keep the remote prompt. The preset leaves your shell, scrollback and paste preferences alone.
 
 Press Command-T for a local login shell. Each session runs in its own pseudo-terminal. Switching to Connections or Files keeps sessions alive. Closing the window ends them.

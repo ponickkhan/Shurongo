@@ -53,6 +53,29 @@ import Darwin
         wait("descriptor check did not finish") { fdDone }
         precondition(fdOutput.contains("isolated") && !fdOutput.contains("leaked"))
         print("PASS terminal child closes unrelated descriptors")
+        // Printing a command or changing the window title must not set a job icon.
+        let jobs = Shell()
+        var jobOutput = "", jobDone = false
+        precondition(jobs.foregroundJob == nil && TerminalJob("zsh") == nil)
+        for name in ["caffeinate","nvim","ssh","top","psql","git","docker","node","codex","tmux","tail"] {
+            guard let job = TerminalJob(name) else { preconditionFailure(name) }
+            precondition(NSImage(systemSymbolName:job.symbol,accessibilityDescription:nil) != nil, job.symbol)
+        }
+        try jobs.start(args:["/bin/zsh","-dfi"],directory:cwd,cols:80,rows:24,
+                       environment:["ZDOTDIR":cwd,"HISTFILE":"/dev/null","PS1":"prompt> "],
+                       deliver:{ bytes,ack in jobOutput += String(decoding:bytes,as:UTF8.self); ack() },
+                       ended:{ _ in jobDone = true })
+        defer { jobs.stop() }
+        jobs.send("printf '\\033]0;caffeinate\\007'; print command-marker\n")
+        wait("shell prompt") { jobOutput.contains("command-marker") && jobOutput.contains("prompt>") }
+        precondition(jobs.foregroundJob == nil)
+        jobs.send("/usr/bin/caffeinate -t 1\n")
+        wait("caffeinate icon") { jobs.foregroundJob?.symbol == "cup.and.saucer.fill" }
+        wait("return to shell icon") { jobs.foregroundJob == nil }
+        jobs.send("exit\n")
+        wait("icon test closed") { jobDone }
+        precondition(jobs.foregroundJob == nil)
+        print("PASS local foreground icons, title isolation and shell restoration")
         let survivor = TestWindow()
         let peer = survivor.shell
         var transcript = "", peerEnded = 0

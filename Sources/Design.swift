@@ -49,6 +49,7 @@ enum SlateTerminal {
     static let muted = Color(rgb:0x9fa9b6)
     static let line = Color(rgb:0x303640)
     static let focus = Color(rgb:0x647990)
+    static let coffee = Color(rgb:0xf4bf7f)
     static let accent = Color(rgb:0x80d9b5)
 }
 enum Ink {
