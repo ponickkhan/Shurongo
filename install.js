@@ -106,7 +106,7 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
 document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal?.showModal) return;
   event.preventDefault();
-  video.poster = asset('overview','png');
+  video.poster = asset('poster','png');
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
