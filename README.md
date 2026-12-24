@@ -86,7 +86,7 @@ That’s the idea behind Projects. The name Shurongo comes from **সুড়ঙ�
 
 ## Build from source
 
-Install Apple’s Command Line Tools with Swift 6. Install Go for the bundled agent helpers and Share. Allow the build to fetch Go 1.27.5, croc 11.5.4, SwiftTerm 1.99.6 and the pinned dependencies. Node.js runs the terminal renderer tests.
+Install Apple’s Command Line Tools with Swift 6.2 or newer. Install Go for the bundled agent helpers and Share. Allow the build to fetch Go 1.27.5, croc 11.5.4, SwiftTerm 1.99.6 and the pinned dependencies. Node.js runs the terminal renderer tests.
 
 ```sh
 git clone https://github.com/ponickkhan/Shurongo.git

@@ -17,6 +17,31 @@ jobs:
           persist-credentials: false
       - name: Verify source allowlist and tracked content
         run: python3 scripts/audit.py --staged .
+      - name: Select a Swift 6.2 or newer toolchain for SwiftTerm
+        run: |
+          python3 - <<'PYTHON'
+          import os, pathlib, re, subprocess
+          apps = pathlib.Path('/Applications')
+          candidates = []
+          for app in apps.glob('Xcode*.app'):
+              version = re.fullmatch(r'Xcode_(\d+(?:\.\d+)*)', app.stem)
+              if version:
+                  candidates.append((tuple(map(int, version[1].split('.'))), app))
+          for _, app in sorted(candidates, reverse=True) + [((), apps / 'Xcode.app')]:
+              developer = app / 'Contents/Developer'
+              if not developer.is_dir():
+                  continue
+              result = subprocess.run(['xcrun', 'swiftc', '--version'], text=True, capture_output=True,
+                                      env={**os.environ, 'DEVELOPER_DIR': str(developer)})
+              match = re.search(r'Swift version (\d+)\.(\d+)', result.stdout)
+              if result.returncode == 0 and match and tuple(map(int, match.groups())) >= (6, 2):
+                  print(app, result.stdout)
+                  with open(os.environ['GITHUB_ENV'], 'a') as env:
+                      print(f'DEVELOPER_DIR={developer}', file=env)
+                  break
+          else:
+              raise SystemExit('SwiftTerm 1.99.6 needs Swift 6.2 or newer. Check the installed Xcode versions.')
+          PYTHON
       - name: Verify native in-app update and single relaunch without Homebrew
         timeout-minutes: 8
         run: |

@@ -22,7 +22,7 @@ Use `bash publish.sh --check` after staging changes for local source and site ch
 
 The publisher updates GitHub About after pushing the site. It sets the description and website, adds the project topics and verifies all three against GitHub. For a local preview, run `bash scripts/github-about.sh`. To retry just the metadata update, run `bash scripts/github-about.sh --apply`.
 
-For publication, install Apple Command Line Tools, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
+For publication, install Apple Command Line Tools with Swift 6.2 or newer, Go, Python 3 and GitHub CLI. Authenticate Git and GitHub CLI for both the project and tap. The publisher reads the tag from build.sh. Bump the tag and build number there, refresh release notes, README, the in-app guide and site, then review and commit all intended changes.
 
 The publisher compiles a dedicated signer and uses an ad hoc signature. Before reading the signing key it checks that access requires a password and no applications are preapproved. Run `bash scripts/check-signing-access.sh` to check permissions alone. This command neither creates nor reads the key material.
 
