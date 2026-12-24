@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.18",
-      "notes": "- **Compose over SSH** with ⌘J. Type locally, press Tab to complete a suggestion and Return to insert it at an empty prompt. Review the line in the terminal before pressing Return to run it.\n- **Try Slate** in Terminal Settings (⌘,). Compact tabs show the active pane and recognize common foreground programs on your Mac. Your existing prompt and appearance stay in place until you choose a preset.\n- **Find your way around** with ⌘K. Search for Compose, terminal settings or the guide. Get Started opens your usual local shell with ⌘T or a Studio shell with Git status and inline hints with ⌥⌘T.\n- **Fix a saved connection** from Monitor or Security. Both now distinguish a missing server from a linked server that needs attention.\n- **A new app icon** brings the teal mark to the Dock and Finder with a softer glass finish.",
-      "bytes": 38060060
+      "tag": "v0.1.1-beta.19",
+      "notes": "- **Studio is optional.** Press ⌥⌘T to open a native local zsh shell. ⌘T keeps your regular shell by default. A bundled completion index shortens startup on matching macOS shells. Suggestions adapt to your project. Press → to accept a hint.\n- **Terminal panes** share a lighter header and consistent spacing across local, Studio and SSH sessions. Studio opens with a one-line prompt by default. Choose **Two lines · Git** in Terminal settings to show the branch.\n- **Move a live terminal** by dragging its tab to a new position or outside the window. The shell stays connected.\n- **Select command output** with ⇧⌘O in Studio, then press ⌘C to copy. Use ⌥⌘↑ and ⌥⌘↓ to move between prompts.\n- **Find a command** with ⌘J. Compose matches partial names and abbreviations. You can save individual drafts for a project on this Mac. Saved drafts are plain text, so leave secrets out.\n- **Keep local work running** with Workspace → New Persistent Studio. Read the [access limits](docs/Persistent-Terminals.md) before trying this preview. Programs under your Mac account can read and control these sessions.\n- **Choose Carbon or Porcelain** and check active tunnels in the menu bar. Regular local and SSH sessions keep their existing shell configuration.",
+      "bytes": 41505907
     }
   ]
 }

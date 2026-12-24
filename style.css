@@ -78,7 +78,7 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 /* Workspace */
 .band{background:var(--surface);border-block:1px solid var(--line)}
 .center{text-align:center}
-.features{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:32px auto 22px}
+.features{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:32px auto 22px;max-width:656px}
 .features button{padding:10px 12px;min-height:42px;border-radius:14px;font-size:16px;font-weight:530;color:var(--muted)}
 .features button[aria-pressed=true]{color:var(--blue);background:var(--fill)}
 .features button:hover{color:var(--blue)}
@@ -126,7 +126,7 @@ body:has(dialog[open]){overflow:hidden}
 @media(max-width:980px){
  .walk{gap:4%;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr)}
  .steps b{font-size:18px}.steps span{font-size:14px}.steps button{padding-block:13px}
- .features{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}.features button{padding:8px 13px}
+ .features{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}.features button{padding:8px 4px}
  .float-chat{border-radius:12px}
 }
 @media(max-width:780px){
@@ -148,7 +148,7 @@ body:has(dialog[open]){overflow:hidden}
  .steps b{font-size:inherit;font-weight:540}
  .steps span,.steps svg,.wide{display:none}
  #step-caption{display:block;font-size:15px;color:var(--muted);text-align:center;text-wrap:balance}
- .features{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:23px auto 16px;max-width:580px}
+ .features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:23px auto 16px;max-width:580px}
  .features button{padding-inline:2px}
  .stage{width:100%}
  #caption{font-size:15px;margin-bottom:22px}
@@ -170,7 +170,7 @@ body:has(dialog[open]){overflow:hidden}
  .poster .app-window{width:91%;left:4.5%;top:7%}
  .float-chat{display:none}
  .app-window,.float-chat{border-radius:7px}
- .features{display:grid;grid-template-columns:repeat(2,1fr);max-width:320px}
+ .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:360px}
  .features button{font-size:14px;padding:8px 1px}
  .steps button{padding-inline:13px}
  .stage:has([data-shot=approval]),.gallery-view:has(.dialog-shot){border-radius:10px}
