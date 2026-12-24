@@ -9,6 +9,52 @@
   terminal.loadAddon(fit);
   const screen = document.getElementById('screen');
   terminal.open(screen);
+  // The DOM renderer normally isolates cells. Let WebKit shape Bengali
+  // conjuncts and dependent vowels together, inside their original columns.
+  let shapeBangla = false;
+  terminal.registerCharacterJoiner(text => {
+    if (!/[\u0980-\u09ff]/.test(text)) return [];
+    shapeBangla = true;
+    const spans = [];
+    const words = /[\u0980-\u09ff][\u0980-\u09ff\u200c\u200d]*/g;
+    for (const match of text.matchAll(words)) {
+      if (match[0].length > 1) spans.push([match.index, match.index + match[0].length]);
+    }
+    return spans;
+  });
+  // This xterm DOM renderer distributes the entire extra width of a
+  // joined run after *each* letter. Reserve the grid width once and let
+  // WebKit position the marks naturally. Skip DOM work on ordinary output.
+  terminal.onRender(({start,end}) => {
+    if (!shapeBangla) return;
+    shapeBangla = false;
+    const grid = screen.querySelector('.xterm-rows');
+    const cell = terminal._core?._renderService?.dimensions?.css?.cell?.width;
+    const unicode = terminal._core?.unicodeService;
+    if (!grid || !cell || !unicode?.getStringCellWidth) return;
+    const runs = [];
+    for (let i=start; i<=end; i++) {
+      const row = grid.children[i];
+      if (!row) continue;
+      for (const span of row.children) {
+        const text = span.textContent;
+        if (span.lang === 'bn' || !/^[\u0980-\u09ff][\u0980-\u09ff\u200c\u200d]*$/.test(text)) continue;
+        const width = cell * unicode.getStringCellWidth(text);
+        if (width <= 0) continue;
+        span.lang = 'bn';
+        Object.assign(span.style,{display:'inline-block',letterSpacing:'normal',textAlign:'center',width:width+'px'});
+        runs.push([span,width]);
+      }
+    }
+    const sizes = runs.map(([span]) => span.scrollWidth);
+    runs.forEach(([span,width],i) => {
+      if (sizes[i] <= width+1) return;
+      const ink = document.createElement('span');
+      ink.textContent = span.textContent;
+      Object.assign(ink.style,{display:'inline-block',transformOrigin:'left center',transform:'scaleX('+width/sizes[i]+')'});
+      span.replaceChildren(ink);
+    });
+  });
   const send = message => window.webkit.messageHandlers.pty.postMessage(message);
   const search = window.sessionSearch = createSessionSearch(terminal,send,screen);
   // Only cross the native bridge when leaving or returning to the live edge.
@@ -25,6 +71,28 @@
   window.jumpToLatest = () => {
     if (terminal.buffer.active.type === 'normal') terminal.scrollToBottom();
     reportHistory();
+  };
+  // WebKit can reset the scroll offset while a live split changes parents.
+  // Restore the live edge or the row being read once the new layout settles.
+  let placement = 0;
+  for (const event of ['wheel','pointerdown','keydown']) {
+    screen.addEventListener(event, () => { ++placement; }, {capture:true,passive:true});
+  }
+  window.preserveViewport = () => {
+    const b = terminal.buffer.active, token = ++placement;
+    if (b.type !== 'normal') return;
+    const top = b.viewportY, live = top === b.baseY;
+    // AppKit can complete its reparent after the first layout pass.
+    // Stop as soon as the user scrolls, clicks or types.
+    let passes = 0;
+    function restore() {
+      if (token !== placement || terminal.buffer.active !== b) return;
+      if (++passes < 8) requestAnimationFrame(restore);
+      if (!attached) return;
+      const row = live ? b.baseY : Math.min(top,b.baseY);
+      if (b.viewportY !== row) terminal.scrollToLine(row);
+    }
+    requestAnimationFrame(restore);
   };
   let canFollow = false;
   terminal.onSelectionChange(() => {
@@ -59,7 +127,10 @@
   for (const event of ['keydown','input','compositionend']) {
     screen.addEventListener(event,markGesture,true);
   }
+  let replaying = false;
   terminal.onData(input => {
+    // Historical device queries must never generate a second shell input.
+    if (replaying && !gesture && !paste) return;
     if (paste) {
       // Separate xterm's own delimiters from untrusted text. Native code
       // filters the payload before restoring a single pair of delimiters.
@@ -118,12 +189,32 @@
     return bytes;
   }
   window.display = encoded => new Promise(resolve => {
-    terminal.write(decodeChunk(encoded), () => resolve(true));
+    const bytes = decodeChunk(encoded);
+    // For short, isolated replies use the bundled xterm's low-latency path.
+    // This hint sets a scheduling flag only. Never synthesize a keypress or
+    // bypass parser order, flow control or the normal write callback.
+    if (bytes.length <= 2048) terminal._core?._writeBuffer?.handleUserInput?.();
+    terminal.write(bytes, () => resolve(true));
   });
+  window.replayHistory = async encoded => {
+    replaying = true;
+    try { return await window.display(encoded); }
+    finally { replaying = false; }
+  };
   window.insertSnippet = command => { markPaste(); terminal.paste(command); };
   const graphite = {...terminal.options.theme};
   const palettes = {
     Graphite: graphite,
+    Carbon: {background:'#101216',foreground:'#f0f2f5',cursor:'#89b9ff',cursorAccent:'#101216',
+      selectionBackground:'#304365',black:'#292b28',red:'#ff8275',green:'#a6d499',yellow:'#edc278',
+      blue:'#94bded',magenta:'#e2a6ca',cyan:'#7fd1c5',white:'#e6e5da',brightBlack:'#999b90',
+      brightRed:'#ff9e94',brightGreen:'#b8e3ae',brightYellow:'#ffdb97',brightBlue:'#adcfff',
+      brightMagenta:'#efbbdc',brightCyan:'#9ae4d8',brightWhite:'#fffdf6'},
+    Porcelain: {background:'#ffffff',foreground:'#181e2a',cursor:'#344fc3',cursorAccent:'#ffffff',
+      selectionBackground:'#d7e2fd',black:'#181e2a',red:'#b01e33',green:'#14634f',yellow:'#805123',
+      blue:'#354da0',magenta:'#872357',cyan:'#016377',white:'#585460',brightBlack:'#676371',
+      brightRed:'#b62d3d',brightGreen:'#126849',brightYellow:'#885011',brightBlue:'#244dae',
+      brightMagenta:'#933769',brightCyan:'#006c79',brightWhite:'#322e37'},
     Slate: {background:'#10141a',foreground:'#d9e1ea',cursor:'#669ffd',cursorAccent:'#121720',
       selectionBackground:'#394e6e',black:'#1d232b',red:'#fa8089',green:'#80d9b5',yellow:'#ebbb73',
       blue:'#79b6fe',magenta:'#c19df0',cyan:'#81cbde',white:'#d9e1ea',brightBlack:'#8994a3',
@@ -154,13 +245,12 @@
   };
   window.appearance = ({theme,size,font,height,cursor,blink,lines}) => {
     const colors = palettes[theme] || graphite;
-    const light = theme === 'Clean' || theme === 'Paper';
+    const light = theme === 'Clean' || theme === 'Paper' || theme === 'Porcelain';
     search.theme(light);
     document.body.style.colorScheme = light ? 'light' : 'dark';
     terminal.options.theme = colors;
     document.body.style.background = colors.background;
     screen.style.background = colors.background;
-    document.body.style.padding = theme === 'Slate' ? '8px 12px' : '';
     terminal.options.fontFamily = fonts[font] || fonts.Automatic;
     terminal.options.fontSize = Math.max(10, Math.min(32, size));
     terminal.options.lineHeight = Math.max(1, Math.min(1.6,height));

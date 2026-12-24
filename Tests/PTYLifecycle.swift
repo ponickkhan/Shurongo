@@ -57,7 +57,7 @@ import Darwin
         let jobs = Shell()
         var jobOutput = "", jobDone = false
         precondition(jobs.foregroundJob == nil && TerminalJob("zsh") == nil)
-        for name in ["caffeinate","nvim","ssh","top","psql","git","docker","node","codex","tmux","tail"] {
+        for name in ["caffeinate","nvim","ssh","top","psql","git","docker","node","codex","tmux","tail","npm","rsync","fish","rg"] {
             guard let job = TerminalJob(name) else { preconditionFailure(name) }
             precondition(NSImage(systemSymbolName:job.symbol,accessibilityDescription:nil) != nil, job.symbol)
         }
@@ -69,6 +69,38 @@ import Darwin
         jobs.send("printf '\\033]0;caffeinate\\007'; print command-marker\n")
         wait("shell prompt") { jobOutput.contains("command-marker") && jobOutput.contains("prompt>") }
         precondition(jobs.foregroundJob == nil)
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:repo) }
+        let folder = repo.appendingPathComponent("my folder")
+        let git = repo.appendingPathComponent(".git")
+        let head = git.appendingPathComponent("HEAD")
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        try FileManager.default.createDirectory(at:git,withIntermediateDirectories:false)
+        try Data("ref: refs/heads/feature/tabs\n".utf8).write(to:head)
+        precondition(TerminalBranch.read(folder.path) == "feature/tabs")
+        try Data("ref: refs/heads/bad\u{202e}branch\n".utf8).write(to:head)
+        precondition(TerminalBranch.read(folder.path) == nil)
+        try Data((String(repeating:"a",count:40)+"\n").utf8).write(to:head)
+        precondition(TerminalBranch.read(folder.path) == "aaaaaaaa")
+        try FileManager.default.removeItem(at:head)
+        try FileManager.default.createSymbolicLink(at:head,withDestinationURL:repo)
+        precondition(TerminalBranch.read(folder.path) == nil)
+        jobs.send("cd '\(folder.path.replacingOccurrences(of:"'",with:"'\\''"))'; printf '\\033]7;file://localhost/false\\007'\n")
+        // Foundation can spell /private/var as /var. Compare the physical
+        // paths, just as the vnode lookup does.
+        let physical = realpath(folder.path,nil)!
+        let expected = String(cString:physical)
+        free(physical)
+        var live:String?
+        Task { @MainActor in
+            for _ in 0..<100 {
+                live = await jobs.currentDirectory()
+                if live == expected { break }
+                try? await Task.sleep(for:.milliseconds(10))
+            }
+        }
+        wait("live folder ignored output") { live == expected }
+        print("PASS live local cwd with spaces, spoofed OSC ignored, branch and detached HEAD")
         jobs.send("/usr/bin/caffeinate -t 1\n")
         wait("caffeinate icon") { jobs.foregroundJob?.symbol == "cup.and.saucer.fill" }
         wait("return to shell icon") { jobs.foregroundJob == nil }

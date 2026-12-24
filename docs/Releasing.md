@@ -1,8 +1,14 @@
 # Publishing Shurongo
 
+## Beta 19 Studio checks
+
+Run the normal suite and **bash scripts/test-native.sh** on a logged-in Mac with Metal. Confirm the Metal check passed. Test both input and marked text with an installed multilingual input method, then verify the committed text and selection in a real shell. Check wrapped text, wide glyphs, emoji sequences, repeated words and marked text cancellation. Check VoiceOver focus, line navigation and selected text in both panes. Confirm that Cancel sends no multiline paste and that a reviewed paste goes only to its original pane. Test restoring and ending a disposable persistent shell. Hold publication for unresolved input, selection, accessibility or paste issues.
+
+Use **python3 -IB Tools/TerminalLab/studio.py** for shell timings. Keep first output, Metal draw submission and visible input latency separate. See [terminal tests](../Tools/TerminalLab/README.md).
+
 Review the [Beta 14 checks](Beta14-Validation.md), [Beta 12 checklist](Beta12-Validation.md) and [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
-For Beta 18 use the reviewed Apple client plist and set `SHURONGO_FIREBASE_USAGE=1` when publishing the pilot build. Leave `SHURONGO_USAGE_URL` unset. This enables the option to share, and each user must still opt in. See the [pilot guide](Pilot.md) before changing the reporting destination or rules.
+For Beta 19 use the reviewed Apple client plist and set `SHURONGO_FIREBASE_USAGE=1` when publishing the pilot build. Leave `SHURONGO_USAGE_URL` unset. This enables the option to share, and each user must still opt in. See the [pilot guide](Pilot.md) before changing the reporting destination or rules.
 
 Use the same command for every beta from a clean macOS release checkout.
 

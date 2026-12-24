@@ -2,13 +2,21 @@
 unset HISTFILE
 SAVEHIST=0
 HISTSIZE=1500
-setopt HIST_IGNORE_SPACE HIST_IGNORE_DUPS AUTO_CD
+setopt COMBINING_CHARS HIST_IGNORE_SPACE HIST_IGNORE_DUPS AUTO_CD
 unsetopt PROMPT_SUBST PROMPT_BANG
 typeset -gU path
 path=($path /opt/homebrew/bin /usr/local/bin)
-autoload -Uz compinit
-compinit -i -D
-unset ZDOTDIR
+# Only use the bundled index with the matching system zsh.
+if [[ -f $ZDOTDIR/completions && ! -L $ZDOTDIR/completions ]] &&
+    IFS= read -r _index < "$ZDOTDIR/completions" && [[ $_index == *"version: $ZSH_VERSION" ]]; then
+  fpath=(/usr/share/zsh/$ZSH_VERSION/functions)
+  autoload -Uz compinit
+  compinit -C -D -d "$ZDOTDIR/completions"
+else
+  autoload -Uz compinit
+  compinit -i -D
+fi
+unset _index ZDOTDIR
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list '' 'm:{a-zA-Z}={A-Za-z}'
 zstyle ':completion:*:descriptions' format '%F{cyan}%d%f'
@@ -29,12 +37,18 @@ typeset -ga _studio_commands=(
 _studio_suggest() {
   POSTDISPLAY=''
   region_highlight=()
+  # Color a recognized first word. Never evaluate the command line.
+  local verb=${BUFFER%%[[:space:]]*}
+  if [[ -n $verb && $verb != *[^a-zA-Z0-9_.-]* ]] &&
+     (( ${+commands[$verb]} || ${+builtins[$verb]} )); then
+    region_highlight+=("0 ${#verb} fg=green")
+  fi
   [[ -z $RBUFFER && ${#BUFFER} -ge 2 && ${#BUFFER} -le 40 && $KEYMAP != menuselect ]] || return 0
   local candidate
-  for candidate in "${_studio_commands[@]}"; do
+  for candidate in "${_studio_context[@]}" "${_studio_commands[@]}"; do
     if [[ $candidate == "$BUFFER"* && $candidate != "$BUFFER" ]]; then
       POSTDISPLAY=${candidate[${#BUFFER}+1,-1]}
-      region_highlight=("${#BUFFER} ${#candidate} fg=8")
+      region_highlight+=("${#BUFFER} ${#candidate} fg=8")
       break
     fi
   done
@@ -81,9 +95,17 @@ _studio_branch() {
 typeset -g _studio_style=$SHURONGO_PROMPT
 unset SHURONGO_PROMPT
 typeset -gi _studio_started=-1
-preexec() { _studio_started=$SECONDS }
+typeset -ga _studio_context
+preexec() { _studio_started=$SECONDS; printf '\033]133;C\007' }
 precmd() {
   local code=$? elapsed=$((SECONDS-_studio_started)) _studio_ref=''
+  (( _studio_started >= 0 )) && printf '\033]133;D;%d\007' "$code"
+  _studio_context=()
+  [[ -f Package.swift ]] && _studio_context+=('swift test' 'swift build')
+  [[ -f package.json ]] && _studio_context+=('npm run dev' 'npm test')
+  [[ -f go.mod ]] && _studio_context+=('go test ./...' 'go build ./...')
+  [[ -f pyproject.toml ]] && _studio_context+=('python3 -m pytest')
+  [[ -f compose.yaml || -f docker-compose.yml ]] && _studio_context+=('docker compose ps')
   local detail='' arrow='%F{green}❯%f'
   if (( code )); then
     detail="  %F{red}exit $code%f"
@@ -94,12 +116,13 @@ precmd() {
   fi
   _studio_started=-1
   if [[ $_studio_style == compact ]]; then
-    PROMPT="%F{blue}%1~%f$detail $arrow "
+    PROMPT="${detail:+$detail }$arrow "
   else
     _studio_branch
     local branch=''
     [[ -n $_studio_ref ]] && branch="  %F{green}git:$_studio_ref%f"
     PROMPT="%B%F{blue}%2~%f%b$branch$detail"$'\n'"$arrow "
   fi
+  PROMPT=$'%{\e]133;A\a%}'"$PROMPT"$'%{\e]133;B\a%}'
   return 0
 }

@@ -81,7 +81,7 @@ for mode in ["dark","light"] {
         expect("['a.download','.play'].every(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})","click targets \(width) "+mode)
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
         if width == 1440 || width == 320 {
-            for feature in ["files","monitor","history","security","recovered","follow","compose","snippets","menu","share"] {
+            for feature in ["studio","files","monitor","history","security","recovered","follow","compose","snippets","menu","share"] {
                 _ = js("document.querySelector('[data-feature=\(feature)]').click()")
                 let src = "preview.src.endsWith('\(feature)\(suffix).png')"
                 expect("preview.complete && preview.naturalWidth>=preview.clientWidth*2 && \(src) && preview.parentElement.href===preview.src && document.documentElement.scrollWidth<=innerWidth && document.querySelector('[data-feature][aria-pressed=true]').dataset.feature==='\(feature)'","gallery "+feature+" "+mode)
@@ -104,7 +104,7 @@ for mode in ["dark","light"] {
     expect("modal.open && !video.hidden && video.controls && !video.muted && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
     _ = js("modal.close()")
     expect("!modal.open && video.paused","pause tour")
-    print("PASS "+mode+" site at five widths, poster, guides, agent walkthrough, ten workspace views, zoom and tour")
+    print("PASS "+mode+" site at five widths, poster, guides, agent walkthrough, eleven workspace views, zoom and tour")
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")

@@ -250,9 +250,10 @@ struct Pane:View {
                 Button { DraftEditor.open(pane) } label: { Label("New file…",systemImage:"doc.badge.plus") }
                 Button { pane.newFolder = true } label: { Label("New folder…",systemImage:"folder.badge.plus") }
             } label: {
-                Label("New",systemImage:"plus").font(.system(size:12,weight:.semibold))
-                    .padding(.horizontal,9).frame(height:30).surface(8,color:Ink.mint.opacity(0.09)).foregroundStyle(Ink.mint)
-            }.menuStyle(.borderlessButton).fixedSize().disabled(!canCreate).help("New file or folder")
+                Image(systemName:"plus").font(.system(size:14,weight:.medium))
+                    .frame(width:30,height:30).contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).fixedSize().disabled(!canCreate)
+                .accessibilityLabel("New file or folder").help("New file or folder")
         }.buttonStyle(.plain).padding(.horizontal,14).frame(height:56).disabled(pane.loading)
     }
     private var pathBar:some View {

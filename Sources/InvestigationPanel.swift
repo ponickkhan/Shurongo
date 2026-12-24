@@ -40,7 +40,7 @@ struct AgentsShortcut: View {
                     Text(detail).font(.callout).foregroundStyle(Ink.quiet)
                 }
                 Spacer()
-                Label("Open",systemImage:"arrow.right").foregroundStyle(Ink.mint)
+                Image(systemName:"arrow.right").foregroundStyle(Ink.mint)
             }.padding(16).directoryPanel().contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Open Agents. " + detail)
     }

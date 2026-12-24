@@ -14,9 +14,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/release-files.txt'
 BUNDLE = 'Shurongo.app/Contents/'
-APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Resources/ServerWatch.py', 'Helpers/croc', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
+APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Resources/ServerWatch.py', 'Helpers/croc', 'Helpers/shurongo', 'Resources/SwiftTerm-LICENSE', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
-             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
+             'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'Studio/completions', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
 RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
     'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',
@@ -103,6 +103,8 @@ def main():
                 check(item.filename,data)
                 if item.filename == BUNDLE+'Resources/ServerWatch.py':
                     require(data == (ROOT/'Tools/ServerWatch.py').read_bytes(), 'Server watch mismatch')
+                if item.filename == BUNDLE+'Resources/SwiftTerm-LICENSE':
+                    require(data == (ROOT/'ThirdParty/SwiftTerm-LICENSE').read_bytes(), 'SwiftTerm license mismatch')
                 if item.filename == BUNDLE+'Resources/Olonghon-LICENSE':
                     require(data == (ROOT/'ThirdParty/Olonghon/LICENSE').read_bytes(), 'Olonghon license mismatch')
                 if path == args.source_zip:

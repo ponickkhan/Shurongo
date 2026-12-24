@@ -22,12 +22,34 @@ struct CommandRecall {
         recent.insert(line,at:0)
         if recent.count > 40 { recent.removeLast() }
     }
-    func matches(_ query:String) -> [String] {
-        let pool = recent + Self.examples.filter { !recent.contains($0) }
+    static func saved(_ project:UUID?,defaults:UserDefaults = .standard) -> [String] {
+        guard let project else { return [] }
+        return Array((defaults.stringArray(forKey:ProjectStore.draftKey(project)) ?? [])
+            .filter { valid($0) && !$0.hasPrefix(" ") }.prefix(40))
+    }
+    static func pin(_ line:String,in project:UUID,defaults:UserDefaults = .standard) {
+        guard valid(line),!line.hasPrefix(" ") else { return }
+        let next=[line] + saved(project,defaults:defaults).filter { $0 != line }
+        defaults.set(Array(next.prefix(40)),forKey:ProjectStore.draftKey(project))
+    }
+    func matches(_ query:String,pinned:[String] = []) -> [String] {
+        var seen=Set<String>()
+        let pool = (recent + pinned + Self.examples).filter { seen.insert($0).inserted }
         guard !query.isEmpty else { return pool }
         let prefix = pool.filter { $0.hasPrefix(query) }
         let other = pool.filter { !$0.hasPrefix(query) && $0.localizedCaseInsensitiveContains(query) }
-        return prefix + other
+        let exact=prefix+other
+        guard query.count >= 2,query.count <= 80 else { return exact }
+        let letters=query.lowercased()
+        return exact + pool.filter { candidate in
+            guard !exact.contains(candidate) else { return false }
+            var rest=candidate.lowercased()[...]
+            for letter in letters {
+                guard let i=rest.firstIndex(of:letter) else { return false }
+                rest=rest[rest.index(after:i)...]
+            }
+            return true
+        }
     }
 }
 
@@ -101,7 +123,9 @@ struct CommandDraft:View {
     @State private var remember = false
     @State private var failed = false
 
-    private var matches:[String] { session.recall.matches(line) }
+    @State private var saveProject = false
+    @State private var pinned:[String] = []
+    private var matches:[String] { session.recall.matches(line,pinned:pinned) }
     private var valid:Bool { CommandRecall.valid(line) }
     private func move(_ step:Int) {
         guard !matches.isEmpty else { return }
@@ -118,6 +142,7 @@ struct CommandDraft:View {
         guard valid, tabs.draftTarget == session.id,
               tabs.search.selectedPane === session, session.insert(line) else { failed = true; return }
         if remember { session.recall.remember(line) }
+        if saveProject,let project=tabs.projectID { CommandRecall.pin(line,in:project) }
         tabs.draftTarget = nil
     }
 
@@ -131,7 +156,7 @@ struct CommandDraft:View {
                         let recent = session.recall.recent.contains(command)
                         Button { line = command } label: {
                             HStack(spacing:10) {
-                                Image(systemName:recent ? "clock" : "terminal").frame(width:18)
+                                Image(systemName:pinned.contains(command) ? "pin" : (recent ? "clock" : "terminal")).frame(width:18)
                                     .foregroundStyle(i == index ? Ink.mint : Ink.quiet)
                                 Text(command).font(.system(size:13,design:.monospaced))
                                     .lineLimit(1).truncationMode(.middle)
@@ -178,6 +203,20 @@ struct CommandDraft:View {
                     Button("Clear recent") { session.recall = CommandRecall(); index = 0 }.buttonStyle(.link)
                 }
             }.font(.callout)
+            if let project=tabs.projectID {
+                HStack {
+                    Toggle("Save this draft on this Mac for this project",isOn:$saveProject)
+                        .toggleStyle(.checkbox).disabled(line.hasPrefix(" "))
+                    Spacer()
+                    if !pinned.isEmpty {
+                        Button("Clear saved") {
+                            UserDefaults.standard.removeObject(forKey:ProjectStore.draftKey(project))
+                            pinned=[]; index=0; saveProject=false
+                        }.buttonStyle(.link)
+                    }
+                }.font(.callout)
+                if saveProject { Text("Saved as plain text when inserted. Never save secrets.").font(.callout).foregroundStyle(Ink.warning) }
+            }
             Text("Tab completes. Return inserts at the cursor. Review the line before running it.")
                 .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
             if session.host != nil {
@@ -186,9 +225,12 @@ struct CommandDraft:View {
             }
         }.padding(16).frame(maxWidth:560).surface(15).foregroundStyle(Ink.white)
             .shadow(color:.black.opacity(0.28),radius:16,y:6)
+            .onChange(of:tabs.projectID,initial:true) { _,project in
+                pinned=CommandRecall.saved(project); saveProject=false; index=0
+            }
             .onChange(of:line) { _,value in
                 index = 0; failed = false
-                if value.hasPrefix(" ") { remember = false }
+                if value.hasPrefix(" ") { remember = false; saveProject = false }
             }
     }
 }

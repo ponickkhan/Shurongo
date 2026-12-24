@@ -14,7 +14,7 @@ import uuid
 # Use a unique identity so Launch Services can never reopen an installed copy.
 # Redirect only the two hardcoded network origins in throwaway test sources.
 bundle_id = 'local.shurongo.test.update.' + uuid.uuid4().hex
-tag = 'v0.1.1-beta.18'
+tag = 'v0.1.1-beta.19'
 archive_name = 'Shurongo-' + tag[1:] + '-macOS-universal.zip'
 path = '/releases/download/' + tag + '/' + archive_name
 requests = []
@@ -69,7 +69,7 @@ import AppKit
             app.run()
             return
         }
-        if ReleaseVersion.installed?.tag == "v0.1.1-beta.18" {
+        if ReleaseVersion.installed?.tag == "v0.1.1-beta.19" {
             let marker = root.appendingPathComponent("reopened-" + String(getpid()))
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
@@ -85,7 +85,7 @@ import AppKit
         defer { preferences.removePersistentDomain(forName:suite) }
         let check = UpdateCenter(defaults:preferences)
         await check.check(manual:true)
-        guard let update = check.latest, update.tag == "v0.1.1-beta.18" else { fatalError(check.failure ?? "bad feed") }
+        guard let update = check.latest, update.tag == "v0.1.1-beta.19" else { fatalError(check.failure ?? "bad feed") }
         let installer = UpdateInstaller()
         installer.prepare(update)
         while installer.running { try await Task.sleep(for:.milliseconds(50)) }
@@ -109,7 +109,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
 fflush(stdout)
 guard let path = readLine() else { exit(1) }
 let digest = SHA256.hash(data:try Data(contentsOf:URL(fileURLWithPath:path)))
-let proof = Data("v0.1.1-beta.18\n".utf8) + Data(digest)
+let proof = Data("v0.1.1-beta.19\n".utf8) + Data(digest)
 try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
 ''')
     common = ['swiftc', '-parse-as-library', work/'Updates.swift', work/'UpdateInstall.swift']
@@ -123,7 +123,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
     with sp.Popen([work/'Sign'], stdin=sp.PIPE, stdout=sp.PIPE, text=True) as signer:
         public = signer.stdout.readline().strip()
         assert len(public) == 44
-        for name, version, build in [('original', 'v0.1.1-beta.17', '19'), ('new', tag, '20')]:
+        for name, version, build in [('original', 'v0.1.1-beta.18', '20'), ('new', tag, '21')]:
             app = work/name/'Shurongo.app'
             contents = app/'Contents'
             for subdir, src, dst in [('MacOS', 'Client', 'Shurongo'), ('Helpers', 'Helper', 'ShurongoUpdater')]:
@@ -161,7 +161,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
                 app = work/kind/'Applications/Shurongo.app'
                 shutil.copytree(work/'original/Shurongo.app', app)
                 if kind == 'cask':
-                    link = work/kind/'Caskroom/shurongo/0.1.1,19/Shurongo.app'
+                    link = work/kind/'Caskroom/shurongo/0.1.1,20/Shurongo.app'
                     link.parent.mkdir(parents=True)
                     link.symlink_to(app)
                 binary = app/'Contents/MacOS/Shurongo'
@@ -183,7 +183,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
                 assert requests == ['/updates.json', path+'.sig', path], requests
                 info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
                 assert info['ShurongoReleaseTag'] == tag
-                assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == ('0.1.1', '20')
+                assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == ('0.1.1', '21')
                 assert (app.parent/'blocked').exists()
                 if kind == 'cask':
                     assert link.is_symlink() and link.resolve() == app
@@ -192,7 +192,7 @@ try key.signature(for:proof).write(to:URL(fileURLWithPath:path+".sig"))
                 launches = [int(marker.read_text()) for marker in app.parent.glob('reopened-*')]
                 assert len(launches) == 1 and launches[0] != parent.pid, launches
                 assert other.poll() is None and not any(preview.parent.glob('reopened-*'))
-                print('PASS', kind, 'feed, signature, ZIP, signed helper, build 19 to 20 and one relaunch without Homebrew')
+                print('PASS', kind, 'feed, signature, ZIP, signed helper, build 20 to 21 and one relaunch without Homebrew')
         finally:
             other.terminate()
             other.wait(timeout=5)

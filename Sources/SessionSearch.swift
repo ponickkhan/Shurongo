@@ -70,8 +70,8 @@ struct SearchHit: Identifiable, Equatable {
         return first === session || tabs?.partner(first) === session
     }
     private func ownsResponder(_ session: Session) -> Bool {
-        guard let view = session.web.window?.firstResponder as? NSView else { return false }
-        return view === session.web || view.isDescendant(of:session.web)
+        guard let view = session.surface.window?.firstResponder as? NSView else { return false }
+        return view === session.surface || view.isDescendant(of:session.surface)
     }
     // DOM focusin is asynchronous and may outlive the layout which triggered it.
     // Only the window's current responder can change the selected pane.
@@ -108,11 +108,11 @@ struct SearchHit: Identifiable, Equatable {
         return (restoring ?? target ?? active(first).id) == session.id
     }
     @discardableResult func focus(_ session: Session) -> Bool {
-        guard isVisible(session), let window = session.web.window,
-              window.makeFirstResponder(session.web) else { return false }
+        guard isVisible(session), let window = session.surface.window,
+              window.makeFirstResponder(session.surface) else { return false }
         pane = session.id
         returnPane = session.id
-        session.web.evaluateJavaScript("window.activate?.()")
+        if !session.usesNative { session.web.evaluateJavaScript("window.activate?.()") }
         return true
     }
     func beginEditing() {
@@ -140,6 +140,15 @@ struct SearchHit: Identifiable, Equatable {
     func followSelection(_ session: Session) {
         guard session.canFollow else { return }
         let token = generation
+
+        #if canImport(SwiftTerm)
+        if let native=session.native {
+            if let value=native.getSelection(),!value.isEmpty,value.utf16.count <= 512 {
+                open();resetScope();query = value;sensitive = false;restart(live:true)
+            }
+            return
+        }
+        #endif
         session.web.callAsyncJavaScript("return window.sessionSearch.selection()",arguments:[:],in:nil,in:.page) {
             [weak self,weak session] answer in
             guard let self, let session, self.generation == token, self.sources.contains(where: { $0 === session }),
@@ -219,7 +228,7 @@ struct SearchHit: Identifiable, Equatable {
     private func detach(_ session: Session) {
         guard let policy = policies.removeValue(forKey:session.id) else { return }
         send("clear",to:session)
-        session.web.configuration.preferences.inactiveSchedulingPolicy = policy
+        if !session.usesNative { session.web.configuration.preferences.inactiveSchedulingPolicy = policy }
     }
     func unavailable(_ session: Session) {
         if visible && valid && included.contains(session.id) { partial = true }
@@ -276,10 +285,12 @@ struct SearchHit: Identifiable, Equatable {
     }
     func ready(_ session: Session) {
         guard session.started, pending.contains(session.id), policies[session.id] == nil else { return }
+        if session.usesNative { policies[session.id] = WKPreferences.InactiveSchedulingPolicy.none } else {
         let preferences = session.web.configuration.preferences
         policies[session.id] = preferences.inactiveSchedulingPolicy
         // A detached tab must still process writes and the short history scan timers.
         preferences.inactiveSchedulingPolicy = .none
+        }
         send("start",to:session)
         if mode == .paused { send("pause",to:session) }
     }
@@ -292,6 +303,13 @@ struct SearchHit: Identifiable, Equatable {
             args["live"] = mode != .snapshot
         }
         args["id"] = line
+
+        #if canImport(SwiftTerm)
+        if let native=source.native {
+            if !native.command(action,token:token,needle:query,sensitive:sensitive,live:mode != .snapshot,line:line) { expired = true }
+            return
+        }
+        #endif
         source.web.callAsyncJavaScript("return window.sessionSearch.command(message)",arguments:["message":args],in:nil,in:.page) {
             [weak self] result in
             guard let self, self.generation == token, self.included.contains(id), action != "clear" else { return }

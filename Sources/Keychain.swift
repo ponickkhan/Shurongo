@@ -300,7 +300,7 @@ struct KeychainView:View {
     private var welcome:some View {
         VStack(spacing:18) {
             VStack(spacing:12) {
-                Image(systemName:"key.horizontal").font(.system(size:30)).foregroundStyle(Ink.symbol)
+                WorkspaceGlyph(name:"key",size:40)
                 Text("Add your first SSH key").font(.system(size:20,weight:.semibold))
                 Text("Paste the entire OpenSSH or PEM key here with ⌘V.\nInclude the BEGIN and END lines.")
                     .multilineTextAlignment(.center).foregroundStyle(Ink.quiet).lineSpacing(3)
@@ -324,7 +324,7 @@ struct KeychainView:View {
                 if !all.isEmpty {
                     SearchBox(text:$query,hint:"Find key or connection")
                     DirectoryLayout(cards:$cards)
-                    Button { action = .paste } label: { Label("Add key",systemImage:"plus") }.buttonStyle(ActionStyle())
+                    RowAction("Add key","plus",size:33) { action = .paste }
                 }
             }
             if all.isEmpty { welcome } else { directory(all,usage) }
@@ -376,7 +376,7 @@ struct KeychainView:View {
                 Button { inspect = open ? nil : key.id } label: {
                     HStack(spacing:14) {
                         Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption).frame(width:10).foregroundStyle(Ink.quiet)
-                        Image(systemName:"key.horizontal").font(.system(size:19)).foregroundStyle(Ink.symbol)
+                        WorkspaceGlyph(name:"key",size:23,selected:open)
                         VStack(alignment:.leading,spacing:5) {
                             Text(key.name).font(.system(size:14,weight:.medium)).help(key.name)
                             HStack(spacing:10) {

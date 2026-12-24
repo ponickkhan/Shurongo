@@ -23,6 +23,12 @@ struct Shurongo: App {
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width:1200,height:740)
             .commands { WorkspaceCommands() }
+        WindowGroup("Terminal",id:"detached-terminal",for:UUID.self) { request in
+            Desktop(incomingTab:request.wrappedValue).frame(minWidth:1000,minHeight:540)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width:1040,height:640)
+        .commands { WorkspaceCommands() }
         WindowGroup("Project",id:"project",for:ProjectWindow.self) { request in
             Desktop(openProject:request.wrappedValue?.id).frame(minWidth:1000,minHeight:540)
         }

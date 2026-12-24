@@ -543,6 +543,10 @@ import CryptoKit
         let host = Host(name:"Test",address:"fixture.invalid")
         let web = Tunnel(hostID:host.id,name:"Dashboard",rule:Forward(listen:"18080",port:"8080"),database:false,pinned:true)
         let other = Tunnel(hostID:host.id,name:"Database")
+        typealias Control = TunnelPanelState.Action
+        precondition(Control.start.switchValue == false && Control.stop.switchValue == true)
+        precondition([Control.retry,.open,.stopping].allSatisfy { $0.switchValue == nil })
+        print("PASS tunnel switches keep retry, sign-in and stopping separate")
         let manager = TunnelManager(),panel = TunnelPanelState(manager)
         manager.saved = { [web,other] }
         manager.hosts = { [host] }
@@ -907,7 +911,72 @@ import CryptoKit
         print("PASS legacy and dynamic snippets, quoting, controls, repeated inputs, destination values and palette ranking")
     }
 
+    @MainActor static func checkTerminalWindow(_ store:ProjectStore) {
+        let origin = Tabs(store:store), destination = Tabs(store:store)
+        let a = Session(restoring:.local(path:"/tmp",studio:false))
+        let b = Session(restoring:.local(path:"/tmp",studio:true))
+        a.owner = origin
+        b.owner = origin
+        origin.sessions = [a,b]
+        origin.pair(a,b)
+        origin.showProjectTab(a)
+        let frame = CGRect(x:50,y:120,width:1024,height:640)
+        precondition(!TerminalWindow.outside(CGPoint(x:45,y:430),frame:frame))
+        precondition(TerminalWindow.outside(CGPoint(x:38,y:430),frame:frame))
+        precondition(TerminalWindow.outside(CGPoint(x:800,y:780),frame:frame))
+        origin.draftTarget = a.id
+        precondition(TerminalWindow(a,from:origin,at:nil) == nil)
+        origin.draftTarget = nil
+        let request = TerminalWindow(a,from:origin,at:nil)!
+        precondition(!request.move(to:origin))
+        precondition(request.move(to:destination))
+        precondition(!request.move(to:destination))
+        precondition(a.owner === destination && destination.sessions.first === a)
+        precondition(origin.sessions.count == 1 && origin.search.selectedPane === b)
+        precondition(origin.partner(b) == nil && origin.closedTabs.isEmpty)
+        precondition(TerminalWindow(a,from:destination,at:nil)!.move(to:origin))
+        precondition(a.owner === origin && a.returnTab == nil && origin.sessions.first === a)
+        precondition(origin.partner(a) === b && origin.search.selectedPane === a)
+        precondition(destination.sessions.isEmpty && destination.lastTerminal == nil)
+        precondition(destination.closedTabs.isEmpty && !a.started && !b.started)
+        // Pane order may differ from the tab strip. Starting a restored
+        // tab while detached must preserve its way back to this split.
+        origin.selected = b.id.uuidString
+        precondition(origin.isSplitLead(b))
+        precondition(TerminalWindow(b,from:origin,at:nil)!.move(to:destination))
+        let replacement = Session(restoring:b.layout)
+        destination.install(replacement,in:b,focus:true)
+        precondition(replacement.returnTab?.source === origin)
+        precondition(TerminalWindow(replacement,from:destination,at:nil)!.move(to:origin))
+        precondition(origin.partner(a) === replacement && origin.isSplitLead(replacement))
+        precondition(origin.search.selectedPane === replacement && origin.sessions.first === a)
+        print("PASS outside-window threshold, stale transfer, same terminal identity, return, split and focus")
+    }
+    static func checkWorkspaceContrast() {
+        func luminance(_ color:Int) -> Double {
+            func linear(_ byte:Int) -> Double {
+                let value = Double(byte & 255)/255
+                return value <= 0.04045 ? value/12.92 : pow((value+0.055)/1.055,2.4)
+            }
+            return linear(color >> 16)*0.2126 + linear(color >> 8)*0.7152 + linear(color)*0.0722
+        }
+        func ratio(_ a:Int,_ b:Int) -> Double {
+            let x = luminance(a), y = luminance(b)
+            return (max(x,y)+0.05)/(min(x,y)+0.05)
+        }
+        for theme in [WorkspaceTheme.carbon,.porcelain] {
+            let p = theme.palette
+            for bg in [p.canvas,p.bar,p.rail,p.field,p.panel,p.subtle,p.highlight] {
+                for fg in [p.text,p.quiet,p.link] {
+                    precondition(ratio(fg,bg) >= 4.5,"Low text contrast in "+theme.rawValue)
+                }
+            }
+            precondition(ratio(0xffffff,p.button) >= 4.5)
+        }
+        print("PASS Carbon and Porcelain text contrast across navigation, fields, panels and selections")
+    }
     @MainActor static func main() throws {
+        checkWorkspaceContrast()
         checkSecurity()
         try checkSecurityChannels()
         try checkWatchPersistence()
@@ -973,6 +1042,7 @@ import CryptoKit
         let prefs = UserDefaults(suiteName:suite)!
         defer { prefs.removePersistentDomain(forName:suite) }
         let store = ProjectStore(defaults:prefs)
+        checkTerminalWindow(store)
         let api = Host(name:"API",address:"api.invalid",keyPath:"/test/key-path-sentinel")
         let worker = Host(name:"Worker",address:"worker.invalid")
         let hosts = [api,worker]
@@ -1071,6 +1141,14 @@ import CryptoKit
         precondition(Session.cleanPaste("λ 🎨") == "λ 🎨")
         var recall = CommandRecall()
         let separate = CommandRecall()
+        precondition(recall.matches("dkps").contains("docker ps"))
+        let draftID=UUID()
+        let localDrafts=UserDefaults(suiteName:draftID.uuidString)!
+        CommandRecall.pin("git diff",in:draftID,defaults:localDrafts)
+        CommandRecall.pin(" private",in:draftID,defaults:localDrafts)
+        precondition(CommandRecall.saved(draftID,defaults:localDrafts)==["git diff"])
+        precondition(CommandRecall.saved(UUID(),defaults:localDrafts).isEmpty)
+        localDrafts.removePersistentDomain(forName:draftID.uuidString)
         precondition(recall.matches("doc").first == "docker ps")
         precondition(recall.matches("disk-usage").isEmpty)
         for invalid in [""," \t","one\ntwo","one\rtwo","~.","\u{1b}[A","x\u{202e}","a\u{200b}",String(repeating:"a",count:4097)] {
@@ -1140,6 +1218,87 @@ import CryptoKit
         let selectedWorker = suiteTabs.sessions[1]
         precondition(SnippetTarget.live(selectedWorker,in:suiteTabs) == nil)
         suiteTabs.showProjectTab(selectedWorker)
+        let selectedBeforeMove = suiteTabs.search.selectedPane
+        precondition(suiteTabs.newTabDirectory == nil, "Inactive project slots cannot provide a shell path")
+        for width in [210,325,465,622,755,980] {
+            for count in 0...24 {
+                let fit = TabStripMetrics(count:count,available:CGFloat(width))
+                precondition(CGFloat(fit.slots)*(fit.width+2)+(fit.overflow ? 56 : 0) <= CGFloat(width))
+                for target in 0..<count {
+                    let base = fit.start(999,showing:target)
+                    precondition(base <= target && target < base+fit.slots && base+fit.slots <= count)
+                }
+            }
+        }
+        print("PASS tab strip fits complete slots and reveals selected tab at narrow and wide sizes")
+        for stride:CGFloat in [146,191,245] {
+            let buttons = [true,false,true]
+            for slot in buttons.indices {
+                let edge = CGFloat(slot)*stride
+                for y:CGFloat in [0,2,4.5,23,42,45.5] {
+                    for x:CGFloat in [0,1,20,stride/2,stride-32,stride-3,stride-0.5] {
+                        precondition(TabHitArea.slot(at:CGPoint(x:edge+x,y:y),stride:stride,closable:buttons) == slot)
+                    }
+                }
+                let close = TabHitArea.closeRect(slot:slot,stride:stride)
+                let center = CGPoint(x:close.midX,y:close.midY)
+                precondition(TabHitArea.slot(at:center,stride:stride,closable:buttons) == (buttons[slot] ? nil : slot))
+                for y in [close.minY-1,close.maxY+1] {
+                    precondition(TabHitArea.slot(at:CGPoint(x:center.x,y:y),stride:stride,closable:buttons) == slot)
+                }
+            }
+            for point in [CGPoint(x:-1,y:23),CGPoint(x:stride*3,y:0),CGPoint(x:20,y:46)] {
+                precondition(TabHitArea.slot(at:point,stride:stride,closable:buttons) == nil)
+            }
+        }
+        print("PASS full-height tab hit areas include edges and gaps but exclude actual close buttons and empty space")
+        precondition(TabReorder.steps(grab:65,distance:-100,stride:245) == -1)
+        precondition(TabReorder.steps(grab:65,distance:-64,stride:245) == 0)
+        precondition(TabReorder.steps(grab:210,distance:36,stride:245) == 1)
+        precondition(TabReorder.steps(grab:210,distance:281,stride:245) == 2)
+        precondition(TabReorder.steps(grab:4,distance:-6,stride:245) == 0)
+        precondition(TabReorder.steps(grab:30,distance:123,stride:245) == 1)
+        precondition(TabReorder.steps(grab:30,distance:-276,stride:245) == -2)
+        print("PASS short tab drags across either edge, small slips and multi-tab drags")
+        suiteTabs.moveTerminal(selectedWorker,by:-1)
+        precondition(suiteTabs.sessions.first === selectedWorker && suiteTabs.partner(first) === selectedWorker)
+        precondition(suiteTabs.search.selectedPane === selectedBeforeMove && suiteTabs.isSplitLead(selectedWorker))
+        suiteTabs.moveTerminal(selectedWorker,by:-100)
+        suiteTabs.moveTerminal(closed,by:1)
+        precondition(suiteTabs.sessions.count == 3 && suiteTabs.sessions.first === selectedWorker)
+        suiteTabs.moveTerminal(selectedWorker,by:1)
+        precondition(suiteTabs.sessions[0] === first && suiteTabs.sessions[1] === selectedWorker)
+        precondition(suiteTabs.isSplitLead(first) && suiteTabs.search.selectedPane === selectedBeforeMove)
+        suiteTabs.stacked = true
+        suiteTabs.moveTerminal(first,by:1)
+        precondition(suiteTabs.isSplitLead(selectedWorker) && suiteTabs.search.selectedPane === selectedBeforeMove)
+        suiteTabs.moveTerminal(first,by:-1)
+        precondition(suiteTabs.isSplitLead(first) && suiteTabs.search.selectedPane === selectedBeforeMove)
+        print("PASS crossing a split partner reorders horizontal and vertical panes with their tabs")
+        print("PASS tab moves preserve pane focus and split identity, clamped and stale moves are safe")
+        let tabBounds = CGRect(x:0,y:0,width:243,height:34)
+        let strip = CGRect(x:-245,y:0,width:772,height:34)
+        precondition(!PaneMove.contains(CGPoint(x:-123,y:17),bounds:tabBounds,visible:strip))
+        precondition(PaneMove.contains(CGPoint(x:120,y:17),bounds:tabBounds,visible:strip))
+        precondition(!PaneMove.contains(CGPoint(x:120,y:17),bounds:tabBounds,visible:CGRect(x:130,y:0,width:113,height:34)))
+        let spare = suiteTabs.sessions[2]
+        precondition(!suiteTabs.placePane(selectedWorker,over:spare,tab:true,expecting:.split))
+        precondition(!suiteTabs.placePane(selectedWorker,over:closed,tab:true,expecting:.split))
+        for vertical in [false,true] {
+            suiteTabs.stacked = vertical
+            precondition(suiteTabs.placePane(first,over:selectedWorker,tab:false,expecting:.swap))
+            precondition(suiteTabs.isSplitLead(selectedWorker) && suiteTabs.search.selectedPane === selectedWorker)
+            precondition(suiteTabs.placePane(selectedWorker,over:first,tab:false,expecting:.swap))
+            precondition(suiteTabs.isSplitLead(first) && suiteTabs.search.selectedPane === selectedWorker)
+        }
+        precondition(suiteTabs.placePane(selectedWorker,over:selectedWorker,tab:true,expecting:.separate))
+        precondition(suiteTabs.partner(first) == nil && suiteTabs.search.selectedPane === selectedWorker)
+        precondition(!suiteTabs.placePane(selectedWorker,over:first,tab:false,expecting:.swap))
+        precondition(suiteTabs.placePane(selectedWorker,over:first,tab:true,expecting:.split))
+        precondition(suiteTabs.partner(first) === selectedWorker && suiteTabs.search.selectedPane === selectedWorker)
+        precondition(suiteTabs.isSplitLead(first) && suiteTabs.sessions.map(\.id) == [first.id,selectedWorker.id,spare.id])
+        precondition(suiteTabs.sessions.allSatisfy { !$0.started })
+        print("PASS pane handle swaps both layouts, separates and pairs without starting shells or replacing sessions")
         suiteTabs.compose(selectedWorker)
         precondition(suiteTabs.draftTarget == nil)
         suiteTabs.draftTarget = selectedWorker.id

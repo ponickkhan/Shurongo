@@ -22,9 +22,15 @@ import SwiftUI
         if entries != next { entries = next }
     }
 
-    enum Action:String {
-        case start = "play.fill", stop = "stop.fill", retry = "arrow.clockwise"
-        case open = "person.crop.circle", stopping = "ellipsis"
+    enum Action {
+        case start, stop, retry, open, stopping
+        var switchValue:Bool? {
+            switch self {
+            case .start: return false
+            case .stop: return true
+            case .open,.retry,.stopping: return nil
+            }
+        }
         func title(_ name:String) -> String {
             switch self {
             case .start: return "Start "+name+" until quit"
@@ -77,41 +83,66 @@ struct TunnelPanel:View {
     @State private var expanded:UUID?
     @ObservedObject private var alerts = TunnelAlerts.shared
 
+    @State private var query = ""
+    private var filtered:[Tunnel] {
+        let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !term.isEmpty else { return state.entries }
+        let hosts = state.manager.hosts()
+        return state.entries.filter { tunnel in
+            tunnel.matches(term,host:tunnel.server ?? hosts.first { $0.id == tunnel.hostID })
+        }
+    }
     private var rows:some View {
-        VStack(spacing:0) {
-            ForEach(state.entries) { tunnel in
-                if state.entries.first?.id != tunnel.id { Divider().padding(.horizontal,12) }
+        let items = filtered
+        return VStack(spacing:0) {
+            if items.isEmpty {
+                Text("No matching tunnels").foregroundStyle(Ink.quiet).padding(.vertical,22)
+            }
+            ForEach(items) { tunnel in
+                if items.first?.id != tunnel.id { Divider().padding(.leading,56) }
                 TunnelShortcut(tunnel:tunnel,state:state,expanded:$expanded,show:show)
             }
-        }
+        }.frame(maxWidth:.infinity)
     }
     var body:some View {
         let connected = state.manager.runs.values.filter { $0.running }.count
+        let attention = state.manager.runs.values.filter { $0.attention != nil || $0.needsReply }.count
         VStack(spacing:0) {
-            HStack(spacing:8) {
-                Text("Port forwarding").font(.system(size:14,weight:.semibold))
-                Text("\(connected) connected").font(.caption).foregroundStyle(Ink.quiet)
+            HStack(spacing:9) {
+                WorkspaceGlyph(name:"arrow.left.arrow.right",size:18,selected:true)
+                Text("Tunnels").font(.system(size:14,weight:.semibold))
+                Text("\(connected) connected").monospacedDigit().foregroundStyle(connected > 0 ? Ink.live : Ink.quiet).lineLimit(1).layoutPriority(1)
+                if attention > 0 {
+                    Label(String(attention),systemImage:"exclamationmark.triangle").fixedSize()
+                        .foregroundStyle(Ink.warning).accessibilityLabel("\(attention) need attention")
+                }
                 Spacer()
+                RowAction("Manage tunnels","arrow.up.forward.app",size:28) { show(nil) }
                 TunnelAlertMenu()
-            }.padding(.horizontal,15).padding(.vertical,8)
+                Menu {
+                    Button("Quit Shurongo") { NSApp.terminate(nil) }
+                } label: { Image(systemName:"ellipsis").frame(width:26,height:26) }
+                    .rowOptions("Tunnels")
+            }.font(.callout).padding(.horizontal,16).padding(.vertical,10)
             if !alerts.warning.isEmpty {
                 Text(alerts.warning).font(.callout).foregroundStyle(Ink.warning)
                     .fixedSize(horizontal:false,vertical:true).padding(.horizontal,14).padding(.bottom,10)
             }
+            if state.entries.count > 5 || !query.isEmpty {
+                HStack(spacing:7) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(Ink.quiet)
+                    TextField("Find by name, host or port",text:$query).textFieldStyle(.plain)
+                    if !query.isEmpty { RowAction("Clear search","xmark.circle.fill",size:22) { query = "" } }
+                }.padding(.horizontal,10).frame(height:31).surface(8,color:Ink.field)
+                    .padding(.horizontal,13).padding(.bottom,10)
+            }
             Divider()
             ViewThatFits(in:.vertical) {
                 rows.fixedSize(horizontal:false,vertical:true)
-                ScrollView { rows }.frame(height:360)
-            }.frame(maxHeight:360).fixedSize(horizontal:false,vertical:true)
-            Divider()
-            HStack(spacing:8) {
-                Button { show(nil) } label: {
-                    Label("Manage tunnels",systemImage:"macwindow").font(.callout.weight(.medium))
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint)
-                Spacer()
-                RowAction("Quit Shurongo","power",size:26) { NSApp.terminate(nil) }.foregroundStyle(Ink.quiet)
-            }.padding(.horizontal,15).padding(.vertical,8)
-        }.frame(width:366).foregroundStyle(Ink.white).background(Ink.bar)
+                ScrollView { rows }.frame(height:376)
+            }.frame(maxHeight:376).fixedSize(horizontal:false,vertical:true)
+            Color.clear.frame(height:5)
+        }.frame(width:394).foregroundStyle(Ink.white).background(Ink.bar)
             .environment(\.colorScheme,Appearance.shared.theme.isLight ? .light : .dark)
     }
 }
@@ -121,6 +152,7 @@ private struct TunnelShortcut:View {
     let state:TunnelPanelState
     @Binding var expanded:UUID?
     let show:(UUID?)->Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
     private var isOpen:Bool { expanded == tunnel.id }
     private var remote:Bool { tunnel.rule.kind == .remote }
     private var title:String { tunnel.title.safeDisplay }
@@ -134,35 +166,38 @@ private struct TunnelShortcut:View {
             HStack(spacing:6) {
                 summary(run?.status ?? "Stopped",color:color)
                 if !remote { CopyValueButton(value:tunnel.endpoint,label:"Copy "+tunnel.endpoint,iconOnly:true) }
-                RowAction(primary.title(title),primary.rawValue,size:32) {
+                TunnelControl(operation:primary,hint:primary.title(title)) {
                     state.perform(primary,tunnel:tunnel,run:run,show:show)
-                }.foregroundStyle(issue ? Ink.warning : primary == .stop ? Ink.white : Ink.mint)
-                    .background(primary == .stop ? Ink.subtle : Ink.highlight,in:Circle())
-                    .disabled(primary == .stopping)
-            }.frame(height:40)
-            if isOpen { details(run) }
-        }.padding(.horizontal,14).padding(.vertical,9)
+                }.disabled(primary == .stopping)
+            }.frame(height:42)
+            if isOpen { details(run).transition(reduced ? .identity : .opacity.combined(with:.move(edge:.top))) }
+        }.padding(.horizontal,14).padding(.vertical,Ink.carbon ? 7 : 10).modifier(DirectoryHover())
     }
 
     private func summary(_ status:String,color:Color) -> some View {
         let label = [title,tunnel.listenerLabel,status].joined(separator:" · ")
-        return Button { expanded = isOpen ? nil : tunnel.id } label: {
-            HStack(spacing:9) {
-                Image(systemName:isOpen ? "chevron.down" : "chevron.right")
-                    .font(.system(size:10,weight:.semibold)).frame(width:12).foregroundStyle(Ink.quiet)
+        return Button {
+            withAnimation(reduced ? nil : .easeInOut(duration:0.16)) { expanded = isOpen ? nil : tunnel.id }
+        } label: {
+            HStack(spacing:10) {
+                TunnelGlyph(tunnel:tunnel,connected:state.manager.runs[tunnel.id]?.running == true)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(title).font(.system(size:13,weight:.medium)).truncationMode(.middle)
                     HStack(spacing:5) {
-                        Circle().fill(color).frame(width:6,height:6)
-                        Text(status).foregroundStyle(color)
-                        Text("·  "+(remote ? "Server " : "")+tunnel.listenerLabel)
-                            .monospacedDigit().foregroundStyle(Ink.quiet)
+                        Text(verbatim:title).font(.system(size:13,weight:.semibold)).truncationMode(.middle)
+                        Image(systemName:"chevron.right").font(.system(size:9,weight:.semibold))
+                            .foregroundStyle(Ink.quiet).rotationEffect(.degrees(isOpen ? 90 : 0))
+                    }
+                    HStack(spacing:5) {
+                        Circle().fill(status == "Stopped" ? .clear : color).frame(width:6,height:6)
+                            .overlay(Circle().strokeBorder(color,lineWidth:1))
+                        Text(status).foregroundStyle(color).fixedSize().padding(.trailing,3)
+                        Text((remote ? "Server " : "")+tunnel.listenerLabel).monospaced()
+                            .monospacedDigit().foregroundStyle(Ink.quiet).truncationMode(.middle)
                     }.font(.system(size:11.5))
                 }.lineLimit(1)
             }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
         }.buttonStyle(.plain).help(title+" · "+(isOpen ? "Hide details" : "Show details"))
-            .accessibilityLabel(label)
-            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityLabel(label).accessibilityValue(isOpen ? "Expanded" : "Collapsed")
     }
 
     private func details(_ run:TunnelRun?) -> some View {
@@ -190,14 +225,14 @@ private struct TunnelShortcut:View {
                     .foregroundStyle(Ink.quiet)
             } else { Text("Start here to keep it running until stopped or quit.").foregroundStyle(Ink.quiet) }
             HStack(spacing:10) {
-                Button("Show in app") { show(tunnel.id) }
+                RowAction("Show in Port forwarding","arrow.up.forward.app",size:26) { show(tunnel.id) }
                 Spacer(minLength:0)
                 if let run,run.running {
                     if tunnel.checksMySQL {
-                        Button(run.checking ? "Checking…" : "Check MySQL") { state.manager.check(tunnel.id) }
+                        RowAction(run.checking ? "Checking…" : "Check MySQL greeting","waveform.path.ecg",size:26) { state.manager.check(tunnel.id) }
                             .disabled(run.checking)
                     } else if let url = TunnelPanelState.webURL(tunnel) {
-                        Button("Open in browser") {
+                        RowAction("Open in browser","safari",size:26) {
                             guard state.manager.runs[tunnel.id] === run,run.running else { return }
                             NSWorkspace.shared.open(url)
                         }.help(url.absoluteString)

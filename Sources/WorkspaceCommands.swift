@@ -36,6 +36,20 @@ private struct TerminalSearchCommands: View {
             }
             if pane.dormant == nil {
                 ComposeCommand(pane:pane,tabs:tabs)
+                #if canImport(SwiftTerm)
+                if let studio=pane.native {
+                    Button("Select Last Output") {
+                        if !studio.selectSemanticCommandOutput() { NSSound.beep() }
+                    }.keyboardShortcut("o",modifiers:[.command,.shift]).disabled(tabs.draftTarget != nil)
+                    Button("Previous Prompt") {
+                        if let row=studio.previousSemanticPromptRow() { studio.scrollTo(row:row) }
+                    }.keyboardShortcut(.upArrow,modifiers:[.command,.option])
+                    Button("Next Prompt") {
+                        if let row=studio.nextSemanticPromptRow() { studio.scrollTo(row:row) }
+                        else { studio.scroll(toPosition:1) }
+                    }.keyboardShortcut(.downArrow,modifiers:[.command,.option])
+                }
+                #endif
                 Menu("Terminal Text Size") {
                     Button("Larger") { pane.zoomText(1) }.keyboardShortcut("=")
                     Button("Smaller") { pane.zoomText(-1) }.keyboardShortcut("-")
@@ -89,10 +103,11 @@ struct WorkspaceCommands:Commands {
             Button("Projects") { workspace?.selected = "Projects" }.disabled(workspace == nil)
             Button("New Project…") { workspace?.editingProject = Project(name:"") }.disabled(workspace == nil)
             Button("Save Layout as Project…") { workspace?.saveProject = true }.disabled(workspace == nil)
-            Button("New Local Shell") { workspace?.open() }
+            Button("New Local Shell") { workspace?.newLocalTab() }
                 .keyboardShortcut("t").disabled(workspace == nil)
-            Button("New Studio Shell") { workspace?.open(studio:true) }
+            Button("New Studio Shell") { workspace?.newLocalTab(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
+            Button("New Persistent Studio…") { workspace?.confirmPersistentStudio() }.disabled(workspace == nil)
             Divider()
             ForEach(Array(Tabs.destinations.enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
@@ -143,7 +158,7 @@ struct QuickGuide:View {
             VStack(alignment:.leading,spacing:12) {
                 Text("Shurongo guide").pageTitle()
                 topic("Search   ⌘K","magnifyingglass","Click Search under the workspace name to find projects, connections and commands. Use ↑ and ↓ to choose a result, Return to open it or Escape to cancel. Hover over a control to see its action.")
-                topic("Terminal   ⌘T","terminal","Open a local shell with ⌘T. Try Studio with ⌥⌘T for a Git prompt and inline hints. In Terminal Settings (⌘,), choose a theme or apply the Slate preset. SSH uses the server’s own shell and history.")
+                topic("Terminal   ⌘T","terminal","Open a local shell with ⌘T. Try Studio with ⌥⌘T for a Git prompt and inline hints. Select the last output with ⇧⌘O and copy with ⌘C. In Terminal Settings (⌘,), choose a theme or apply the Slate preset. SSH uses the server’s own shell and history.")
                 topic("Compose   ⌘J","square.and.pencil","In a connected terminal, draft a command on your Mac. Tab completes a suggestion. Return inserts the line for you to review before you run it. Remember in this tab keeps drafts in memory until disconnect. Leave it off for private commands.")
                 topic("Connections   ⌘1","server.rack","Choose New connection for SSH, SFTP or Amazon S3. For a one-time terminal, paste user@host:port into Quick SSH. Confirm a new server’s fingerprint with its administrator before trusting it.")
                 topic("Projects","rectangle.3.group","Save related terminals, file locations and tunnels together. From Overview, choose Start workspace to review what to connect. Disconnecting keeps a saved terminal in place. Use ••• beside the project name to edit or close it. Switch projects at the top left to keep work running.")
@@ -242,7 +257,7 @@ struct QuickGuide:View {
         let work = Self.workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
         let transferring = work.contains { $0.sharing.active || Self.workspaces.object(forKey:$0)?.busy == true }
         let connected = TunnelManager.shared.busy || work.contains { tabs in
-            tabs.sessions.contains { !$0.closed }
+            tabs.sessions.contains { !$0.closed && $0.block == nil }
         }
         let blockers = upgrading ? Self.restartBlockers : []
         if !blockers.isEmpty {
@@ -280,7 +295,7 @@ struct QuickGuide:View {
         alert.messageText = "Quit Shurongo?"
         alert.informativeText = transferring
             ? "File transfers will stop at their last saved checkpoint. Review them in Files → Transfers when you reopen Shurongo. Share sessions and terminals will close."
-            : "Quitting closes active terminals and tunnels. Running commands may be interrupted."
+            : "Quitting closes regular terminals and tunnels. Persistent shells stay running. Running commands may be interrupted."
         if watching {
             let message="Mac watches will stop. Always On continues on the server. Close the window instead to keep monitoring from the menu bar."
             alert.informativeText = connected || transferring ? alert.informativeText+"\n\n"+message : message

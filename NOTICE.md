@@ -1,5 +1,7 @@
 # Third-party notices
 
+Studio uses [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/2ac12e98beadedc67cd56e622285a38f369075b8). Its [MIT license](ThirdParty/SwiftTerm-LICENSE) ships in the app at Contents/Resources/SwiftTerm-LICENSE. Shurongo applies [a local patch](Tools/Studio/Bangla.patch) to shape Bengali text with Core Text in both Metal and Core Graphics.
+
 The terminal renderer in `Terminal/xterm.js` bundles xterm.js and FitAddon with a wrapper adapted for the local web view. The JavaScript body and CSS match the locally cached trace viewer in `playwright-core` 1.65.1. The local wrapper replaces the Rolldown runtime import with a module initializer and exposes the default export as `window.xterm`. Exact upstream xterm.js and FitAddon versions remain unconfirmed. The source and ZIP audit in scripts/audit.py pins both files by SHA-256. The [xterm.js copyright and MIT permission notice](Terminal/LICENSE) is included in source and under `Contents/Resources/Terminal/LICENSE` in the app.
 
 The macOS OpenSSH tools are invoked from the operating system. They are not distributed in this archive.

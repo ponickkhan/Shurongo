@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const base = path.resolve(process.argv[2] || path.join(__dirname,'../Terminal'));
+assert.match(require('node:fs').readFileSync(path.join(base,'index.html'),'utf8'), /body { padding:5px 13px;/);
 global.window = global.self = global;
 require(path.join(base,'xterm.js'));
 const NativeTerminal = xterm.Terminal;
@@ -25,6 +26,8 @@ global.xterm = {
     constructor(options) { super(options); terminal=this; }
     open() { this._core.textarea = { value:"" }; }
     loadAddon() {}
+    onRender(fn) { this.paintRows = fn; }
+    registerCharacterJoiner(joiner) { this.joiner = joiner; }
     focus() { ++focused; }
     resize(cols,rows) { sizes.push([cols,rows]); super.resize(cols,rows); }
   },
@@ -40,13 +43,24 @@ function paint() {
 }
 function measure(cols,rows) { proposed={cols,rows}; resizeObserved(); }
 require(path.join(base,'session.js'));
+const mixed = "X বাংলা 42 যুক্ত";
+assert.deepEqual(terminal.joiner(mixed),[[2,2+"বাংলা".length],[mixed.indexOf("যুক্ত"),mixed.length]]);
+const word={style:{},textContent:"প্রযুক্তি",scrollWidth:40};
+screen.querySelector=()=>({children:[{children:[word]}]});
+terminal._core._renderService={dimensions:{css:{cell:{width:8}}}};
+terminal.paintRows({start:0,end:0});
+assert.equal(word.style.width,"48px");
+assert.equal(word.style.letterSpacing,"normal");
+delete terminal._core._renderService;
+delete screen.querySelector;
+assert.deepEqual(terminal.joiner("abc123"),[]);
 const write = text=>window.display(Buffer.from(text).toString('base64'));
 (async()=>{
   for (const [theme,background,light] of [['Slate','#10141a',false],['Paper','#faf8f2',true],['Ember','#1d1816',false],
-      ['Clean','#ffffff',true],['Midnight','#10131b',false],['Lagoon','#0b171c',false],['Graphite','#111313',false]]) {
+      ['Carbon','#101216',false],['Porcelain','#ffffff',true],['Clean','#ffffff',true],['Midnight','#10131b',false],['Lagoon','#0b171c',false],['Graphite','#111313',false]]) {
     window.appearance({theme,size:16,font:'Automatic',height:1.25,cursor:'block',blink:false,lines:5000});
     assert.equal(screen.style.background,background,theme);
-    assert.equal(document.body.style.padding,theme === 'Slate' ? '8px 12px' : '',theme);
+    assert.equal(document.body.style.padding,undefined,'preserve the shared inset across themes');
     assert.equal(lightSearch,light,theme);
     assert.equal(document.body.style.colorScheme,light ? 'light' : 'dark',theme);
     if (light) assert.notEqual(terminal.options.theme.brightWhite,'#ffffff',theme+' has invisible bright text');
@@ -129,6 +143,18 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
   await write('\x1b[?2004l');
   await new Promise(resolve=>setTimeout(resolve,0));
   console.log('PASS OSC 7 path, xterm paste boundaries and typed Enter');
+  const queue = terminal._core._writeBuffer;
+  const hint = queue.handleUserInput;
+  try {
+    queue.handleUserInput = undefined;
+    await write('compatibility');
+    assert.ok(text().includes('compatibility'));
+  } finally { queue.handleUserInput = hint; }
+  const replies = messages.length;
+  await Promise.all([write('x'.repeat(8192)),write('ordered'),write('-tail')]);
+  assert.ok(text().replace(/\n/g,'').includes('ordered-tail'));
+  assert.equal(messages.length,replies);
+  console.log('PASS small replies stay ordered after bursts, no simulated input, optional scheduling hint');
   await write('row\r\n'.repeat(70));
   // No DOM viewport exists in the headless harness. Route scroll deltas back
   // through xterm's viewport callback so the real buffer emits onScroll.
@@ -140,6 +166,28 @@ const write = text=>window.display(Buffer.from(text).toString('base64'));
   assert.equal(terminal.buffer.active.viewportY,terminal.buffer.active.baseY);
   assert.deepEqual(messages.filter(m=>'history' in m),[{history:true},{history:false}]);
   console.log('PASS scrollback and return to live edge send only state transitions');
+  const edge = terminal.buffer.active.baseY;
+  window.preserveViewport();
+  terminal.scrollLines(-8);
+  paint(); paint();
+  assert.equal(terminal.buffer.active.viewportY,edge);
+  terminal.scrollLines(-5);
+  window.preserveViewport();
+  terminal.scrollLines(-3);
+  paint(); paint();
+  assert.equal(terminal.buffer.active.viewportY,edge-5);
+  window.preserveViewport();
+  listeners.wheel();
+  terminal.scrollLines(-2);
+  paint(); paint();
+  assert.equal(terminal.buffer.active.viewportY,edge-7);
+  console.log('PASS pane moves preserve the live edge and scrollback, manual scrolling wins');
+  messages.length=0;
+  await window.replayHistory(Buffer.from('old device request\x1b[6n').toString('base64'));
+  assert.equal(messages.some(m=>'input' in m),false);
+  await write('\x1b[6n');
+  assert.ok(messages.some(m=>m.reply && /R$/.test(m.input)));
+  console.log('PASS no duplicate device replies during history replay, live device replies restored');
   terminal.dispose();
   console.log('PASS 20 detach/activate cycles, no invalid renderer or PTY resize, small pane and real clear');
 })().catch(e=>{console.error(e);process.exitCode=1;});

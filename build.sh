@@ -41,6 +41,10 @@ else
   "$helper" --version
 fi
 bash scripts/agent-helpers.sh "$app" "${archs[@]}"
+bash scripts/terminal-helper.sh "$app" "${archs[@]}"
+bash scripts/native-terminal.sh "${archs[@]}"
+bash scripts/studio-index.sh "$app/Resources/Terminal/Studio"
+cp -X ThirdParty/SwiftTerm-LICENSE "$app/Resources/SwiftTerm-LICENSE"
 compile_arch() {
   local arch="$1" target start=$SECONDS
   echo "Building Shurongo for ${arch}..."
@@ -48,7 +52,7 @@ compile_arch() {
   clang -O2 -target "$target" -c Sources/PTY.c -o "$tmp/$arch.o"
   swiftc -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -import-objc-header Sources/PTY.h "$tmp/$arch.o" -swift-version 5 -parse-as-library \
-    -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
+    -I "$PWD/build/native-$arch" "$PWD/build/native-$arch/libSwiftTerm.a" -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
   swiftc -target "$target" -O -whole-module-optimization -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -swift-version 5 -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tools/Updater.swift -o "$tmp/update-$arch"
   echo "Built $arch in $((SECONDS-start))s"
@@ -98,8 +102,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.18</string>
-<key>CFBundleVersion</key><string>20</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.19</string>
+<key>CFBundleVersion</key><string>21</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

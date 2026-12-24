@@ -13,6 +13,7 @@ lipo "$app/Contents/MacOS/Shurongo" -verify_arch arm64 x86_64
 lipo "$app/Contents/MacOS/olonghon-mcp" -verify_arch arm64 x86_64
 lipo "$app/Contents/MacOS/investigation-relay" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/ShurongoUpdater" -verify_arch arm64 x86_64
+lipo "$app/Contents/Helpers/shurongo" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/croc" -verify_arch arm64 x86_64
 mkdir -p dist
 package() {

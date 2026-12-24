@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory() as work:
         path=Path(name)
         if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4','.vtt']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['menu','monitor','chat','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
+    for shot in ['menu','monitor','chat','studio','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as work:
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     require(info.get('ShurongoFirebaseUsage',False)==(os.getenv('SHURONGO_FIREBASE_USAGE')=='1') and
             info.get('ShurongoUsageURL','')==os.getenv('SHURONGO_USAGE_URL',''),'Review reporting configuration before signing.')
-    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18'):
+    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18','v0.1.1-beta.19'):
         require(info.get('ShurongoFirebaseUsage') is True and info.get('ShurongoProject')=='shurongo-93831'
                 and 'ShurongoUsageURL' not in info,'This beta expects the Shurongo Firebase pilot configuration.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp,label='Testing two simultaneous transfers')
@@ -229,7 +229,7 @@ with tempfile.TemporaryDirectory() as work:
     require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
     step(4,'Publish the GitHub release and verify downloads')
     notes=Path('BETA.md').read_text()
-    for path in ['docs/Guide.md','docs/ProjectTools.md','docs/Beta9-Projects.md','SECURITY.md']:
+    for path in ['docs/Guide.md','docs/Persistent-Terminals.md','docs/ProjectTools.md','docs/Beta9-Projects.md','SECURITY.md']:
         notes=notes.replace(']('+path+')',f']({base}/blob/{tag}/{path})')
     (tmp/'notes').write_text(notes)
     if not git('tag','--list',tag): run('git','tag',tag,commit)
@@ -274,7 +274,8 @@ with tempfile.TemporaryDirectory() as work:
     waiting['']=waiting['index.html']
     def deployed(path):
         target=tmp/('live-'+(path or 'home'))
-        result=sp.run(['curl','-fsSL','--compressed','--proto','=https','--max-time','12',site+path,'-o',target],stderr=log)
+        timeout='150' if path.endswith('.mp4') else '12'
+        result=sp.run(['curl','-fsSL','--compressed','--proto','=https','--connect-timeout','12','--max-time',timeout,site+path,'-o',target],stderr=log)
         return result.returncode==0 and digest(target)==waiting[path]
     began=time.monotonic()
     deadline=began+420

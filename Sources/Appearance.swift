@@ -3,7 +3,9 @@ import Observation
 
 enum WorkspaceTheme:String,CaseIterable {
     case clean = "Clean", paper = "Paper", midnight = "Midnight", graphite = "Graphite", lagoon = "Lagoon", ember = "Ember"
-    var isLight:Bool { self == .clean || self == .paper }
+    case carbon = "Carbon", porcelain = "Porcelain"
+    var usesStudioLayout:Bool { self == .carbon || self == .porcelain }
+    var isLight:Bool { self == .clean || self == .paper || self == .porcelain }
 }
 
 @Observable final class Appearance {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private extension Color {
+extension Color {
     init(rgb:Int) {
         self.init(.sRGB,red:Double((rgb >> 16) & 255)/255,green:Double((rgb >> 8) & 255)/255,blue:Double(rgb & 255)/255)
     }
@@ -17,6 +17,14 @@ extension WorkspaceTheme {
             return Palette(canvas:0xf9f7f1,bar:0xfffdf9,rail:0xefede5,panel:0xfffefa,field:0xf6f3eb,
                            subtle:0xebe8de,highlight:0xdcebe4,text:0x272b27,quiet:0x5c645d,
                            accent:0x286654,link:0x195d4d,button:0x226453)
+        case .carbon:
+            return Palette(canvas:0x101216,bar:0x0c0e11,rail:0x0b0d10,panel:0x17191e,field:0x111419,
+                           subtle:0x1a1d23,highlight:0x262b33,text:0xf0f2f5,quiet:0x9ca5b3,
+                           accent:0x89b9ff,link:0xa3c7ff,button:0x2854ad)
+        case .porcelain:
+            return Palette(canvas:0xf6f7fa,bar:0xf0f2f6,rail:0xe9ecf2,panel:0xffffff,field:0xf3f5f8,
+                           subtle:0xe9edf4,highlight:0xdfe5f5,text:0x181e2a,quiet:0x555f71,
+                           accent:0x344fc3,link:0x3149a4,button:0x3149a4)
         case .midnight:
             return Palette(canvas:0x181a1d,bar:0x1d1f23,rail:0x1f2125,panel:0x23262b,field:0x191b1f,
                            subtle:0x2c3035,highlight:0x33383f,text:0xf1f2f4,quiet:0xa7acb4,
@@ -53,6 +61,9 @@ enum SlateTerminal {
     static let accent = Color(rgb:0x80d9b5)
 }
 enum Ink {
+    static var studio:Bool { Appearance.shared.theme.usesStudioLayout }
+    static var carbon:Bool { Appearance.shared.theme == .carbon }
+    static var porcelain:Bool { Appearance.shared.theme == .porcelain }
     private static var palette:Palette { Appearance.shared.theme.palette }
     static var field:Color { Color(rgb:palette.field) }
     static var subtle:Color { Color(rgb:palette.subtle) }
@@ -81,10 +92,10 @@ struct WorkspacePickerStyle:ButtonStyle {
     func makeBody(configuration:Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
         let label = configuration.label.padding(.horizontal,11).frame(height:38)
-            .background(configuration.isPressed || open ? Ink.highlight : Ink.panel,in:shape)
-            .overlay(shape.strokeBorder(open ? Ink.mint : Ink.line))
+            .background(configuration.isPressed || open ? Ink.highlight : Ink.studio ? .clear : Ink.panel,in:shape)
+            .overlay(shape.strokeBorder(open ? Ink.mint : Ink.studio ? .clear : Ink.line))
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !opaque, contrast == .standard {
+        if #available(macOS 26.0, *), !opaque, !Ink.studio, contrast == .standard {
             label.glassEffect(.regular.interactive(),in:shape)
         } else { label }
         #else
@@ -93,16 +104,80 @@ struct WorkspacePickerStyle:ButtonStyle {
     }
 }
 
+// Set the visual weight once for sidebar, navigation, and directory artwork.
+// Use separate layers for the body and the detail, even at sidebar sizes.
+struct WorkspaceGlyph:View {
+    let name:String
+    var size:CGFloat = 20
+    var selected = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    // Cache availability so changing selection never allocates a probe image.
+    private static let supported:Set<String> = Set([
+        "terminal.fill","square.stack.3d.up.fill","square.grid.2x2.fill","folder.fill",
+        "cpu.fill","checkmark.shield.fill","square.and.arrow.up.fill",
+        "list.bullet.rectangle.fill","server.rack","person.crop.circle.fill",
+        "cylinder.split.1x2.fill","globe.americas.fill"
+    ].filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil })
+    private var artwork:String {
+        switch name {
+        case "terminal": return "terminal.fill"
+        case "square.stack.3d.up","rectangle.stack": return "square.stack.3d.up.fill"
+        case "rectangle.grid.2x2": return "square.grid.2x2.fill"
+        case "folder": return "folder.fill"
+        case "cpu": return "cpu.fill"
+        case "checkmark.shield": return "checkmark.shield.fill"
+        case "square.and.arrow.up": return "square.and.arrow.up.fill"
+        case "list.bullet.rectangle": return "list.bullet.rectangle.fill"
+        case "rectangle.connected.to.line.below": return "server.rack"
+        case "person.crop.circle": return "person.crop.circle.fill"
+        case "cylinder.split.1x2": return "cylinder.split.1x2.fill"
+        case "globe": return "globe.americas.fill"
+        default: return name
+        }
+    }
+    private var detail:Color { selected ? Ink.mint : Ink.symbol }
+    private var bodyTint:Color { selected ? Ink.accent : Ink.quiet }
+    var body:some View {
+        Group {
+            if Ink.studio || name == "key" {
+                WorkspaceMark(name:name,selected:selected,size:size)
+            } else if name == "arrow.left.arrow.right" {
+                // Two reciprocal paths with independent endpoints.
+                ZStack {
+                    ForEach(0...1,id:\.self) { i in
+                        Path { p in
+                            p.move(to:CGPoint(x:2,y:9))
+                            p.addCurve(to:CGPoint(x:6,y:5.5),control1:CGPoint(x:2,y:6.8),control2:CGPoint(x:3.4,y:5.5))
+                            p.addLine(to:CGPoint(x:17.5,y:5.5))
+                            p.move(to:CGPoint(x:14.5,y:2.5))
+                            p.addLine(to:CGPoint(x:17.5,y:5.5))
+                            p.addLine(to:CGPoint(x:14.5,y:8.5))
+                        }.stroke(i == 0 ? detail : bodyTint,style:StrokeStyle(lineWidth:1.75,lineCap:.round,lineJoin:.round))
+                            .rotationEffect(.degrees(i == 0 ? 0 : 180))
+                    }
+                }.frame(width:20,height:20).scaleEffect(size/20)
+            } else {
+                Image(systemName:Self.supported.contains(artwork) ? artwork : name)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(detail,bodyTint.opacity(contrast == .increased ? 1 : 0.68),bodyTint.opacity(0.5))
+                    .font(.system(size:size*0.76,weight:.medium))
+            }
+        }.frame(width:size,height:size)
+            .scaleEffect(selected && !reduced ? 1.035 : 1)
+            .animation(reduced ? nil : .smooth(duration:0.18),value:selected)
+            .accessibilityHidden(true)
+    }
+}
+
 struct PageHeading:View {
     let title:String
     let symbol:String
     init(_ title:String,_ symbol:String) { self.title = title; self.symbol = symbol }
     var body:some View {
-        HStack(spacing:11) {
-            Image(systemName:symbol).font(.system(size:18,weight:.medium))
-                .foregroundStyle(Ink.mint).frame(width:36,height:36)
-                .background(Ink.highlight,in:RoundedRectangle(cornerRadius:10))
-                .accessibilityHidden(true)
+        HStack(spacing:10) {
+            if !Ink.carbon { WorkspaceGlyph(name:symbol,size:Ink.porcelain ? 23 : 28,selected:true) }
             Text(title).pageTitle().lineLimit(1)
         }.fixedSize().accessibilityAddTraits(.isHeader)
     }
@@ -144,7 +219,7 @@ struct QuickControls:View {
                     Button { visible = false; openWindow(id:"guide") } label: {
                         Label("Shurongo guide",systemImage:"book")
                     }
-                }.buttonStyle(.plain).padding(18).frame(width:288).formSurface()
+                }.buttonStyle(.plain).padding(18).frame(width:320).formSurface()
             }
     }
 }
@@ -161,7 +236,7 @@ struct ThemeChoices:View {
                     .frame(width:132)
             }
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
-                ForEach(WorkspaceTheme.allCases,id:\.self) { ThemeSample(theme:$0) }
+                ForEach([WorkspaceTheme.carbon,.porcelain] + WorkspaceTheme.allCases.filter { !$0.usesStudioLayout },id:\.self) { ThemeSample(theme:$0) }
             }
             HStack(spacing:12) {
                 Text("System")
@@ -182,27 +257,21 @@ private struct ThemeSample:View {
         let active = Appearance.shared.theme == theme
         Button { Appearance.shared.select(theme) } label: {
             VStack(spacing:7) {
-                HStack(spacing:0) {
-                    VStack(spacing:5) {
-                        RoundedRectangle(cornerRadius:2).fill(Color(rgb:colors.highlight)).frame(height:8)
-                        ForEach(0..<3,id:\.self) { _ in
-                            Capsule().fill(Color(rgb:colors.quiet).opacity(0.5)).frame(height:3)
-                        }
-                    }.padding(5).frame(width:30,height:58,alignment:.top).background(Color(rgb:colors.rail))
-                    VStack(spacing:6) {
-                        HStack {
-                            Capsule().fill(Color(rgb:colors.text)).frame(width:30,height:4)
-                            Spacer()
-                            Capsule().fill(Color(rgb:colors.button)).frame(width:19,height:7)
-                        }
-                        ForEach(0..<3,id:\.self) { _ in
-                            HStack(spacing:6) {
-                                RoundedRectangle(cornerRadius:2).fill(Color(rgb:colors.link)).frame(width:8,height:8)
-                                Capsule().fill(Color(rgb:colors.quiet).opacity(0.65)).frame(width:34,height:3)
-                                Spacer()
-                            }
-                        }
-                    }.padding(6)
+                VStack(alignment:.leading,spacing:0) {
+                    HStack(spacing:4) {
+                        Image(systemName:"terminal").font(.system(size:10))
+                        Text("zsh").fontWeight(.medium)
+                        Text("~/app").foregroundStyle(Color(rgb:colors.quiet))
+                    }.font(.system(size:10)).foregroundStyle(Color(rgb:colors.text))
+                        .padding(.horizontal,6).frame(height:17)
+                        .background(Color(rgb:theme == .porcelain ? colors.panel : colors.highlight),
+                                    in:RoundedRectangle(cornerRadius:theme == .carbon ? 4 : 8))
+                        .padding(4).frame(maxWidth:.infinity,alignment:.leading).background(Color(rgb:colors.bar))
+                    HStack(spacing:4) {
+                        Text("❯").foregroundStyle(Color(rgb:colors.link))
+                        Text("git status").foregroundStyle(Color(rgb:colors.text))
+                        Rectangle().fill(Color(rgb:colors.accent)).frame(width:5,height:10)
+                    }.font(.system(size:10,design:.monospaced)).padding(.leading,9).frame(height:31)
                 }.background(Color(rgb:colors.canvas)).clipShape(RoundedRectangle(cornerRadius:8))
                     .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(active ? Ink.mint : Ink.line,lineWidth:active ? 2 : 1))
                 HStack(spacing:4) {
@@ -220,7 +289,7 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(Ink.line).allowsHitTesting(false))
     }
     func pageTitle() -> some View {
-        font(.system(size:25,weight:.semibold)).tracking(-0.6).foregroundStyle(Ink.white)
+        font(.system(size:Ink.carbon ? 20 : Ink.porcelain ? 22 : 25,weight:.semibold,design:Ink.porcelain ? .rounded : .default)).tracking(-0.45).foregroundStyle(Ink.white)
     }
     func overline() -> some View {
         font(.system(size:10,weight:.bold)).tracking(1.35).foregroundStyle(Ink.quiet)
@@ -228,6 +297,23 @@ extension View {
 }
 
 // An icon can save space without shrinking the hit target or losing its verb.
+private struct IconPressStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+    @State private var inside = false
+    func makeBody(configuration:Configuration) -> some View {
+        let pressed = configuration.isPressed && enabled
+        let hover = inside && enabled
+        return configuration.label
+            .scaleEffect(reduced ? 1 : pressed ? 0.92 : hover ? 1.045 : 1)
+            .background(Ink.white.opacity(pressed ? 0.12 : hover ? 0.065 : 0),
+                        in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            .onHover { inside = $0 }
+            .animation(reduced ? nil : .smooth(duration:0.13),value:hover)
+            .animation(reduced ? nil : .snappy(duration:0.16,extraBounce:0),value:pressed)
+    }
+}
+
 struct RowAction:View {
     let title:String
     let symbol:String
@@ -244,7 +330,7 @@ struct RowAction:View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:14,weight:.medium))
                 .frame(width:size,height:size).contentShape(Rectangle())
-        }.buttonStyle(SidebarStyle()).opacity(enabled ? 1 : 0.42)
+        }.buttonStyle(IconPressStyle()).opacity(enabled ? 1 : 0.42)
             .accessibilityLabel(title).help(title)
     }
 }
@@ -252,12 +338,15 @@ struct RowAction:View {
 struct ActionStyle:ButtonStyle {
     var primary = true
     @Environment(\.isEnabled) var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.font(.system(size:13,weight:.semibold)).padding(.horizontal,14).frame(height:34)
             .foregroundStyle(primary ? Ink.onPrimary : Ink.white)
             .background(primary ? Ink.primary : Ink.subtle,in:RoundedRectangle(cornerRadius:8,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Ink.line).allowsHitTesting(false))
-            .brightness(configuration.isPressed ? -0.10 : 0).opacity(enabled ? 1 : 0.48)
+            .brightness(configuration.isPressed ? -0.08 : 0).opacity(enabled ? 1 : 0.48)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.982 : 1)
+            .animation(reduced ? nil : .easeOut(duration:0.12),value:configuration.isPressed)
     }
 }
 struct SearchBox: View {
@@ -292,19 +381,6 @@ struct TransferShortcut:View {
     }
 }
 
-// SF Symbols use the same baseline and stroke weight as the surrounding controls.
-private struct SidebarIcon:View {
-    let name:String
-    let selected:Bool
-    var body:some View {
-        Image(systemName:name)
-            .font(.system(size:15,weight:selected ? .medium : .regular))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(selected ? Ink.mint : Ink.quiet)
-            .frame(width:20,height:20).accessibilityHidden(true)
-    }
-}
-
 struct SiteRail:View {
     @EnvironmentObject private var tabs:Tabs
     private var terminal:Session? {
@@ -316,8 +392,8 @@ struct SiteRail:View {
         let hint = Tabs.destinations.firstIndex(of:key).map { title + " · ⌘" + String($0+1) } ?? title
         return Button { tabs.selected = key } label: {
             HStack(spacing:10) {
-                SidebarIcon(name:icon,selected:on)
-                Text(title).font(.system(size:14,weight:on ? .medium : .regular))
+                WorkspaceGlyph(name:icon,selected:on)
+                Text(title).font(.system(size:Ink.studio ? 13 : 14,weight:on ? .semibold : .regular))
                 Spacer()
                 #if OLONGHON_WORKSPACE
                 if title == "Security" { SecurityBadge(watch:tabs.security) }
@@ -334,11 +410,29 @@ struct SiteRail:View {
                         Text(String(active.count)).font(.caption.bold()).foregroundStyle(Ink.mint)
                     }
                 }
-            }.padding(.horizontal,11).frame(height:35).contentShape(Rectangle())
+            }.padding(.horizontal,11).frame(height:Ink.carbon ? 31 : 35).contentShape(Rectangle())
         }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.mint : Ink.white.opacity(0.87))
-            .background(on ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:8))
+            .background {
+                let shape = RoundedRectangle(cornerRadius:Ink.carbon ? 6 : 9,style:.continuous)
+                if Ink.carbon {
+                    shape.fill(on ? Ink.subtle : .clear)
+                        .overlay(alignment:.leading) {
+                            if on { Capsule().fill(Ink.accent).frame(width:2,height:15) }
+                        }
+                } else {
+                    shape.fill(on ? (Ink.porcelain ? Ink.panel : Ink.highlight) : .clear)
+                        .overlay(shape.strokeBorder(on ? Ink.line : .clear,lineWidth:0.6))
+                        .shadow(color:.black.opacity(Ink.porcelain && on ? 0.065 : 0),radius:2,y:1)
+                }
+            }
             .accessibilityAddTraits(on ? .isSelected : [])
             .help(hint)
+    }
+    private func railHeading(_ title:String) -> some View {
+        Text(Ink.carbon ? title.uppercased() : title)
+            .font(.system(size:Ink.carbon ? 10 : 11,weight:.medium,design:Ink.carbon ? .monospaced : .default))
+            .tracking(Ink.carbon ? 1.1 : 0).foregroundStyle(Ink.quiet)
+            .padding(.leading,12).padding(.vertical,6).accessibilityAddTraits(.isHeader)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
@@ -356,14 +450,15 @@ struct SiteRail:View {
                     Image(systemName:"magnifyingglass")
                     Text("Search")
                     Spacer(minLength:0)
-                    Text("⌘K").font(.caption).fixedSize()
+                    Text("⌘K").font(.caption).fixedSize().padding(.horizontal,4).padding(.vertical,2).background(Ink.studio ? Ink.subtle : .clear,in:RoundedRectangle(cornerRadius:4))
                 }.font(.system(size:13)).padding(.horizontal,12).frame(height:32)
-                    .surface(9,color:Ink.field).contentShape(Rectangle())
+                    .background(Ink.studio ? Ink.panel : Ink.field,in:RoundedRectangle(cornerRadius:8)).overlay(RoundedRectangle(cornerRadius:8).strokeBorder(Ink.line,lineWidth:0.6)).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(Ink.quiet)
                 .accessibilityLabel("Search projects, connections and commands")
                 .help("Search projects, connections and commands · ⌘K").padding(.bottom,12)
             ScrollView {
                 VStack(alignment:.leading,spacing:3) {
+                    if Ink.studio { railHeading("Workspace") }
                     if tabs.projectID == nil {
                         link("Projects","rectangle.stack")
                     } else {
@@ -386,7 +481,8 @@ struct SiteRail:View {
                     link("Port forwarding","arrow.left.arrow.right")
                     link("Share","square.and.arrow.up")
                     TransferShortcut()
-                    Divider().padding(.horizontal,10).padding(.vertical,12)
+                    if Ink.studio { railHeading("Library").padding(.top,12) }
+                    else { Divider().padding(.horizontal,10).padding(.vertical,12) }
                     link("Connections","rectangle.connected.to.line.below")
                     link("Keychain","key")
                     link("Activity log","list.bullet.rectangle")
@@ -400,7 +496,11 @@ struct SiteRail:View {
                     .accessibilityLabel("Account & backup").help("Account & backup · ⌘7")
                 QuickControls()
             }.padding(.bottom,10)
-        }.padding(.horizontal,12).frame(width:216).background(Ink.rail)
+        }.padding(.horizontal,12).frame(width:216).background {
+            if Ink.studio {
+                LinearGradient(colors:[Ink.bar,Ink.rail],startPoint:.top,endPoint:.bottom)
+            } else { Ink.rail }
+        }
     }
 }
 
@@ -557,7 +657,10 @@ struct ScopeButton:View {
                 Text(String(count)).monospacedDigit().font(.system(size:11,weight:.medium))
             }.padding(.horizontal,10).frame(height:30)
                 .foregroundStyle(selected ? Ink.mint : Ink.quiet)
-                .background(selected ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+                .background(selected && !Ink.carbon ? Ink.highlight : .clear,in:RoundedRectangle(cornerRadius:7))
+                .overlay(alignment:.bottom) {
+                    if Ink.carbon && selected { Capsule().fill(Ink.mint).frame(height:2).padding(.horizontal,8) }
+                }
                 .contentShape(Rectangle())
         }.buttonStyle(SidebarStyle()).accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -565,15 +668,19 @@ struct ScopeButton:View {
 
 struct DirectoryHover:ViewModifier {
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     func body(content:Content) -> some View {
-        content.background(hovering ? Ink.white.opacity(0.04) : Color.clear)
+        content.background(Ink.white.opacity(hovering ? 0.045 : 0)
+            .animation(reduced ? nil : .easeOut(duration:0.11),value:hovering))
             .onHover { hovering = $0 }
     }
 }
 
 extension View {
     func directoryPanel() -> some View {
-        surface(12).clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+        clipShape(RoundedRectangle(cornerRadius:Ink.carbon ? 7 : 12,style:.continuous))
+            .surface(Ink.carbon ? 7 : 12)
+            .shadow(color:.black.opacity(Ink.porcelain ? 0.045 : 0),radius:4,y:2)
     }
     func rowOptions(_ name:String) -> some View {
         menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Ink.quiet).frame(width:28)
@@ -617,6 +724,7 @@ struct CopyValueButton:View {
     let label:String
     var iconOnly = false
     @State private var copied = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         Button {
             NSPasteboard.general.clearContents()
@@ -624,6 +732,8 @@ struct CopyValueButton:View {
         } label: {
             HStack(spacing:6) {
                 Image(systemName:copied ? "checkmark" : "doc.on.doc")
+                    .frame(width:16).contentTransition(.symbolEffect(.replace))
+                    .animation(reduced ? nil : .smooth(duration:0.16),value:copied)
                 if !iconOnly { Text(copied ? "Copied" : label) }
             }.font(.system(size:12.5,weight:.medium)).foregroundStyle(copied ? Ink.live : Ink.symbol)
                 .padding(.horizontal,iconOnly ? 5 : 8).frame(height:28).contentShape(Rectangle())

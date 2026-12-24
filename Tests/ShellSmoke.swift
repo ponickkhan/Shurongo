@@ -5,10 +5,10 @@ import Darwin
     @MainActor static func main() throws {
         signal(SIGPIPE,SIG_IGN)
         try checkActivity()
-        func waitFor(_ condition:()->Bool) {
+        func waitFor(line:UInt = #line,_ condition:()->Bool) {
             let deadline = Date().addingTimeInterval(4)
             while !condition() && Date() < deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.02)) }
-            precondition(condition())
+            precondition(condition(),"Timed out waiting at line \(line)")
         }
         let local = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:local,withIntermediateDirectories:false)
@@ -337,11 +337,15 @@ import Darwin
         waitFor { contains("t status") }
         // Accept a harmless command name and print the buffer without executing it.
         studio.send("\u{1b}[C\u{1}print -r -- \r")
-        waitFor { contains("\r\ngit status\r\n") }
+        waitFor { contains("\u{1b}]133;C\u{7}git status\r\n") }
         studio.send("print -r -- completion-ex\t\r")
-        waitFor { contains("\r\ncompletion-example.txt") }
+        waitFor { contains("\u{1b}]133;C\u{7}completion-example.txt\r\n") }
         studio.send("false\r")
-        waitFor { contains("exit 1") }
+        waitFor { contains("exit 1") && contains("\u{1b}]133;D;1\u{7}") }
+        try Data().write(to:local.appendingPathComponent("go.mod"))
+        studio.send("\rgo t")
+        waitFor { contains("est ./...") }
+        studio.send("\u{15}")
         studio.send("exit 0\r")
         waitFor { studioExit == 0 }
         print("PASS Studio zsh branch, inline hint, right-arrow acceptance, Tab completion and exit status")

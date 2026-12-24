@@ -106,7 +106,7 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 /* Workspace */
 .band{background:var(--surface);border-block:1px solid var(--line)}
 .center{text-align:center}
-.features{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:32px auto 22px}
+.features{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:32px auto 22px;max-width:656px}
 .features button{padding:10px 12px;min-height:42px;border-radius:14px;font-size:16px;font-weight:530;color:var(--muted)}
 .features button[aria-pressed=true]{color:var(--blue);background:var(--fill)}
 .features button:hover{color:var(--blue)}
@@ -154,7 +154,7 @@ body:has(dialog[open]){overflow:hidden}
 @media(max-width:980px){
  .walk{gap:4%;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr)}
  .steps b{font-size:18px}.steps span{font-size:14px}.steps button{padding-block:13px}
- .features{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}.features button{padding:8px 13px}
+ .features{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}.features button{padding:8px 4px}
  .float-chat{border-radius:12px}
 }
 @media(max-width:780px){
@@ -176,7 +176,7 @@ body:has(dialog[open]){overflow:hidden}
  .steps b{font-size:inherit;font-weight:540}
  .steps span,.steps svg,.wide{display:none}
  #step-caption{display:block;font-size:15px;color:var(--muted);text-align:center;text-wrap:balance}
- .features{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:23px auto 16px;max-width:580px}
+ .features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:23px auto 16px;max-width:580px}
  .features button{padding-inline:2px}
  .stage{width:100%}
  #caption{font-size:15px;margin-bottom:22px}
@@ -198,7 +198,7 @@ body:has(dialog[open]){overflow:hidden}
  .poster .app-window{width:91%;left:4.5%;top:7%}
  .float-chat{display:none}
  .app-window,.float-chat{border-radius:7px}
- .features{display:grid;grid-template-columns:repeat(2,1fr);max-width:320px}
+ .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:360px}
  .features button{font-size:14px;padding:8px 1px}
  .steps button{padding-inline:13px}
  .stage:has([data-shot=approval]),.gallery-view:has(.dialog-shot){border-radius:10px}
@@ -234,9 +234,9 @@ body:has(dialog[open]){overflow:hidden}
 <section class="intro" aria-labelledby="title">
 <div class="wrap lead">
 <h1 id="title">SSH for you <em>and your agents.</em></h1>
-<p>Manage servers, files and tunnels on your Mac. Bring Claude Code or Codex into the same workspace.</p>
+<p>Open a project on your Mac with its SSH sessions, files and tunnels. Decide what Claude Code or Codex can do on each server.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.18/Shurongo-0.1.1-beta.18-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 </div>
 <small>Free and open source · macOS 14+</small>
 </div>
@@ -249,12 +249,12 @@ body:has(dialog[open]){overflow:hidden}
 <span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.25Q5 1.8 7.2 3L21 10.7q2 1.3 0 2.6L7.2 21Q5 22.2 5 19.75Z"/></svg></span>
 </span>
 </a>
-<div class="film-caption"><span>Watch Shurongo in action · 4:12</span><a href="tour.html">Chapters and transcript</a></div>
+<div class="film-caption"><span>Trace a missing invoice across three terminals · 4:12</span><a href="tour.html">Chapters and transcript</a></div>
 </section>
 <section id="new" class="wrap showcase" aria-labelledby="agent-title">
 <strong class="eyebrow">Agents</strong>
 <h2 id="agent-title">You decide what agents can do.</h2>
-<p class="summary">Set rules for each environment. They apply to Shurongo tools in the app and in your existing chats.</p>
+<p class="summary">Allow routine checks, ask before sharing logs and block production changes. The same rules apply to Shurongo tools in connected chats.</p>
 <div class="walk">
 <div class="steps" role="group" aria-label="Explore Agents">
 <button data-step="chat" aria-pressed="true" aria-controls="example" data-alt="Codex compares Redis and PostgreSQL on a sample queue worker."><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a8 8 0 0 1-8 8H9l-6 3 1.6-6A8 8 0 0 1 11 3h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.1m3.4 0h.1m3.4 0h.1" stroke-width="2.7"/></svg>Ask</b><span>Ask which processes use the most memory. Keep the answer in one tab while you check a service in another.</span></button>
@@ -272,30 +272,31 @@ body:has(dialog[open]){overflow:hidden}
 <div class="wrap showcase">
 <h2 class="center" id="workspace-title">One workspace per project.</h2>
 <div class="features" role="group" aria-label="Explore the workspace">
-<button data-feature="files" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3.">Files</button>
+<button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows invoice delivery logs, the current Git branch and an inline git status suggestion." data-description="Press ⌥⌘T for Studio, an optional local shell with project suggestions. Select just the last command’s output with ⇧⌘O.">Studio</button>
+<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="A timeout and a successful retry across three terminal sessions." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions.">Terminals</button>
+<button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review.">Compose</button>
+<button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
+<button data-feature="files" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3.">Files</button>
+<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Shurongo sharing a file with a temporary code." data-description="Send files with a one-time code while both Macs are online.">Share</button>
+<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Port forwarding controls with database checks and disconnect alerts." data-description="Start a tunnel from the menu bar and check whether the database responds.">Tunnels</button>
 <button data-feature="monitor" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Live charts and the busiest processes on a Linux server." data-description="Check CPU, memory, disk and network use over SSH without installing anything on the server.">Monitor</button>
 <button data-feature="history" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="An hour of server metrics with a spike in memory use." data-description="Record up to 30 days of readings on your Mac. Compare a memory spike with CPU, disk and network activity.">History</button>
 <button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps.">Security</button>
 <button data-feature="recovered" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="An independent observer reports that the website recovered after two failed checks." data-description="Check a website or API from a second server. Get outage and recovery alerts through Telegram, ntfy or webhooks.">Alerts</button>
-<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="A timeout and a successful retry across three terminal sessions." data-description="Select a job ID and press ⇧⌘L to follow it across SSH tabs.">Terminals</button>
-<button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review.">Compose</button>
-<button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
-<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Port forwarding controls with database checks and disconnect alerts." data-description="Start a tunnel from the menu bar and check whether the database responds.">Tunnels</button>
-<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Shurongo sharing a file with a temporary code." data-description="Send files with a one-time code while both Macs are online.">Share</button>
 </div>
-<p id="caption" aria-live="polite">Move files between your Mac, SFTP servers and Amazon S3.</p>
-<div class="gallery-view"><a class="app-window" data-zoom href="files.png"><img id="preview" data-shot="files" src="files.png" width="2400" height="1520" loading="lazy" alt="Local exports and an Amazon S3 folder side by side."></a></div>
+<p id="caption" aria-live="polite">Press ⌥⌘T for Studio, an optional local shell with project suggestions. Select just the last command’s output with ⇧⌘O.</p>
+<div class="gallery-view"><a class="app-window" data-zoom href="studio.png"><img id="preview" data-shot="studio" src="studio.png" width="2400" height="1520" loading="lazy" alt="Studio shows invoice delivery logs, the current Git branch and an inline git status suggestion."></a></div>
 </div>
 </section>
 <section class="wrap showcase" id="install" aria-labelledby="install-title">
 <h2 id="install-title">Get Shurongo for Mac.</h2>
-<p>Beta 18 · macOS 14 or later · Apple silicon and Intel</p>
+<p>Beta 19 · macOS 14 or later · Apple silicon and Intel</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.18/Shurongo-0.1.1-beta.18-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 <a class="glass" id="brew" href="install.html#brew">Install with Homebrew</a>
 </div>
 <small id="safety">Ad hoc signed · Not notarized by Apple · <a class="text-link" href="install.html#safety">First launch guide</a></small>
-<div class="install-options"><a class="more" href="install.html#dmg">ZIP and checksums</a><a class="more" href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.18">Release notes ↗</a></div>
+<div class="install-options"><a class="more" href="install.html#dmg">ZIP and checksums</a><a class="more" href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.19">Release notes ↗</a></div>
 </section>
 </main>
 <footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>

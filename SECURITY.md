@@ -20,7 +20,7 @@ Download the ZIP and its matching `.zip.sig` from the release. Keep them togethe
 
 ```sh
 publisher=$(plutil -extract ShurongoUpdateKey raw /Applications/Shurongo.app/Contents/Info.plist)
-swift Tools/VerifyUpdate.swift v0.1.1-beta.18 ~/Downloads/Shurongo-0.1.1-beta.18-macOS-universal.zip "$publisher"
+swift Tools/VerifyUpdate.swift v0.1.1-beta.19 ~/Downloads/Shurongo-0.1.1-beta.19-macOS-universal.zip "$publisher"
 ```
 
 Stop if verification fails. This verifies the ZIP and tag only. The DMG has a separate checksum. The beta is ad hoc signed and has no Apple notarization.
@@ -42,6 +42,12 @@ Pausing a Mac channel, quitting Shurongo and forgetting a connection do not stop
 ## Tunnel alerts
 
 The bell in the forwarding panel controls optional macOS notifications. Banners describe the event without server names, ports or credentials. Shurongo uses the tunnel’s local identifier to open the corresponding row when you click an alert. Notifications can appear on the lock screen depending on your Mac settings.
+
+## Studio and persistent terminals
+
+Studio is an optional local zsh profile. It uses a bundled completion index on the matching system zsh version. Project hints inspect filenames only. Commands typed in the shell stay in its memory by default. Drafts explicitly saved through Compose are plain text in project preferences. Use **Clear saved** before sharing a Mac. Never save credentials.
+
+A persistent shell keeps running after its window closes. The local helper uses a private Unix socket. Any process with the same Mac user identity can inspect its output, submit commands and end it. This includes agents running as that user. Project permissions for agent tools do not govern that socket. Keep secrets and privileged sessions out of this preview. Choose **End terminal** to stop a persistent shell. See [persistent terminals](docs/Persistent-Terminals.md).
 
 ## Terminal search
 

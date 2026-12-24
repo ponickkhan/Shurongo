@@ -134,8 +134,8 @@ final class WorkspaceCloseGuard:NSObject,NSWindowDelegate {
         let count = manager.runs.values.filter { $0.running }.count
         let warning = manager.runs.values.contains { $0.attention != nil || $0.needsReply }
         let reconnecting = manager.runs.values.contains { $0.recovering }
-        let label = "Shurongo · \(count) connected" + (warning ? " · Needs attention" : reconnecting ? " · Reconnecting" : "")
-        let symbol = warning ? "exclamationmark.circle" : reconnecting ? "arrow.clockwise" : "arrow.left.arrow.right"
+        let label = "Shurongo tunnels · \(count) connected" + (warning ? " · Needs attention" : reconnecting ? " · Reconnecting" : "")
+        let symbol = warning ? "exclamationmark.circle" : reconnecting ? "arrow.clockwise" : "cable.connector.horizontal"
         item?.button?.image = NSImage(systemSymbolName:symbol,accessibilityDescription:label)
         item?.button?.imagePosition = .imageLeading
         item?.button?.title = count > 0 ? " \(count)" : ""

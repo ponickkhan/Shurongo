@@ -56,6 +56,11 @@ finally:
 PYTHON
   echo "Finished $output in $((SECONDS-start))s"
 }
+bash scripts/terminal-helper.sh build/test-terminal "$(uname -m)"
+mkdir -p build/test-terminal/Resources/Terminal/Studio
+cp Terminal/Studio/.zshrc build/test-terminal/Resources/Terminal/Studio/
+bash scripts/studio-index.sh build/test-terminal/Resources/Terminal/Studio
+python3 -IB Tests/TerminalServer.py build/test-terminal/Helpers/shurongo
 suite usage-smoke -parse-as-library Sources/Usage.swift Sources/FirebaseUsage.swift Tests/UsageSmoke.swift
 python3 -IB Tests/UsageReceiver.py
 python3 -IB Tests/HomebrewCask.py

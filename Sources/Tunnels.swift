@@ -204,48 +204,83 @@ struct TunnelWelcome:View {
     }
 }
 
+// Shared by the project list, the tunnel directory and the status item.
+struct TunnelGlyph: View {
+    let tunnel:Tunnel
+    var size:CGFloat = 32
+    private var symbol:String {
+        if tunnel.rule.kind == .dynamic { return "network" }
+        if tunnel.rule.kind == .remote { return "arrow.up.right.square" }
+        if tunnel.database { return "cylinder.split.1x2" }
+        return TunnelPanelState.webURL(tunnel) == nil ? "arrow.left.arrow.right" : "globe"
+    }
+    var connected = false
+    var body:some View {
+        WorkspaceGlyph(name:symbol,size:size*0.84,selected:connected)
+            .frame(width:size,height:size)
+    }
+}
+
+// The manager owns the state. A confirmation, denied login or late callback
+// must never leave an optimistic local switch showing a connection.
+struct TunnelControl:View {
+    let operation:TunnelPanelState.Action
+    let hint:String
+    let action:()->Void
+
+    var body:some View {
+        Group {
+            if let current = operation.switchValue {
+                Toggle(hint,isOn:Binding(get:{ current },set:{ next in
+                    if next != current { action() }
+                })).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Ink.live)
+                    .accessibilityLabel(hint)
+            } else if operation == .stopping {
+                ProgressView().controlSize(.small).accessibilityLabel(hint)
+            } else {
+                RowAction(hint,operation == .retry ? "arrow.clockwise" : "person.crop.circle",action:action)
+                    .foregroundStyle(Ink.warning)
+            }
+        }.frame(width:36,height:34).help(hint)
+    }
+}
+
 private struct TunnelRoute:View {
     let tunnel:Tunnel
+    private var remote:Bool { tunnel.rule.kind == .remote }
     var body:some View {
-        ViewThatFits(in:.horizontal) {
-            horizontal.frame(minWidth:356)
-            Grid(alignment:.leading,horizontalSpacing:10,verticalSpacing:4) {
-                GridRow {
-                    Text(tunnel.rule.kind == .remote ? "Server" : "Mac").foregroundStyle(Ink.quiet)
-                    HStack(spacing:4) {
-                        Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
-                        if tunnel.rule.kind != .remote {
-                            CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
-                        }
-                    }.frame(height:20)
-                }
-                GridRow {
-                    Text(tunnel.rule.kind == .remote ? "Local" : "Target").foregroundStyle(Ink.quiet)
-                    Text(tunnel.destinationLabel).monospaced().lineLimit(1).truncationMode(.middle)
-                        .textSelection(.enabled).help(tunnel.destinationLabel)
-                }
-            }.frame(maxWidth:.infinity,alignment:.leading).font(.system(size:12.5))
-        }
+        VStack(alignment:.leading,spacing:3) {
+            HStack(spacing:5) {
+                Image(systemName:remote ? "server.rack" : "laptopcomputer").frame(width:16)
+                    .foregroundStyle(Ink.quiet).accessibilityLabel(remote ? "On server" : "On this Mac")
+                Text(verbatim:tunnel.listenerLabel.safeDisplay).monospaced().textSelection(.enabled)
+                if !remote { CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true) }
+            }.frame(height:21)
+            HStack(spacing:5) {
+                Image(systemName:"arrow.turn.down.right").frame(width:16).accessibilityHidden(true)
+                Text(verbatim:(remote ? "Mac · " : "")+tunnel.destinationLabel.safeDisplay)
+                    .monospaced().textSelection(.enabled).help(tunnel.destinationLabel.safeDisplay)
+            }.foregroundStyle(Ink.quiet)
+        }.lineLimit(1).truncationMode(.middle).font(.system(size:12.5)).frame(maxWidth:.infinity,alignment:.leading)
     }
-    private var horizontal:some View {
-        HStack(spacing:10) {
-            VStack(alignment:.leading,spacing:4) {
-                Text(tunnel.rule.kind == .remote ? "On server" : "On this Mac").foregroundStyle(Ink.quiet)
-                HStack(spacing:3) {
-                    Text(tunnel.listenerLabel).monospaced().textSelection(.enabled)
-                    if tunnel.rule.kind != .remote {
-                        CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true)
-                    }
-                }.frame(height:20)
-            }.fixedSize(horizontal:true,vertical:false)
-            Image(systemName:"arrow.right").font(.system(size:12,weight:.medium)).foregroundStyle(Ink.quiet)
-            VStack(alignment:.leading,spacing:4) {
-                Text(tunnel.rule.kind == .remote ? "From this Mac" : tunnel.rule.kind == .dynamic ? "Proxy" : "Destination")
-                    .foregroundStyle(Ink.quiet)
-                Text(tunnel.destinationLabel).monospaced().lineLimit(1).truncationMode(.middle)
-                    .frame(minHeight:20).textSelection(.enabled).help(tunnel.destinationLabel)
-            }.frame(maxWidth:.infinity,alignment:.leading)
-        }.font(.system(size:12.5))
+}
+
+// Keep the listening address, direction and target in reading order. Use
+// the two-line route on narrow windows, cards and project overview rows.
+private struct InlineTunnelRoute:View {
+    let tunnel:Tunnel
+    private var remote:Bool { tunnel.rule.kind == .remote }
+    var body:some View {
+        HStack(spacing:6) {
+            HStack(spacing:2) {
+                Text(verbatim:(remote ? "Server " : "")+tunnel.listenerLabel.safeDisplay)
+                    .textSelection(.enabled).fixedSize()
+                if !remote { CopyValueButton(value:tunnel.endpoint,label:"Copy local address",iconOnly:true) }
+            }.frame(width:145,alignment:.leading)
+            Image(systemName:"arrow.right").font(.system(size:11)).foregroundStyle(Ink.quiet)
+            Text(verbatim:(remote ? "Mac · " : "")+tunnel.destinationLabel.safeDisplay)
+                .truncationMode(.middle).foregroundStyle(Ink.quiet).help(tunnel.destinationLabel.safeDisplay)
+        }.font(.system(size:12,design:.monospaced)).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
     }
 }
 
@@ -260,6 +295,8 @@ struct TunnelRow:View {
     let context:Context
     var card = false
     @State private var stoppingShared:TunnelRun?
+    @State private var showingRoute = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var tabs:Tabs
     private var run:TunnelRun? { TunnelManager.shared.runs[tunnel.id] }
     private var status:String {
@@ -288,16 +325,19 @@ struct TunnelRow:View {
     private var control:some View {
         HStack(spacing:8) {
             if let run,run.active {
-                let pending = run.status == "Starting"
-                RowAction((pending ? "Cancel connection to " : "Stop tunnel ")+tunnel.title,pending ? "xmark" : "stop.fill") {
+                let verb = run.isStopping ? "Stopping " : run.running ? "Stop tunnel " : "Cancel connection to "
+                TunnelControl(operation:run.isStopping ? .stopping : .stop,hint:verb+tunnel.title) {
+                    guard self.run === run,run.active,!run.isStopping else { return }
                     if run.owner != tabs.workspaceID { stoppingShared = run }
                     else { TunnelManager.shared.stop(tunnel.id) }
-                }.disabled(run.status == "Stopping…")
+                }
             } else if host == nil {
-                RowAction("Edit tunnel "+tunnel.title,"pencil",action:edit)
+                RowAction("Edit tunnel "+tunnel.title,"pencil",size:34,action:edit)
             } else {
                 let retry = run?.attention != nil
-                RowAction((retry ? "Retry tunnel " : "Start tunnel ")+tunnel.title,retry ? "arrow.clockwise" : "play.fill") {
+                TunnelControl(operation:retry ? .retry : .start,
+                              hint:(retry ? "Retry tunnel " : "Start tunnel ")+tunnel.title) {
+                    guard run?.active != true else { return }
                     if case .project(let link) = context {
                         guard tabs.projectTunnels.contains(link),let latest = ProjectCatalog.current().tunnel(link) else {
                             tabs.issue = "The saved tunnel changed. Review it in Edit project tunnels."
@@ -312,17 +352,28 @@ struct TunnelRow:View {
         }.fixedSize()
     }
     private var identity:some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { showingRoute.toggle() }
+        } label: {
+            service.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .help(showingRoute ? "Hide route" : "Show full route for "+tunnel.title.safeDisplay)
+            .accessibilityValue(showingRoute ? "Expanded" : "Collapsed")
+    }
+    private var service:some View {
         HStack(spacing:10) {
-            Image(systemName:tunnel.database ? "cylinder.split.1x2" : tunnel.rule.kind == .dynamic ? "network" : "arrow.left.arrow.right")
-                .font(.system(size:17)).frame(width:23).foregroundStyle(Ink.symbol)
+            Image(systemName:"chevron.right").font(.system(size:9,weight:.semibold))
+                .foregroundStyle(Ink.quiet).rotationEffect(.degrees(showingRoute ? 90 : 0))
+                .accessibilityHidden(true)
+            TunnelGlyph(tunnel:tunnel,size:Ink.carbon ? 27 : 31,connected:run?.running == true)
             VStack(alignment:.leading,spacing:4) {
                 HStack(spacing:5) {
-                    Text(tunnel.title).font(.system(size:14,weight:.semibold)).help(tunnel.title)
+                    Text(verbatim:tunnel.title.safeDisplay).font(.system(size:Ink.carbon ? 13 : 14,weight:.semibold)).help(tunnel.title.safeDisplay)
                     if tunnel.pinned == true { marker("pin.fill","Pinned to menu bar") }
                     if tunnel.keepRunning == true { marker("macwindow","Keep running") }
                     if tunnel.reconnect == true { marker("arrow.clockwise","Auto reconnect") }
                 }
-                Text(host.map { "Via "+$0.title } ?? "Choose an SSH host")
+                Text(host.map { "Via "+$0.title.safeDisplay } ?? "Choose an SSH host")
                     .font(.system(size:12.5)).foregroundStyle(host == nil ? Ink.warning : Ink.quiet)
                     .help(host?.address ?? "Edit the tunnel to choose a server.")
             }.lineLimit(1).truncationMode(.middle)
@@ -334,41 +385,76 @@ struct TunnelRow:View {
     }
     private var state:some View {
         HStack(spacing:6) {
-            Circle().fill(stateColor).frame(width:6,height:6)
+            if run?.needsReply == true || run?.attention != nil || host == nil {
+                Image(systemName:"exclamationmark.circle").foregroundStyle(stateColor)
+            } else if run?.active == true && run?.running != true {
+                ProgressView().controlSize(.mini)
+            } else {
+                Circle().fill(run?.running == true ? stateColor : .clear).frame(width:6,height:6)
+                    .overlay(Circle().strokeBorder(stateColor,lineWidth:1))
+            }
             Text(status).font(.system(size:12,weight:.medium)).foregroundStyle(stateColor).help(status)
         }.fixedSize(horizontal:true,vertical:false).accessibilityElement(children:.ignore)
             .accessibilityLabel(run?.running == true ? status : "SSH "+status)
     }
-    @ViewBuilder private var summary:some View {
-        if card {
-            identity.frame(height:40)
-            TunnelRoute(tunnel:tunnel).frame(height:44)
+    private var compact:some View {
+        VStack(alignment:.leading,spacing:10) {
+            identity
+            TunnelRoute(tunnel:tunnel)
             HStack { state; Spacer(minLength:4); control }
-        } else {
-            HStack(spacing:12) {
-                identity.frame(minWidth:120)
-                TunnelRoute(tunnel:tunnel).frame(minWidth:222,maxWidth:.infinity,alignment:.leading)
-                state.frame(minWidth:98,alignment:.leading)
-                control
-            }.frame(height:48)
+        }
+    }
+    private var routeDetails:some View {
+        let remote = tunnel.rule.kind == .remote
+        return VStack(alignment:.leading,spacing:8) {
+            DetailLine(label:remote ? "On server" : "On this Mac",value:tunnel.listenerLabel.safeDisplay,monospaced:true)
+            DetailLine(label:"SSH host",value:host?.title.safeDisplay ?? "Missing SSH host")
+            DetailLine(label:remote ? "On this Mac" : "Destination",value:tunnel.destinationLabel.safeDisplay,monospaced:true)
+            if let run,run.active {
+                Text(run.owner == nil || tunnel.keepRunning == true ? "Runs until stopped or Shurongo quits." : "Stops with its workspace.")
+                    .font(.callout).foregroundStyle(Ink.quiet)
+            }
+        }.padding(12).surface(8,color:Ink.field)
+    }
+    @ViewBuilder private var summary:some View {
+        if card { compact }
+        else {
+            ViewThatFits(in:.horizontal) {
+                if Ink.studio {
+                    HStack(spacing:12) {
+                        identity.frame(width:228,alignment:.leading)
+                        InlineTunnelRoute(tunnel:tunnel).frame(minWidth:330)
+                        state.frame(minWidth:112,alignment:.leading)
+                        control
+                    }.frame(height:Ink.carbon ? 40 : 48)
+                }
+                HStack(spacing:14) {
+                    identity.frame(minWidth:192)
+                    TunnelRoute(tunnel:tunnel).frame(minWidth:184)
+                    state.frame(minWidth:105,alignment:.leading)
+                    control
+                }.frame(height:48)
+                compact
+            }
         }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             summary.contentShape(Rectangle()).contextMenu { actions }
+            if showingRoute { routeDetails.transition(.opacity) }
             if let run,run.active,run.owner != tabs.workspaceID {
                 Text(run.owner == nil ? "Running in the menu bar" : "Shared with another workspace")
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
             if let run,let child = run.child,child.phase == .starting,!run.recovering {
-                SSHStatus(run:child,compact:true).id(child.id).padding(.leading,card ? 0 : 35)
+                SSHStatus(run:child,compact:true).id(child.id).padding(.leading,card ? 0 : 45)
             }
             if let detail = run?.detail {
                 Label(detail,systemImage:run?.attention != nil ? "exclamationmark.circle" : "clock")
                     .foregroundStyle(run?.attention != nil ? Ink.warning : Ink.quiet)
-                    .font(.callout).fixedSize(horizontal:false,vertical:true).padding(.leading,card ? 0 : 35)
+                    .font(.callout).fixedSize(horizontal:false,vertical:true).padding(.leading,card ? 0 : 45)
             }
-            if tunnel.checksMySQL {
+            if tunnel.checksMySQL,run?.running == true || run?.report != nil {
                 HStack {
                     VStack(alignment:.leading,spacing:3) {
                         if let report = run?.report {
@@ -382,9 +468,10 @@ struct TunnelRow:View {
                     RowAction("Check MySQL for "+tunnel.title+" · Read the server greeting once without signing in. The server may log this connection.","waveform.path.ecg") {
                         TunnelManager.shared.check(tunnel.id)
                     }.disabled(run?.running != true || run?.checking == true)
-                }.font(.system(size:12.5)).padding(.leading,card ? 0 : 35)
+                }.font(.system(size:12.5)).padding(.leading,card ? 0 : 45)
             }
-        }.padding(.horizontal,16).padding(.vertical,14).modifier(DirectoryHover())
+        }.padding(.horizontal,Ink.carbon && !card ? 10 : 16)
+            .padding(.vertical,Ink.carbon && !card ? 10 : 14).modifier(DirectoryHover())
         .alert("Stop shared tunnel?",isPresented:Binding(get:{ stoppingShared != nil },set:{ if !$0 { stoppingShared = nil } }),presenting:stoppingShared) { pending in
             Button("Cancel",role:.cancel) {}
             Button("Stop tunnel",role:.destructive) {

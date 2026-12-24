@@ -287,6 +287,7 @@ struct Project:Identifiable,Codable,Equatable {
         try save(copy)
     }
     func isOpen(_ id:UUID) -> Bool { windows.values.contains(id) }
+    nonisolated static func draftKey(_ id:UUID)->String { "project.drafts.v1."+id.uuidString }
     func delete(_ id:UUID) throws {
         guard !isOpen(id) else { throw Failure("Close this project in all windows before deleting its saved layout.") }
         #if OLONGHON_WORKSPACE
@@ -298,6 +299,7 @@ struct Project:Identifiable,Codable,Equatable {
         }
         #endif
         try commit(projects.filter { $0.id != id })
+        defaults.removeObject(forKey:Self.draftKey(id))
         dismissRecovery(id)
     }
     private func checkpoint() {

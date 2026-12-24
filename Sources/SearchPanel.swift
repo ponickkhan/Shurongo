@@ -10,7 +10,9 @@ struct SearchWorkspace: View {
             let bottom = space.size.width < (split && !tabs.stacked ? 1110 : 790)
             let layout = bottom ? AnyLayout(VStackLayout(spacing:0)) : AnyLayout(HStackLayout(spacing:0))
             layout {
-                TerminalArea(primary:primary).id(primary.id).frame(maxWidth:.infinity,maxHeight:.infinity)
+                // Keep the split and its divider in place when the two shells trade positions.
+                let pairID = min(primary.id.uuidString,tabs.partner(primary)?.id.uuidString ?? primary.id.uuidString)
+                TerminalArea(primary:primary).id(pairID).frame(maxWidth:.infinity,maxHeight:.infinity)
                 if search.visible {
                     Divider()
                     SearchPanel(search:search)

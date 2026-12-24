@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Desktop: View {
     var openProject:UUID? = nil
+    var incomingTab:UUID? = nil
     @Environment(\.openWindow) private var openWindow
     @StateObject private var projects = ProjectSwitcher()
 
@@ -24,7 +25,9 @@ struct Desktop: View {
                 #endif
                 #else
                 projects.mount(initial:openProject)
-                if openProject == nil, projects.active.selected == "Connections",
+                if let incomingTab { TerminalWindow.receive(incomingTab,in:projects.active) }
+                else if openProject == nil { projects.active.restoreShells() }
+                if incomingTab == nil, openProject == nil, projects.active.selected == "Connections",
                    StarterGuide.claimFirstVisit(defaults:.standard, hasProjects:!projects.active.projectStore.projects.isEmpty) {
                     projects.active.selected = "Get started"
                 }
@@ -59,14 +62,14 @@ struct Desktop: View {
 
 private struct WorkspaceContent:View {
     @ObservedObject var tabs:Tabs
-    @State private var closing: Session?
+    private var closing: Session? { tabs.closingTerminal }
     @State private var filesVisited = false
     var body: some View {
         HStack(spacing:0) {
             if tabs.railVisible { SiteRail(); Divider() }
             VStack(spacing:0) {
             if UUID(uuidString:tabs.selected) != nil || !tabs.railVisible {
-            TerminalStrip(closing:$closing)
+            TerminalStrip(closing:$tabs.closingTerminal)
             Divider()
             }
             #if OLONGHON_WORKSPACE
@@ -107,7 +110,14 @@ private struct WorkspaceContent:View {
             }
         }.ignoresSafeArea(.container,edges:.top).preferredColorScheme(Appearance.shared.theme.isLight ? .light : .dark).foregroundStyle(Ink.white).background(Ink.canvas)
         .tint(Ink.accent)
-        .onChange(of:tabs.selected) { _,key in if key == "Files" { filesVisited = true } }
+        .overlay(alignment:.topTrailing) {
+            if tabs.browsingTerminals { SessionNavigator() }
+        }
+        .onChange(of:tabs.selected) { _,key in
+            if key == "Files" { filesVisited = true }
+            if tabs.browsingTerminals { tabs.browsingTerminals = false }
+        }
+        .onDisappear { tabs.browsingTerminals = false }
         #if OLONGHON_WORKSPACE
         .sheet(isPresented:$tabs.showMCPSettings) {
             if let item = tabs.projectStore.find(tabs.projectID) { MCPSettings(project:item) }
@@ -116,10 +126,15 @@ private struct WorkspaceContent:View {
         .sheet(item:$tabs.editingProject) { ProjectEditor(tabs:tabs,project:$0) }
         .sheet(isPresented:$tabs.saveProject) { ProjectEditor(tabs:tabs) }
         .sheet(isPresented:$tabs.palette,onDismiss:tabs.finishPalette) { CommandPalette(snippets:tabs.showSnippets).environmentObject(tabs) }
-        .alert(closing?.projectPane == nil ? "Close terminal?" : "Disconnect terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { closing = nil }})) {
+        .alert(closing?.block != nil ? "Leave persistent terminal?" : closing?.projectPane == nil ? "Close terminal?" : "Disconnect terminal?",isPresented:Binding(get:{closing != nil},set:{if !$0 { tabs.closingTerminal = nil }})) {
             Button("Cancel",role:.cancel) {}
-            Button("Disconnect",role:.destructive) { if let closing { tabs.close(closing) } }
-        } message: { Text(closing?.projectPane == nil ? "This ends the session and can interrupt running commands." : "Running commands may be interrupted. The saved terminal stays in the project for reconnecting.") }
+            if let closing,closing.block != nil {
+                Button("Detach") { tabs.close(closing) }
+                Button("End terminal",role:.destructive) { tabs.endShell(closing) }
+            } else {
+                Button("Disconnect",role:.destructive) { if let closing { tabs.close(closing) } }
+            }
+        } message: { Text(closing?.block != nil ? "Detach keeps the shell running. End terminal stops its commands for every viewer." : closing?.projectPane == nil ? "This ends the session and can interrupt running commands." : "Running commands may be interrupted. The saved terminal stays in the project for reconnecting.") }
         .sheet(item:$tabs.unlock) { request in
             S3UnlockSheet(request:request).environmentObject(tabs)
         }
@@ -133,6 +148,7 @@ struct TerminalStrip:View {
     @AppStorage("terminalTheme") private var theme = "Workspace"
     @EnvironmentObject var tabs:Tabs
     @Binding var closing:Session?
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
         HStack(spacing:7) {
             if !tabs.railVisible {
@@ -141,18 +157,15 @@ struct TerminalStrip:View {
             if !tabs.railVisible,let projects = tabs.switcher {
                 WorkspacePicker(projects:projects).frame(width:168)
             }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:4) {
-                        ForEach(tabs.sessions) { session in
-                            TerminalTab(session:session,closing:$closing).id(session.id.uuidString)
-                        }
-                    }
-                }.onAppear { proxy.scrollTo(tabs.search.selectedPane?.id.uuidString ?? tabs.selected) }
-                    .onChange(of:tabs.search.selectedPane?.id) { _, id in
-                        if let id { proxy.scrollTo(id.uuidString) }
-                    }
+            GeometryReader { area in
+                TerminalTabRow(closing:$closing,available:area.size.width)
+                    .frame(width:area.size.width,height:area.size.height,alignment:.leading)
             }
+            if !tabs.sessions.isEmpty {
+                RowAction("Show open terminals","eye",size:29) { tabs.browsingTerminals = true }
+                    .foregroundStyle(tabs.browsingTerminals ? Ink.mint : Ink.quiet)
+            }
+            RowAction("Command palette · ⌘K","command",size:29) { tabs.palette = true }.foregroundStyle(Ink.quiet)
             NewTabButton()
             if !tabs.railVisible,tabs.selected != "Project details",let project = tabs.projectStore.find(tabs.projectID) {
                 Button { tabs.selected = "Project details" } label: {
@@ -163,43 +176,338 @@ struct TerminalStrip:View {
                 Divider().frame(height:18)
                 TerminalActions(primary:primary)
             }
-        }.buttonStyle(.plain).padding(.horizontal,14).frame(height:theme == "Slate" ? 45 : 50)
+        }.buttonStyle(.plain).padding(.horizontal,14).frame(height:TabHitArea.height)
             .background(theme == "Slate" && !Appearance.shared.theme.isLight ? SlateTerminal.strip : Ink.bar)
     }
 }
 
+// Drag state never exports shell text, server names or paths to the pasteboard.
+private struct TabMove:Equatable {
+    let id:UUID
+    let offset:CGFloat
+    let steps:Int
+    var outside = false
+}
+
+// Start from the pointer's position inside the original slot. Crossing an edge
+// counts even for a short drag by the icon. A centered grab also moves when
+// the tab itself has travelled halfway, whichever happens first.
+enum TabReorder {
+    static func steps(grab:CGFloat, distance:CGFloat, stride:CGFloat) -> Int {
+        guard stride > 0, abs(distance) >= 8 else { return 0 }
+        let x = max(0,min(grab,stride))
+        let edge = distance < 0 ? x : stride - x
+        let first = min(stride / 2,edge)
+        guard abs(distance) >= first else { return 0 }
+        let count = 1 + Int((abs(distance) - first) / stride)
+        return distance < 0 ? -count : count
+    }
+}
+
+// The hidden title bar covers the entire 46pt strip. Keep a single stationary
+// AppKit target over occupied slots, independent of the animated tab views.
+enum TabHitArea {
+    static let height:CGFloat = 46
+    static let closeSize:CGFloat = 22
+    static let trailing:CGFloat = 7
+    static let gap:CGFloat = 2
+
+    static func closeRect(slot:Int,stride:CGFloat) -> CGRect {
+        CGRect(x:CGFloat(slot+1)*stride-gap-trailing-closeSize,y:(height-closeSize)/2,
+               width:closeSize,height:closeSize)
+    }
+
+    static func slot(at point:CGPoint,stride:CGFloat,closable:[Bool]) -> Int? {
+        guard stride > 0,point.x >= 0,point.x < CGFloat(closable.count)*stride,
+              point.y >= 0,point.y < height else { return nil }
+        let i = Int(point.x/stride)
+        guard closable.indices.contains(i) else { return nil }
+        if closable[i],closeRect(slot:i,stride:stride).contains(point) { return nil }
+        return i
+    }
+}
+
+private struct TabSurface:NSViewRepresentable {
+    @Environment(\.openWindow) private var openWindow
+    let sessions:[Session]
+    let tabs:Tabs
+    @Binding var drag:TabMove?
+    let stride:CGFloat
+
+    final class Target:NSView {
+        weak var tabs:Tabs?
+        var openWindow:OpenWindowAction?
+        var drag:Binding<TabMove?>?
+        var stride:CGFloat = 0
+        var ids:[UUID] = []
+        var closable:[Bool] = []
+        private var press:(slot:Int,point:CGPoint)?
+        private var moved = false
+        private var cue:TabDropCue?
+        private weak var suspendedWindow:NSWindow?
+        private var tracking:NSTrackingArea?
+
+        // macOS can start dragging a hidden title bar in the window server,
+        // before AppKit dispatches mouseDown. Reserve the occupied strip on
+        // entry and keep it reserved until a drag finishes, even outside it.
+        private func reserveStrip() {
+            guard let window,window.isMovable,!ids.isEmpty else { return }
+            suspendedWindow = window
+            window.isMovable = false
+        }
+        private func releaseStrip() {
+            suspendedWindow?.isMovable = true
+            suspendedWindow = nil
+        }
+        func syncPointer() {
+            guard press == nil else { return }
+            guard let window,!isHiddenOrHasHiddenAncestor,!ids.isEmpty,
+                  visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream,from:nil))
+            else { releaseStrip(); return }
+            reserveStrip()
+        }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if tracking == nil {
+                let area = NSTrackingArea(rect:.zero,options:[.activeAlways,.mouseEnteredAndExited,
+                    .enabledDuringMouseDrag,.inVisibleRect],owner:self)
+                tracking = area
+                addTrackingArea(area)
+            }
+            syncPointer()
+        }
+        override func mouseEntered(with event:NSEvent) { reserveStrip() }
+        override func mouseExited(with event:NSEvent) {
+            if press == nil { releaseStrip() }
+        }
+
+        override var mouseDownCanMoveWindow:Bool { false }
+        override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+        private func slot(_ point:CGPoint) -> Int? {
+            TabHitArea.slot(at:point,stride:stride,closable:closable)
+        }
+        override func hitTest(_ point:NSPoint) -> NSView? {
+            if let event=NSApp.currentEvent, event.type == .rightMouseDown ||
+                (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) { return nil }
+            guard slot(convert(point,from:superview)) != nil else { return nil }
+            return super.hitTest(point)
+        }
+        override func resetCursorRects() {
+            let region = bounds.intersection(visibleRect)
+            guard !region.isNull, !region.isEmpty, !region.isInfinite else { return }
+            addCursorRect(region,cursor:moved ? .closedHand : .openHand)
+            if !moved {
+                for i in closable.indices where closable[i] {
+                    let close = region.intersection(TabHitArea.closeRect(slot:i,stride:stride))
+                    if !close.isNull && !close.isEmpty { addCursorRect(close,cursor:.arrow) }
+                }
+            }
+        }
+        override func mouseDown(with event:NSEvent) {
+            clear()
+            let point = convert(event.locationInWindow,from:nil)
+            guard let window,let i=slot(point),ids.indices.contains(i) else { return }
+            press = (i,point)
+            reserveStrip()
+            NotificationCenter.default.addObserver(self,selector:#selector(interrupted),
+                name:NSWindow.didResignKeyNotification,object:window)
+        }
+        private func position(_ event:NSEvent) -> TabMove? {
+            guard let press,ids.indices.contains(press.slot) else { return nil }
+            let offset = convert(event.locationInWindow,from:nil).x - press.point.x
+            let outside = window.map { TerminalWindow.outside($0.convertPoint(toScreen:event.locationInWindow),frame:$0.frame) } ?? false
+            let grab = press.point.x - CGFloat(press.slot)*stride
+            let steps = TabReorder.steps(grab:grab,distance:offset,stride:stride)
+            return TabMove(id:ids[press.slot],offset:offset,
+                           steps:outside ? 0 : min(ids.count-1-press.slot,max(-press.slot,steps)),outside:outside)
+        }
+        override func mouseDragged(with event:NSEvent) {
+            guard let move=position(event),let press else { return }
+            let vertical = convert(event.locationInWindow,from:nil).y - press.point.y
+            guard moved || hypot(move.offset,vertical) >= 4 else { return }
+            if !moved { moved = true; window?.invalidateCursorRects(for:self) }
+            NSCursor.closedHand.set()
+            if move.outside,let window,let session=tabs?.sessions.first(where:{ $0.id == move.id }) {
+                let point = window.convertPoint(toScreen:event.locationInWindow)
+                if cue == nil { cue = TabDropCue() }
+                cue?.show(at:point,returning:TerminalWindow.returnsHome(session,at:point))
+            } else { cue?.hide() }
+            drag?.wrappedValue = move
+        }
+        override func mouseUp(with event:NSEvent) {
+            defer { clear() }
+            guard let tabs,let move=position(event),
+                  let session=tabs.sessions.first(where:{ $0.id == move.id }) else { return }
+            if moved,move.outside,let window,let openWindow {
+                let drop = window.convertPoint(toScreen:event.locationInWindow)
+                clear()
+                TerminalWindow.open(session,from:tabs,at:drop,using:openWindow)
+            } else if moved || abs(move.offset) >= 8 {
+                tabs.moveTerminal(session,by:move.steps)
+            } else if slot(convert(event.locationInWindow,from:nil)) == press?.slot {
+                tabs.selectTerminal(session)
+            }
+        }
+        func detach() {
+            clear()
+            releaseStrip()
+            if let tracking { removeTrackingArea(tracking); self.tracking = nil }
+        }
+        @objc private func interrupted() { clear(); releaseStrip() }
+        override func cancelOperation(_ sender:Any?) { clear() }
+        override func viewWillMove(toWindow newWindow:NSWindow?) {
+            if newWindow !== window { clear(); releaseStrip() }
+            super.viewWillMove(toWindow:newWindow)
+        }
+        func clear() {
+            guard press != nil else { return }
+            NotificationCenter.default.removeObserver(self,name:NSWindow.didResignKeyNotification,object:window)
+            press = nil
+            cue?.hide()
+            cue = nil
+            syncPointer()
+            if moved {
+                moved = false
+                drag?.wrappedValue = nil
+                window?.invalidateCursorRects(for:self)
+            }
+        }
+    }
+    func makeNSView(context:Context) -> Target { Target() }
+    func updateNSView(_ view:Target,context:Context) {
+        let ids = sessions.map(\.id)
+        let closable = sessions.map { $0.projectPane == nil || $0.dormant == nil }
+        if view.ids != ids || view.stride != stride || view.closable != closable {
+            view.clear()
+            view.ids = ids
+            view.stride = stride
+            view.closable = closable
+            view.syncPointer()
+            view.window?.invalidateCursorRects(for:view)
+        }
+        view.tabs = tabs
+        view.openWindow = openWindow
+        view.drag = $drag
+    }
+    static func dismantleNSView(_ view:Target,coordinator:()) { view.detach() }
+}
+
+// Use complete slots between the sidebar and the fixed terminal controls.
+struct TabStripMetrics:Equatable {
+    let count:Int
+    let slots:Int
+    let width:CGFloat
+    var lastStart:Int { count-slots }
+    var overflow:Bool { lastStart > 0 }
+    init(count:Int,available:CGFloat) {
+        self.count = count
+        let arrows:CGFloat = count>1 && CGFloat(count)*146 > available ? 56 : 0
+        let space = max(0,available-arrows)
+        slots = min(count,max(1,Int(space/146)))
+        width = min(243,max(0,floor(space/CGFloat(max(1,slots)))-TabHitArea.gap))
+    }
+    func start(_ proposed:Int,showing target:Int? = nil) -> Int {
+        let base = min(lastStart,max(0,proposed))
+        guard let target,(0..<count).contains(target) else { return base }
+        return max(target-slots+1,min(target,base))
+    }
+}
+
+private struct TerminalTabRow:View {
+    @EnvironmentObject private var tabs:Tabs
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Binding var closing:Session?
+    @Namespace private var highlight
+    @State private var drag:TabMove?
+    let available:CGFloat
+    @State private var first = 0
+    private var metrics:TabStripMetrics { TabStripMetrics(count:tabs.sessions.count,available:available) }
+    private var width:CGFloat { metrics.width }
+    private var start:Int { metrics.start(first) }
+    private func revealSelected() {
+        let target = tabs.sessions.firstIndex { $0 === tabs.search.selectedPane }
+        first = metrics.start(first,showing:target)
+    }
+    private func arrow(_ direction:Int) -> some View {
+        let next = metrics.start(start + direction)
+        return RowAction(direction < 0 ? "Previous tabs" : "Next tabs",
+                         direction < 0 ? "chevron.left" : "chevron.right",size:28) {
+            withAnimation(settle) { first = next }
+        }.disabled(next == start || drag != nil).foregroundStyle(Ink.quiet)
+    }
+    private var stride:CGFloat { width+TabHitArea.gap }
+    private var settle:Animation? { reduced ? nil : .easeOut(duration:0.15) }
+    private func shift(_ id:UUID) -> CGFloat {
+        guard let drag,let start=tabs.sessions.firstIndex(where:{ $0.id == drag.id }),
+              let i=tabs.sessions.firstIndex(where:{ $0.id == id }) else { return 0 }
+        if i==start {
+            if drag.outside { return 0 }
+            let lower = CGFloat(self.start-start)*stride, upper = CGFloat(self.start+metrics.slots-start-1)*stride
+            return max(lower,min(upper,drag.offset))
+        }
+        let end = start+drag.steps
+        if start<i && i<=end { return -stride }
+        if end<=i && i<start { return stride }
+        return 0
+    }
+    var body:some View {
+        HStack(spacing:0) {
+            if metrics.overflow { arrow(-1) }
+            row
+            if metrics.overflow { arrow(1) }
+        }
+        .onAppear { revealSelected() }
+        .onChange(of:metrics.slots) { _,_ in revealSelected() }
+        .onChange(of:tabs.sessions.map(\.id)) { _,_ in revealSelected() }
+        .onChange(of:tabs.search.selectedPane?.id) { _,_ in revealSelected() }
+    }
+    private var row:some View {
+        // One coordinate for the live drag and the committed position avoids
+        // animating a stack reflow and an opposing offset on mouse-up.
+        ZStack(alignment:.leading) {
+            ForEach(Array(tabs.sessions[start..<(start+metrics.slots)].enumerated()),id:\.element.id) { index,session in
+                let moving = drag?.id == session.id
+                let position = CGFloat(index)*stride + shift(session.id)
+                TerminalTab(session:session,closing:$closing,highlight:highlight,
+                            moving:moving,detaching:moving && drag?.outside == true,stride:stride)
+                    .frame(width:width)
+                    .opacity(moving && drag?.outside == true ? 0.55 : 1)
+                    .scaleEffect(moving && !reduced ? 1.018 : 1)
+                    .animation(settle,value:moving)
+                    .offset(x:position)
+                    .zIndex(moving ? 2 : 0)
+                    .animation(moving ? nil : settle,value:position)
+                    .id(session.id.uuidString)
+            }
+        }
+        .frame(width:CGFloat(metrics.slots)*stride,height:TabHitArea.height,alignment:.leading)
+        .clipped()
+        .overlay {
+            TabSurface(sessions:Array(tabs.sessions[start..<(start+metrics.slots)]),
+                       tabs:tabs,drag:$drag,stride:stride)
+                .accessibilityHidden(true)
+        }
+        .onDisappear { drag = nil }
+        .animation(reduced || drag != nil ? nil : .smooth(duration:0.22), value:tabs.search.selectedPane?.id)
+    }
+}
+
 private struct TerminalTab:View {
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("terminalTheme") private var theme = "Workspace"
     private var slate:Bool { theme == "Slate" }
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @Binding var closing:Session?
+    let highlight:Namespace.ID
+    let moving:Bool
+    let detaching:Bool
+    let stride:CGFloat
+    @State private var overHandle = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    @State private var foreground:TerminalJob?
-    private var followsJob:Bool {
-        slate && session.host == nil && session.dormant == nil && session.phase == .connected
-    }
-    private var job:TerminalJob? { followsJob ? foreground : nil }
-
-    // Inactive tabs still need their badges. Stop sampling when the tab strip
-    // disappears. Ignore short jobs so ordinary shell commands don't flicker.
-    @MainActor private func followJob() async {
-        guard followsJob else { foreground = nil; return }
-        while !Task.isCancelled {
-            let next = session.localForegroundJob
-            if next != foreground {
-                if next != nil {
-                    do { try await Task.sleep(for:.milliseconds(150)) } catch { return }
-                    guard !Task.isCancelled, session.localForegroundJob == next else { continue }
-                }
-                foreground = next
-            }
-            do { try await Task.sleep(for:.milliseconds(400),tolerance:.milliseconds(75)) }
-            catch { return }
-        }
-    }
-    private var fade:Animation? { slate && !reduceMotion ? .easeOut(duration:0.13) : nil }
+    private var job:TerminalJob? { session.displayedJob }
+    private var fade:Animation? { !reduceMotion ? .easeOut(duration:0.13) : nil }
     private var darkSlate:Bool { slate && !Appearance.shared.theme.isLight }
     private var active:Bool { tabs.search.selectedPane === session }
     private var paired:Bool {
@@ -209,67 +517,53 @@ private struct TerminalTab:View {
     private var icon:String {
         if session.dormant != nil { return "terminal" }
         if session.phase == .failed { return "exclamationmark.triangle" }
-        if session.host != nil { return "terminal" }
+        if let block=session.block { return block.state == "blocked" ? "hand.raised.fill" : "rectangle.stack" }
+        if session.host != nil { return "lock" }
         if let job { return job.symbol }
-        if slate { return session.studio ? "chevron.left.forwardslash.chevron.right" : "terminal" }
-        return session.studio ? "chevron.left.forwardslash.chevron.right" : "apple.logo"
+        return session.studio ? "chevron.left.forwardslash.chevron.right" : "terminal"
     }
-    private var path:String? {
-        guard slate,session.host == nil,session.dormant == nil else { return nil }
-        return (session.directory as NSString).abbreviatingWithTildeInPath.safeDisplay
-    }
+    private var path:String? { session.displayFolder }
     private var name:String {
-        guard path != nil else { return tabs.search.label(session.id) }
-        if let job { return job.name }
-        let duplicate = tabs.sessions.contains { $0 !== session && $0.title == session.title && $0.directory == session.directory }
-        let base = duplicate ? tabs.search.label(session.id) : session.title
-        return !session.studio && session.title == "Local" ? "zsh" + base.dropFirst(5) : base
+        if session.dormant != nil || session.host != nil { return tabs.search.label(session.id) }
+        return session.processLabel
     }
     private var title:String { name + (path.map { "  " + $0 } ?? "") }
-    private var tint:Color {
-        if session.phase == .failed { return Ink.warning }
-        if job?.name == "caffeinate" { return darkSlate ? SlateTerminal.coffee : Color.brown }
-        if darkSlate && (active || job != nil) { return SlateTerminal.accent }
-        return active ? Ink.mint : Ink.quiet
+    private var compactName:String {
+        if stride < 184, session.block == nil, session.host == nil, job == nil,let path,path != "~",path != "/" {
+            return path.split(separator:"/").last.map(String.init) ?? name
+        }
+        return name
     }
     private var tabLabel:some View {
-        HStack(spacing:slate ? 6 : 7) {
-            if session.phase == .connecting { ProgressView().controlSize(.mini).frame(width:slate ? 23 : nil) }
-            else if slate {
-                let tile = RoundedRectangle(cornerRadius:6,style:.continuous)
-                Image(systemName:icon).font(.system(size:12,weight:.medium))
-                    .foregroundStyle(tint).frame(width:23,height:21)
-                    .background(tile.fill(darkSlate ? SlateTerminal.hover : Ink.field))
-                    .overlay(tile.strokeBorder(Ink.white.opacity(0.13),lineWidth:0.75))
-                    .contentTransition(.opacity).animation(fade,value:icon)
-                    .accessibilityHidden(true)
-            } else { Image(systemName:icon).foregroundStyle(tint) }
-            if slate {
-                // Keep the same metrics in both states so neighboring tabs stay put.
-                Text(name).font(.system(size:13,weight:.semibold)).lineLimit(1)
-                    .truncationMode(.middle).layoutPriority(1)
-                    .foregroundStyle(active || hovering ? Ink.white : Ink.quiet)
-                if let path {
-                    Text(path).font(.system(size:13,weight:.regular)).foregroundStyle(Ink.quiet)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength:0)
-                }
-            } else {
-                Text(title).font(.system(size:13,weight:active ? .semibold : .medium))
-                    .foregroundStyle(active ? Ink.white : Ink.quiet).lineLimit(1).truncationMode(.middle)
+        HStack(spacing:7) {
+            Text(verbatim:compactName).font(.system(size:13,weight:.semibold)).lineLimit(1)
+                .truncationMode(.middle).layoutPriority(1)
+                .foregroundStyle(active || hovering ? Ink.white : Ink.quiet)
+                .contentTransition(.opacity).animation(fade,value:name)
+            if let path,stride >= 184 {
+                ViewThatFits(in:.horizontal) {
+                    Text(verbatim:path).fixedSize()
+                    if path.filter({ $0 == "/" }).count > 1 {
+                        Text(verbatim:"…/"+path.split(separator:"/").suffix(2).joined(separator:"/")).fixedSize()
+                    }
+                    Text(verbatim:path).truncationMode(.head)
+                }.font(.system(size:13)).foregroundStyle(Ink.quiet).lineLimit(1)
+                    .contentTransition(.opacity).animation(fade,value:path)
             }
+            Spacer(minLength:0)
             if session.layout.environment == .production {
                 Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.warning).help("Production")
-                    .fixedSize().layoutPriority(slate ? 2 : 0)
+                    .fixedSize().layoutPriority(2)
             }
             SearchBadge(search:tabs.search,id:session.id)
-        }.padding(.leading,slate ? 7 : 10).padding(.trailing,5)
-            .frame(width:path == nil ? nil : 189,height:33,alignment:.leading).contentShape(Rectangle())
+        }.frame(height:34,alignment:.leading).contentShape(Rectangle())
     }
     private var selectButton:some View {
         let environment = session.layout.environment?.rawValue ?? (session.host == nil ? "Local" : "SSH")
-        return Button(action:{ tabs.selectTerminal(session) },label:{ tabLabel })
-            .buttonStyle(.plain)
+        return tabLabel
+            .accessibilityElement(children:.ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { tabs.selectTerminal(session) }
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityLabel(Text("\(title) · \(environment) · \(session.label)"))
     }
@@ -278,40 +572,71 @@ private struct TerminalTab:View {
         let close = {
             if session.closed { tabs.close(session) } else { closing = session }
         }
-        return Group {
-            if slate {
-                Button(action:close) {
-                    Image(systemName:"xmark").font(.system(size:10,weight:.semibold))
-                        .frame(width:23,height:23).contentShape(Rectangle())
-                }.buttonStyle(SidebarStyle()).accessibilityLabel(action).help(action)
-                    .opacity(hovering ? 1 : (active ? 0.85 : 0.48)).animation(fade,value:hovering)
-            } else {
-                RowAction(action,"xmark",size:21,action:close).opacity(hovering || active ? 1 : 0.55)
-            }
-        }.foregroundStyle(Ink.quiet)
+        return Button(action:close) {
+            Image(systemName:"xmark").font(.system(size:10,weight:.semibold))
+                .frame(width:TabHitArea.closeSize,height:TabHitArea.closeSize).contentShape(Rectangle())
+        }.buttonStyle(SidebarStyle()).accessibilityLabel(action).help(action)
+         .foregroundStyle(Ink.quiet).opacity(hovering ? 1 : (active ? 0.56 : 0.24))
+         .animation(fade,value:hovering)
     }
     var body:some View {
         let address = session.host?.projectAddress ?? session.layout.title
-        let fill:Color = active ? (darkSlate ? SlateTerminal.selected : Ink.highlight)
-            : (paired || hovering ? (darkSlate ? SlateTerminal.hover : Ink.subtle) : .clear)
-        let shape = RoundedRectangle(cornerRadius:slate ? 13 : 8,style:.continuous)
+        let idle:Color = paired || hovering ? (darkSlate ? SlateTerminal.hover : Ink.subtle) : .clear
+        let shape = RoundedRectangle(cornerRadius:Ink.carbon ? 7 : Ink.porcelain ? 11 : 17,style:.continuous)
         HStack(spacing:3) {
+            ZStack {
+                if detaching {
+                    Image(systemName:"macwindow.badge.plus").foregroundStyle(Ink.mint).font(.system(size:15))
+                } else if session.phase == .connecting && !overHandle && !moving {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    TerminalBadge(symbol:icon,active:active,grip:overHandle || moving,dragging:moving)
+                }
+            }.frame(width:35,height:32).contentShape(Rectangle())
+                .onHover { overHandle = $0 }
+                .help("Drag to reorder or drop outside to open a new window")
+                .accessibilityHidden(true)
             selectButton
             if session.projectPane == nil || session.dormant == nil { closeButton }
-        }.padding(.trailing,5).frame(maxWidth:slate ? 250 : 210)
+        }.padding(.leading,5).padding(.trailing,TabHitArea.trailing)
             .background {
-                if slate {
-                    shape.fill(fill)
+                shape.fill(active ? .clear : idle).animation(fade,value:hovering)
+                if active || moving {
+                    let material = shape.fill(darkSlate ? SlateTerminal.selected : Ink.porcelain ? Ink.panel : Ink.highlight)
                         .overlay {
-                            shape.fill(LinearGradient(colors:[.white.opacity(darkSlate ? 0.045 : 0.25),.clear],
-                                                      startPoint:.top,endPoint:.bottom)).opacity(active ? 1 : 0)
+                            shape.fill(LinearGradient(colors:[.white.opacity(Appearance.shared.theme.isLight ? 0.38 : 0.065),.clear],
+                                                      startPoint:.top,endPoint:.bottom))
                         }
-                        .overlay { shape.strokeBorder(Ink.white.opacity(active ? 0.12 : 0),lineWidth:0.75) }
-                        .animation(fade,value:active).animation(fade,value:hovering)
-                } else { shape.fill(fill) }
+                        .overlay { shape.strokeBorder(Ink.white.opacity(moving ? 0.3 : 0.13),lineWidth:0.75) }
+                        .shadow(color:.black.opacity(moving ? 0.24 : 0.07),radius:moving ? 4 : 1,y:moving ? 2 : 1)
+                    if active && !reduceMotion {
+                        material.matchedGeometryEffect(id:"selected-tab",in:highlight)
+                    } else { material }
+                }
             }
-            .task(id:followsJob) { await followJob() }
+            .modifier(PaneDrop(session:session,tab:true))
+            .task(id:session.phase) { await session.followShell() }
             .onHover { hovering = $0 }
+            .contextMenu {
+                Button("Move Tab to New Window") { TerminalWindow.open(session,from:tabs,at:nil,using:openWindow) }
+                    .disabled(tabs.draftTarget != nil || session.phase == .disconnecting)
+                if session.returnTab?.source?.switcher != nil {
+                    Button("Return Tab to Original Window") { TerminalWindow.returnToSource(session) }
+                }
+                Divider()
+                Button("Move tab left") { tabs.moveTerminal(session,by:-1) }
+                    .disabled(tabs.sessions.first === session)
+                Button("Move tab right") { tabs.moveTerminal(session,by:1) }
+                    .disabled(tabs.sessions.last === session)
+                if let folder = session.shellFolder, session.host == nil, session.phase == .connected {
+                    Divider()
+                    Button("New tab in this folder") { tabs.open(path:folder,studio:session.studio) }
+                    Button("Copy folder path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(folder,forType:.string)
+                    }
+                }
+            }
             .help(Text("\(title) · \(address) · \(session.label)"))
     }
 }
@@ -646,9 +971,7 @@ struct HostsView: View {
                     SearchBox(text:$tunnelQuery,hint:"Find tunnel or port")
                     DirectoryLayout(cards:$tunnelCards)
                 }
-                Button(action:newTunnel) {
-                    Label("New tunnel",systemImage:"plus")
-                }.buttonStyle(ActionStyle())
+                RowAction("New tunnel","plus",size:33,action:newTunnel)
             } else {
                 if !fresh {
                     RowAction(selecting ? "Exit selection" : "Select connections","checklist",size:33) {
@@ -658,9 +981,8 @@ struct HostsView: View {
                         .accessibilityAddTraits(selecting ? .isSelected : [])
                     DirectoryLayout(cards:$cards)
                 }
-                Button { choosing.toggle() } label: {
-                    Label("New connection",systemImage:"plus")
-                }.buttonStyle(ActionStyle()).disabled(selecting).keyboardShortcut("n",modifiers:[.command,.shift])
+                RowAction("New connection","plus",size:33) { choosing.toggle() }
+                .disabled(selecting).keyboardShortcut("n",modifiers:[.command,.shift])
                 .popover(isPresented:$choosing,arrowEdge:.bottom) {
                     VStack(spacing:3) {
                         service(.ssh,"Open a remote terminal",action:newSSH)
@@ -880,7 +1202,7 @@ struct HostsView: View {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:16) {
                         if !rows.isEmpty {
-                            DirectoryItems(items:rows,cards:tunnelCards,move:{ id,target in
+                            DirectoryItems(items:rows,cards:tunnelCards,framed:tunnelCards || !Ink.carbon,move:{ id,target in
                                 var next = arrangement
                                 if next.move(id,to:target,visible:rows.map(\.id),all:saved.map(\.id)),
                                    let data = try? JSONEncoder().encode(next) {
@@ -987,6 +1309,11 @@ struct HostsView: View {
     }
     var body: some View {
         browser
+        .onChange(of:tabs.addingSSH,initial:true) { _,requested in
+            guard requested,!forwarding else { return }
+            tabs.addingSSH = false
+            newSSH()
+        }
         .sheet(item:$savingTemplate) { item in templateEditor(item) }
         .sheet(isPresented:$library) { templateLibrary }
         .sheet(item:$groupTarget) { item in

@@ -9,6 +9,10 @@ struct TerminalJob:Equatable {
 
     init?(_ executable:String) {
         switch executable {
+        case "npm","pnpm","yarn","npx","cargo","make","cmake","xcodebuild": symbol = "shippingbox"
+        case "curl","wget","rsync": symbol = "arrow.up.arrow.down"
+        case "bash","fish","nu","sh": symbol = "terminal"
+        case "man","bat","cat","rg","grep","fzf": symbol = "text.magnifyingglass"
         case "caffeinate": symbol = "cup.and.saucer.fill"
         case "vi","vim","nvim","nano","emacs": symbol = "pencil.line"
         case "ssh","sftp","scp","mosh": symbol = "network"
@@ -65,6 +69,15 @@ final class Shell {
         var isStopping:Bool {
             lock.lock(); defer { lock.unlock() }
             return stopping
+        }
+        func directory() -> String? {
+            lock.lock()
+            guard alive, !stopping else { lock.unlock(); return nil }
+            lock.unlock()
+            var bytes = [CChar](repeating:0,count:Int(MAXPATHLEN))
+            guard terminal_cwd(pid,&bytes,Int32(bytes.count)) > 0 else { return nil }
+            lock.lock(); defer { lock.unlock() }
+            return alive && !stopping ? String(validatingUTF8:bytes) : nil
         }
         func status() -> Int32? {
             lock.lock(); defer { lock.unlock() }
@@ -159,6 +172,13 @@ final class Shell {
     }
     // Only the foreground process group leader of this PTY. No arguments,
     // command history, terminal titles, process listings or shell integration.
+    // Capture the process on the main thread. Looking up a vnode can block
+    // on network volumes, so do that work away from keyboard handling.
+    @MainActor func currentDirectory() async -> String? {
+        guard let child = process else { return nil }
+        let value = await Task.detached(priority:.utility) { child.directory() }.value
+        return process === child ? value : nil
+    }
     var foregroundJob:TerminalJob? {
         guard let fd = master?.fileDescriptor else { return nil }
         let group = tcgetpgrp(fd)
@@ -172,9 +192,10 @@ final class Shell {
         var attributes = termios()
         return tcgetattr(fd,&attributes) == 0 && (attributes.c_lflag & tcflag_t(ECHO)) == 0
     }
-    func send(_ input: String) {
+    func send(_ input: String) { sendBytes(Data(input.utf8)) }
+    func sendBytes(_ bytes:Data) {
         guard let handle = master else { return }
-        queue.async { try? handle.write(contentsOf:Data(input.utf8)) }
+        queue.async { try? handle.write(contentsOf:bytes) }
     }
     func resize(_ cols:Int32,_ rows:Int32) {
         if let fd = master?.fileDescriptor { resize_terminal(fd,cols,rows) }
@@ -184,3 +205,42 @@ final class Shell {
     }
     deinit { stop() }
 }
+
+// Read the same short, local HEAD hint as Studio. Never invoke Git or run
+// repository hooks. Ignore redirects, special files and malformed metadata.
+#if !TERMINAL_HELPER
+enum TerminalBranch {
+    static func read(_ folder:String) -> String? {
+        var dir = folder as NSString
+        guard dir.isAbsolutePath else { return nil }
+        for _ in 0..<32 {
+            guard dir != "/" else { break }
+            let git = dir.appendingPathComponent(".git")
+            var item = stat()
+            if lstat(git,&item) == 0 {
+                guard (item.st_mode & S_IFMT) == S_IFDIR else { return nil }
+                let fd = open(git+"/HEAD", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard fd >= 0 else { return nil }
+                defer { close(fd) }
+                guard fstat(fd,&item) == 0, (item.st_mode & S_IFMT) == S_IFREG,
+                      item.st_size > 0, item.st_size <= 512 else { return nil }
+                var bytes = [UInt8](repeating:0,count:512)
+                let n = Darwin.read(fd,&bytes,bytes.count)
+                guard n == item.st_size, var ref = String(bytes:bytes.prefix(n),encoding:.utf8) else { return nil }
+                if ref.last == "\n" { ref.removeLast() }
+                let prefix = "ref: refs/heads/"
+                if ref.hasPrefix(prefix) {
+                    let branch = String(ref.dropFirst(prefix.count))
+                    guard !branch.isEmpty,branch == branch.safeDisplay,!branch.contains(" ") else { return nil }
+                    return branch
+                }
+                if [40,64].contains(ref.count),ref.allSatisfy({ $0.isHexDigit }) { return String(ref.prefix(8)) }
+                return nil
+            }
+            guard errno == ENOENT else { break }
+            dir = dir.deletingLastPathComponent as NSString
+        }
+        return nil
+    }
+}
+#endif

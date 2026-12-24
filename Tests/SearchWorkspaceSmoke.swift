@@ -24,6 +24,8 @@ import WebKit
     enum Phase { case connected, disconnecting }
     let id = UUID()
     let web = Renderer()
+    let usesNative = false
+    var surface:NSView { web }
     let title = "worker"
     let started = true, canFollow = true
     var closed = false
@@ -122,6 +124,7 @@ import WebKit
         let old = TerminalMount(session:b, search:search)
         split.addSubview(old)
         let expanded = TerminalMount(session:b, search:search)
+        precondition(b.web.superview === old && b.web.window === window, "measurement stole live terminal")
         _ = window.makeFirstResponder(field)
         try await Task.sleep(for:.milliseconds(25))
         precondition(window.firstResponder === field)

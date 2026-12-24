@@ -1,0 +1,79 @@
+--- a/Sources/SwiftTerm/Apple/SnapshotTextBuilder.swift
++++ b/Sources/SwiftTerm/Apple/SnapshotTextBuilder.swift
+@@ -508,0 +509 @@
++        var banglaColumns = 0
+@@ -525,2 +526,15 @@
+-                builder?.append(text: pendingText, attributes: attrs,
+-                                cellUTF16Lengths: pendingCellLengths)
++                if banglaColumns > 0, let start = builder?.column {
++                    // Keep the original grid for cursor, search and selection. For drawing,
++                    // shape a contiguous, identically styled Bangla run as one unit.
++                    var word = TerminalView.ViewLineSegmentBuilder(column: start, columnWidth: banglaColumns)
++                    word.append(text: pendingText, attributes: attrs, cellUTF16Lengths: [pendingText.utf16.count])
++                    if var segment = word.buildIfNeeded() {
++                        segment.studioBangla = true
++                        segments.append(segment)
++                    }
++                    banglaColumns = 0
++                    builder = nil
++                } else {
++                    builder?.append(text: pendingText, attributes: attrs,
++                                    cellUTF16Lengths: pendingCellLengths)
++                }
+@@ -579,8 +592,0 @@
+-            }
+-
+-            if builder == nil || builder!.columnWidth != width {
+-                flushPending()
+-                if let finished = builder?.buildIfNeeded() {
+-                    segments.append(finished)
+-                }
+-                builder = TerminalView.ViewLineSegmentBuilder(column: visualCol, columnWidth: width)
+@@ -678,0 +685,10 @@
++            let isBangla = !textHidden && bidiLayout == nil && glyphFallback == nil
++                && (0x0980...0x09ff).contains(renderCodePoint)
++            if builder == nil || isBangla != (banglaColumns > 0) || (!isBangla && builder!.columnWidth != width) {
++                flushPending()
++                if let finished = builder?.buildIfNeeded() {
++                    segments.append(finished)
++                }
++                builder = TerminalView.ViewLineSegmentBuilder(column: visualCol, columnWidth: width)
++            }
++            if isBangla { banglaColumns += width }
+--- a/Sources/SwiftTerm/Apple/AppleTerminalView.swift
++++ b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
+@@ -402,0 +403,7 @@
++    var studioBangla = false
++    func studioFit(_ natural: CGFloat, cellWidth: CGFloat) -> GlyphSlotFit {
++        let available = cellWidth * CGFloat(columnSpan)
++        guard natural > 0, available > 0 else { return .identity }
++        let ratio = min(1.05, available / natural)
++        return GlyphSlotFit(dx: (available - natural * ratio) * 0.5, dy: 0, scaleX: ratio, scaleY: 1)
++    }
+@@ -4143 +4150,9 @@
+-                    if glyphPolicy != nil || prepared.segment.columnWidth >= 2 || fitsFallbackGlyphs {
++                    if prepared.segment.studioBangla {
++                        let fit = prepared.segment.studioFit(CTLineGetTypographicBounds(prepared.ctLine, nil, nil, nil),
++                                                            cellWidth: cellDimension.width)
++                        for i in glyphPositions.indices {
++                            glyphPositions[i].x = lineOrigin.x + CGFloat(prepared.segment.column) * cellDimension.width
++                                + fit.dx + coreTextPositions[i].x * fit.scaleX
++                        }
++                        scaledFits = Array(repeating: fit, count: runGlyphsCount)
++                    } else if glyphPolicy != nil || prepared.segment.columnWidth >= 2 || fitsFallbackGlyphs {
+--- a/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
++++ b/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
+@@ -2274 +2274,3 @@
+-                        let fit = glyphSlotFit(resolvedGlyph: resolvedGlyph,
++                        let word = shaped.segment.studioBangla
++                        let fit = word ? shaped.segment.studioFit(run.shaperRun.advance, cellWidth: cellWidth)
++                                       : glyphSlotFit(resolvedGlyph: resolvedGlyph,
+@@ -2286 +2288,2 @@
+-                        let basePosX = lineOriginX + (cellWidth * CGFloat(glyphColumn)) + intraCluster + fit.dx
++                        let offset = word ? ctPos.x * fit.scaleX : intraCluster
++                        let basePosX = lineOriginX + (cellWidth * CGFloat(glyphColumn)) + offset + fit.dx
+@@ -3757,0 +3761 @@
++        let advance: CGFloat
+@@ -3844 +3848 @@
+-            let result = ShaperRun(glyphRuns: glyphRuns, glyphCount: glyphCount)
++            let result = ShaperRun(advance: CTLineGetTypographicBounds(line, nil, nil, nil), glyphRuns: glyphRuns, glyphCount: glyphCount)

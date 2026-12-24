@@ -43,3 +43,18 @@ void resize_terminal(int master, int cols, int rows) {
     struct winsize size = { .ws_row = rows, .ws_col = cols };
     ioctl(master, TIOCSWINSZ, &size);
 }
+
+#include <libproc.h>
+#include <string.h>
+
+// Inspect only our own shell, never terminal output, arguments or environment.
+int terminal_cwd(int pid, char *path, int capacity) {
+    struct proc_vnodepathinfo info;
+    if (pid <= 0 || capacity <= 0 ||
+        proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, sizeof(info)) != sizeof(info)) return 0;
+    const char *cwd = info.pvi_cdir.vip_path;
+    size_t n = strnlen(cwd, sizeof(info.pvi_cdir.vip_path));
+    if (!n || cwd[0] != '/' || n == sizeof(info.pvi_cdir.vip_path) || n >= (size_t)capacity) return 0;
+    memcpy(path, cwd, n + 1);
+    return 1;
+}

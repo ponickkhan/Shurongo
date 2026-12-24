@@ -139,7 +139,7 @@ extension Tabs {
         #if OLONGHON_WORKSPACE
         if !windowClosed,security.watching,let projectID,SecurityBackground.shared.isLast(projectID) { reasons.append("Security watches will stop.") }
         #endif
-        let terminals = sessions.filter { !$0.closed }.count
+        let terminals = sessions.filter { !$0.closed && $0.block == nil }.count
         if terminals > 0 {
             reasons.append("Closing \(terminals) active terminal\(terminals == 1 ? "" : "s") may interrupt running commands.")
         }
@@ -218,9 +218,13 @@ struct WorkspaceList:View {
         let groups = (open.isEmpty ? 0 : 1) + (saved.isEmpty ? 0 : 1)
         let rows = open.count + saved.count + (matches("General") ? 1 : 0)
         VStack(alignment:.leading,spacing:8) {
-            if tabs.projectStore.projects.count > 6 {
-                TextField("Find workspace",text:$query).textFieldStyle(.roundedBorder).padding(.horizontal,4)
-            }
+            WorkspaceFilter(hint:"Find or create a project",text:$query) {
+                    if query.isEmpty { return }
+                    if matches("General") { choose(nil) }
+                    else if let first = projects.work.first(where:{ $0.projectID != nil && matches($0.workspaceTitle) }), let item = tabs.projectStore.find(first.projectID) { choose(item) }
+                    else if let first = tabs.projectStore.ordered.first(where:{ matches($0.name) }) { choose(first) }
+                    else { createProject() }
+                }
             ScrollView {
                 VStack(alignment:.leading,spacing:2) {
                     if matches("General") { row(nil) }
@@ -238,13 +242,30 @@ struct WorkspaceList:View {
                 }
             }.scrollBounceBehavior(.basedOnSize).frame(height:CGFloat(min(280,max(40,rows*32+groups*25))))
             Divider()
+            Button { dismiss(); tabs.newLocalTab() } label: { action("New local session","plus.rectangle") }
+            Button {
+                dismiss()
+                tabs.hostSearch = ""
+                tabs.hostGroup = nil
+                tabs.favoritesOnly = false
+                tabs.hostService = "SSH"
+                tabs.addingSSH = true
+                tabs.selected = "Connections"
+            } label: { action("Add SSH host…","network") }
+            Divider()
             Button { dismiss(); tabs.selected = "Projects" } label: { action("All projects","rectangle.stack") }
-            Button { dismiss(); tabs.editingProject = Project(name:"") } label: { action("New project…","plus") }
+            Button(action:createProject) {
+                action(query.isEmpty ? "New project…" : "Create “"+query+"”…","plus")
+            }
             if let item = tabs.projectStore.find(tabs.projectID) {
                 Button { dismiss(); tabs.editingProject = item } label: { action("Edit project…","pencil") }
                 Button { dismiss(); projects.requestClose(tabs) } label: { action("Close project","xmark") }
             }
-        }.buttonStyle(SidebarStyle()).padding(10).frame(width:268).formSurface()
+        }.buttonStyle(SidebarStyle()).padding(10).frame(width:304).formSurface()
+    }
+    private func createProject() {
+        dismiss()
+        tabs.editingProject = Project(name:query.trimmingCharacters(in:.whitespacesAndNewlines))
     }
     private func group(_ name:String) -> some View {
         Text(name).font(.caption.weight(.medium)).foregroundStyle(Ink.quiet).padding(.leading,10).padding(.top,6)

@@ -151,11 +151,17 @@ struct TerminalActions:View {
                         if tabs.expandedPane { tabs.toggleExpandedPane() }
                         tabs.stacked.toggle()
                     }
+                    if !tabs.expandedPane {
+                        Button("Swap panes") { tabs.placePane(active,over:other,tab:false,expecting:.swap) }
+                    }
                     Button("Separate into tabs") {
                         tabs.separate(primary)
                         tabs.selectTerminal(active)
                     }
                 } else {
+                    if active.host == nil, let folder = active.shellFolder, active.phase == .connected {
+                        Button("Split in this folder") { tabs.open(path:folder,beside:primary,studio:active.studio) }
+                    }
                     Button("Split with new local shell") { tabs.open(beside:primary) }
                     Button("Split with new Studio shell") { tabs.open(beside:primary,studio:true) }
                     ForEach(tabs.sessions) { other in
@@ -187,6 +193,10 @@ struct TerminalArea:View {
         let pane = tabs.search.active(primary)
         guard pane.started,!query.isEmpty,query.utf16.count <= 512 else { return }
         let request = query, matchCase = sensitive
+
+        #if canImport(SwiftTerm)
+        if let native=pane.native { missing = !native.find(request,backward:backwards,sensitive:matchCase);return }
+        #endif
         pane.web.callAsyncJavaScript("return window.findText(query, backwards, sensitive)",
             arguments:["query":query,"backwards":backwards,"sensitive":sensitive],in:nil,in:.page) { result in
             guard tabs.searching,query == request,sensitive == matchCase,tabs.search.active(primary) === pane else { return }
@@ -235,26 +245,49 @@ struct TerminalArea:View {
     }
 }
 
+// A pane is one surface, even when the terminal theme overrides the workspace.
+private struct PaneColors {
+    let background:Color
+    let foreground:Color
+    let muted:Color
+    let edge:Color
+    let active:Color
+    let light:Bool
+    init(_ preference:String) {
+        let name=preference == "Workspace" ? Appearance.shared.theme.rawValue : preference
+        let palette=["Carbon":0x101216,"Porcelain":0xffffff,"Clean":0xffffff,"Paper":0xfaf8f2,
+                     "Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,
+                     "Forest":0x0d1c19,"Ember":0x1d1816,"Ink":0x08090b]
+        light=["Porcelain","Clean","Paper"].contains(name)
+        background=Color(rgb:palette[name] ?? 0x111313)
+        foreground=Color(rgb:light ? 0x20252b : 0xe5eaf0)
+        muted=foreground.opacity(light ? 0.67 : 0.65)
+        edge=foreground.opacity(light ? 0.16 : 0.17)
+        active=Color(rgb:light ? 0x3153ae : 0x8fbaff)
+    }
+}
+
 struct Console: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("terminalTheme") private var theme = "Workspace"
-    private var slate:Bool { theme == "Slate" }
     @ObservedObject var session:Session
     @EnvironmentObject var tabs:Tabs
     var body:some View {
         let split = tabs.partner(session) != nil && !tabs.expandedPane
         let focused = tabs.search.selectedPane === session
+        let colors=PaneColors(theme)
         Group {
             if let pane = session.dormant {
                 ProjectConsole(session:session,pane:pane)
             } else {
                 VStack(spacing:0) {
-                    if slate { TerminalStatus(session:session).environment(\.colorScheme,.dark) }
+                    TerminalStatus(session:session)
+                        .environment(\.colorScheme,colors.light ? .light : .dark)
                     TerminalView(session:session).id(session.id)
                         // Keep the hosted WebKit surface clear of the pane outline
                         // while AppKit and SwiftUI resize their layers independently.
-                        .padding(.horizontal,slate ? 1 : 0)
-                        .padding(.bottom,slate ? 6 : 0)
+                        .padding(.horizontal,1)
+                        .padding(.bottom,6)
                         .overlay {
                             if let host = session.host,session.phase == .connecting,!session.hasOutput {
                                 LoginProgress(host:host).allowsHitTesting(false).clipped()
@@ -272,28 +305,18 @@ struct Console: View {
                                     .help("Return to live output").accessibilityLabel("Return to live output")
                             }
                         }
-                    if !slate {
-                        Divider()
-                        TerminalStatus(session:session)
-                    }
                 }.frame(minWidth:310,minHeight:135,maxHeight:.infinity)
-                    .background(slate ? SlateTerminal.background : Ink.canvas)
-                    .clipShape(RoundedRectangle(cornerRadius:slate ? 10 : 0,style:.continuous))
+                    .background(colors.background)
+                    .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
                     .overlay {
-                        if slate {
-                            RoundedRectangle(cornerRadius:10,style:.continuous)
-                                .strokeBorder(split && focused ? SlateTerminal.focus : SlateTerminal.line)
-                                .animation(reduceMotion ? nil : .easeOut(duration:0.12),value:focused)
-                                .allowsHitTesting(false)
-                        }
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .strokeBorder(split && focused ? colors.active.opacity(0.65) : colors.edge,lineWidth:1)
+                            .animation(reduceMotion ? nil : .easeOut(duration:0.14),value:focused)
+                            .allowsHitTesting(false)
                     }
-                    .padding(slate ? 4 : 0)
+                    .padding(5)
             }
-        }.overlay {
-            if !slate && split && focused {
-                Rectangle().strokeBorder(Ink.mint.opacity(0.78),lineWidth:1.5).allowsHitTesting(false)
-            }
-        }
+        }.modifier(PaneDrop(session:session,tab:false))
     }
 }
 
@@ -303,13 +326,16 @@ struct TerminalStatus:View {
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @AppStorage("terminalSize") private var baseSize = 16
+    private var colors:PaneColors { PaneColors(theme) }
 
-    private var displayName:String {
-        slate && session.title == "Local" && session.host == nil ? "zsh" : session.title
-    }
+    @State private var narrow = false
     private var location:String {
-        if let host = session.host { return host.projectAddress }
-        return (session.directory as NSString).abbreviatingWithTildeInPath
+        if let host = session.host {
+            let address = host.projectAddress.safeDisplay
+            if let folder = session.displayFolder { return address+"  "+folder }
+            return address
+        }
+        return session.displayFolder ?? session.title
     }
     private var zoomMenu:some View {
         Menu {
@@ -318,40 +344,29 @@ struct TerminalStatus:View {
             Divider()
             Button("Reset to \(baseSize) pt    ⌘0") { session.zoomText(0) }
         } label: {
-            Text("\(session.fontSize) pt").font(.system(size:12).monospacedDigit())
-                .foregroundStyle(session.zoom == 0 ? (slate ? SlateTerminal.muted : Ink.quiet) : (slate ? SlateTerminal.accent : Ink.mint))
+            if session.zoom == 0 {
+                Image(systemName:"textformat.size").frame(width:23,height:26).foregroundStyle(colors.muted)
+            } else {
+                Text("\(session.fontSize) pt").font(.system(size:12).monospacedDigit()).foregroundStyle(colors.active)
+            }
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Text size for this pane").accessibilityLabel("Terminal text size, \(session.fontSize) points")
     }
     var body:some View {
         HStack(spacing:6) {
-            if slate && session.phase == .connected {
-                Image(systemName:session.host == nil ? "chevron.right" : "lock")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(SlateTerminal.text).accessibilityLabel(session.label)
+            if session.layout.environment == .production { EnvironmentMark(value:.production) }
+            if session.phase == .connected {
+                PaneHandle(session:session,location:location,text:colors.foreground,muted:colors.muted).id(session.id)
+                if let branch = session.shellBranch, tabs.search.selectedPane === session {
+                    Label { Text(verbatim:branch) } icon: { Image(systemName:"arrow.triangle.branch") }
+                        .font(.system(size:12,weight:.medium))
+                        .foregroundStyle(colors.light ? Color(rgb:0x28654b) : Color(rgb:0x86cfb1))
+                        .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                }
             } else {
                 Circle().fill(session.phase.color).frame(width:7,height:7).help(session.label)
-                    .accessibilityLabel(session.label)
-            }
-            if session.layout.environment == .production { EnvironmentMark(value:.production) }
-            if slate {
-                HStack(spacing:6) {
-                    Text(displayName).fontWeight(.medium).foregroundStyle(SlateTerminal.text)
-                        .layoutPriority(1)
-                    if session.phase != .connected { Text(session.label).layoutPriority(2) }
-                    else if location != session.title {
-                        Text(location.safeDisplay).truncationMode(.middle)
-                    }
-                }.lineLimit(1).truncationMode(.middle).help(session.label+" · "+location.safeDisplay)
-            } else {
-                ViewThatFits(in:.horizontal) {
-                    HStack(spacing:8) {
-                        Text(session.title).fontWeight(.medium).foregroundStyle(Ink.white)
-                        if session.phase != .connected { Text(session.label) }
-                        else if location != session.title { Text(location).fontDesign(.monospaced) }
-                    }.fixedSize()
-                    Text(session.title).foregroundStyle(Ink.white).lineLimit(1).truncationMode(.middle)
-                }.help(session.label+" · "+location)
+                Text(verbatim:session.processLabel).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                Text(session.label).layoutPriority(1)
             }
             Spacer(minLength:0)
             if session.fileStart == nil,let rule = session.host?.forwarding {
@@ -364,14 +379,7 @@ struct TerminalStatus:View {
             }
             if session.phase == .connected {
                 Button { tabs.compose(session) } label: {
-                    if session.host != nil {
-                        ViewThatFits(in:.horizontal) {
-                            Label("Compose",systemImage:"square.and.pencil").fixedSize()
-                            Image(systemName:"square.and.pencil").frame(width:23,height:26)
-                        }
-                    } else {
-                        Image(systemName:"square.and.pencil").frame(width:23,height:26)
-                    }
+                    Image(systemName:"square.and.pencil").frame(width:23,height:26)
                 }.buttonStyle(.plain).accessibilityLabel("Compose a command")
                     .help("Compose locally with completion and recent commands · ⌘J")
             }
@@ -396,8 +404,15 @@ struct TerminalStatus:View {
             if session.closed {
                 ReconnectControl(session:session)
             } else if session.canEndSSH { EndSSHButton(session:session) }
-        }.font(.system(size:slate ? 13 : 12)).foregroundStyle(slate ? SlateTerminal.muted : Ink.quiet)
-            .padding(.horizontal,slate ? 14 : 11).frame(height:34).background(slate ? SlateTerminal.background : Ink.bar)
+            if !session.closed {
+                Divider().frame(height:14)
+                PaneTools(session:session,narrow:narrow)
+            }
+        }.onGeometryChange(for:Bool.self) { $0.size.width < 522 } action: { narrow = $0 }
+        .font(.system(size:13)).foregroundStyle(colors.muted)
+            .padding(.leading,7).padding(.trailing,10)
+            .frame(height:34)
+            .background(colors.background)
     }
 }
 
@@ -412,6 +427,6 @@ struct HistoryMenu: View {
             }
             Divider()
             Button("Clear history") { tabs.recent = [] }
-        } label: { Label("Recent",systemImage:"clock") }.fixedSize().disabled(tabs.recent.isEmpty)
+        } label: { Label("Recent",systemImage:"clock") }.menuStyle(.borderlessButton).foregroundStyle(Ink.quiet).fixedSize().disabled(tabs.recent.isEmpty)
     }
 }

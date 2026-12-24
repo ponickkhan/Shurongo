@@ -14,22 +14,22 @@ struct TerminalSettings:View {
     @AppStorage("terminalLines") private var lines = 5000
     @AppStorage(SessionEnvironment.pasteKey) private var confirmProductionPaste = true
     @AppStorage("studioShell") private var studio = false
-    @AppStorage("compactPrompt") private var compact = false
+    @AppStorage("compactPrompt") private var compact = true
     @AppStorage("terminalSuggestions") private var suggestions = true
     @Environment(\.dismiss) private var dismiss
-    private let themes = ["Workspace","Slate","Midnight","Graphite","Lagoon","Forest","Ember","Ink","Clean","Paper"]
+    private let themes = ["Workspace","Slate","Carbon","Porcelain","Midnight","Graphite","Lagoon","Forest","Ember","Ink","Clean","Paper"]
     private let fonts = ["Automatic","Menlo","Monaco","SF Mono","JetBrains Mono","Hack Nerd Font"]
     private var style:String { theme == "Workspace" ? Appearance.shared.theme.rawValue : theme }
     private var settings:[String] { [theme,String(size),font,String(height),cursor,String(blink),String(lines)] }
     @State private var behavior = false
     private var sample:some View {
         let showStudio = studio || behavior
-        let light = ["Clean","Paper"].contains(style)
-        let bg:[String:Int] = ["Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
+        let light = ["Clean","Paper","Porcelain"].contains(style)
+        let bg:[String:Int] = ["Carbon":0x101216,"Porcelain":0xffffff,"Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
                               "Ember":0x1d1816,"Ink":0x08090b,"Clean":0xffffff,"Paper":0xfaf8f2]
         let rgb = bg[style] ?? 0x10131b
         let paper = Color(red:Double(rgb >> 16)/255,green:Double(rgb >> 8 & 255)/255,blue:Double(rgb & 255)/255)
-        let accent = style == "Slate" ? Color(red:0.40,green:0.62,blue:1.0) : light ? Color(red:0.07,green:0.4,blue:0.29) : Color(red:0.42,green:0.88,blue:0.72)
+        let accent = style == "Carbon" ? Color(rgb:0x89b9ff) : style == "Porcelain" ? Color(rgb:0x344fc3) : style == "Slate" ? Color(red:0.40,green:0.62,blue:1.0) : light ? Color(red:0.07,green:0.4,blue:0.29) : Color(red:0.42,green:0.88,blue:0.72)
         let pt = CGFloat(min(size,21))
         let sampleFont = font == "Hack Nerd Font" ? "HackNerdFontMono-Regular" : font
         let face = sampleFont == "Automatic" || NSFont(name:sampleFont,size:pt) == nil ? "Menlo" : sampleFont
@@ -39,9 +39,9 @@ struct TerminalSettings:View {
             }
             HStack(spacing:0) {
                 if !showStudio { Text("local % ") }
-                else if compact { Text("studio ❯ ").foregroundStyle(accent) }
                 else { Text("❯ ").foregroundStyle(accent) }
-                Text("git st")
+                Text("git").foregroundStyle(showStudio && suggestions ? (light ? Color(rgb:0x14634f) : Color(rgb:0xa6d499)) : (light ? Color.black : Color.white))
+                Text(" st")
                 Rectangle().fill(accent).frame(width:cursor == "bar" ? 2 : pt*0.56,height:cursor == "underline" ? 2 : pt)
                     .offset(y:cursor == "underline" ? pt*0.45 : 0)
                 if showStudio && suggestions { Text("atus").opacity(0.55) }
@@ -55,7 +55,7 @@ struct TerminalSettings:View {
     }
     @ViewBuilder private var appearanceOptions:some View {
         HStack {
-            Text("Compact tabs, tight spacing and a steady cursor.")
+            Text("Tight spacing, Hack Nerd Font and a steady cursor.")
                 .foregroundStyle(Ink.quiet).font(.callout)
             Spacer()
             Button(usingSlate ? "Slate applied" : "Use Slate preset") {
@@ -103,14 +103,14 @@ struct TerminalSettings:View {
     @ViewBuilder private var shellOptions:some View {
         Text("SSH").font(.headline)
         Toggle("Confirm multiline pastes on production hosts",isOn:$confirmProductionPaste)
-        Text("Tab and history use the server’s shell. Press ⌘J to compose on your Mac before inserting a command.").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+        Text("Tab and history use the server’s shell. Press ⌘J to compose locally. Remote folders appear when the shell reports its path for this host (OSC 7).").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
         Divider()
         Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
-        Text("Press ⌥⌘T to open Studio anytime. It skips personal startup files and keeps history in memory. Leave this off for your usual prompt with ⌘T.")
+        Text("Local tabs follow your folder in every theme. Right-click a tab to reopen its folder. Press ⌥⌘T for native Studio and ⇧⌘O to select the last command’s output. It skips personal startup files and keeps history in memory. Leave this off for your usual prompt with ⌘T.")
             .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
         Picker("Prompt",selection:$compact) {
             Text("Two lines · Git").tag(false)
-            Text("Compact").tag(true)
+            Text("One line").tag(true)
         }.pickerStyle(.segmented)
         Toggle("Inline command hints · press → to accept",isOn:$suggestions)
     }
@@ -134,7 +134,7 @@ struct TerminalSettings:View {
             HStack {
                 Button("Reset defaults") {
                     theme = "Workspace"; size = 16; font = "Automatic"; height = 1.25
-                    cursor = "block"; blink = true; lines = 5000; studio = false; compact = false; suggestions = true; confirmProductionPaste = true
+                    cursor = "block"; blink = true; lines = 5000; studio = false; compact = true; suggestions = true; confirmProductionPaste = true
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

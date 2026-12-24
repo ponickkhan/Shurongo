@@ -59,8 +59,8 @@ struct CommandPalette:View {
         let servers = (try? JSONDecoder().decode([Host].self,from:hosts)) ?? []
         let storage = (try? JSONDecoder().decode([SavedConnection].self,from:files)) ?? []
         let directory = HostDirectory(hosts:servers,files:storage,query:"",service:"All",group:nil,favorites:false,order:ConnectionArrangement.order,arrangement:.current)
-        var commands = [Command("terminal","New local shell","⌘T",terminal:true) { tabs.open() },
-                        Command("terminal.fill","New Studio shell","⌥⌘T",terminal:true) { tabs.open(studio:true) }]
+        var commands = [Command("terminal","New local shell","⌘T",terminal:true) { tabs.newLocalTab() },
+                        Command("terminal.fill","New Studio shell","⌥⌘T",terminal:true) { tabs.newLocalTab(studio:true) }]
         if let pane = tabs.search.selectedPane, pane.phase == .connected, tabs.draftTarget == nil {
             commands.append(Command("square.and.pencil","Compose command","Complete and insert · ⌘J",terminal:true) {
                 guard tabs.search.selectedPane === pane else { return }
@@ -234,7 +234,11 @@ struct CommandPalette:View {
                         ForEach(Array(results.enumerated()),id:\.offset) { offset,command in
                             Button { perform(command) } label: {
                                 HStack(spacing:12) {
-                                    Image(systemName:command.icon).frame(width:24).foregroundStyle(Ink.symbol)
+                                    if command.icon == "key" {
+                                        WorkspaceGlyph(name:"key",size:19).frame(width:24)
+                                    } else {
+                                        Image(systemName:command.icon).frame(width:24).foregroundStyle(Ink.symbol)
+                                    }
                                     Text(command.title).font(.system(size:14,weight:.medium)).layoutPriority(1)
                                     Spacer(minLength:6)
                                     Text(command.detail).font(.callout).foregroundStyle(Ink.quiet).truncationMode(.middle)

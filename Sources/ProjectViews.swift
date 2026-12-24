@@ -130,6 +130,7 @@ extension Tabs {
         closedTabs.removeAll { $0.slot == old.id }
         new.owner = self
         new.projectPane = old.projectPane
+        if new.layout == old.layout { new.returnTab = old.returnTab }
         sessions[index] = new
         if let primary { pair(primary,new) }
         else if let sibling { pair(new,sibling) }
@@ -315,11 +316,9 @@ struct ProjectsView:View {
                         DirectoryLayout(cards:$cards)
                     }
                     if tabs.projectID == nil {
-                        Button("Save layout…") { tabs.saveProject = true }.buttonStyle(ActionStyle(primary:false)).fixedSize()
+                        RowAction("Save layout…","square.and.arrow.down",size:33) { tabs.saveProject = true }
                     }
-                    Button { tabs.editingProject = Project(name:"") } label: {
-                        Label("New project",systemImage:"plus").fixedSize()
-                    }.buttonStyle(ActionStyle())
+                    RowAction("New project","plus",size:33) { tabs.editingProject = Project(name:"") }
                 }
             }
             if store.unreadable { Text("The project library couldn’t be read. Your saved layouts are unchanged.").foregroundStyle(Ink.warning) }
@@ -503,7 +502,7 @@ private struct ProjectHeading<Actions:View>:View {
             HStack(spacing:8) {
                 if let first = running.first {
                     if canStart {
-                        RowAction("Start additional terminals or tunnels…","play.fill",size:34) {
+                        RowAction("Start additional terminals or tunnels…","plus.rectangle.on.rectangle",size:34) {
                             review(ProjectLaunch(project:item,tabs:tabs,catalog:catalog))
                         }.foregroundStyle(Ink.mint).surface(9)
                     }
@@ -511,14 +510,14 @@ private struct ProjectHeading<Actions:View>:View {
                         let primary = tabs.sessions.first { $0.id == tabs.lastTerminal }
                         let last = primary.map { tabs.search.active($0) }
                         tabs.showProjectTab(last.flatMap { running.contains($0) ? $0 : nil } ?? first)
-                    } label: { Label("Resume",systemImage:"arrow.up.right") }
-                        .buttonStyle(ActionStyle()).help("Return to the last active terminal")
+                    } label: { Image(systemName:"arrow.up.right").frame(width:34,height:34).contentShape(Rectangle()) }
+                        .buttonStyle(SidebarStyle()).help("Return to the last active terminal").accessibilityLabel("Resume terminal")
                 } else if canStart {
-                    Button { review(ProjectLaunch(project:item,tabs:tabs,catalog:catalog)) } label: {
-                        Label(active.isEmpty ? "Start workspace" : "Start more",systemImage:"play.fill")
-                    }.buttonStyle(ActionStyle()).help("Choose terminals and tunnels to start")
+                    RowAction(active.isEmpty ? "Start workspace…" : "Start more…",active.isEmpty ? "power" : "plus.rectangle.on.rectangle",size:34) {
+                        review(ProjectLaunch(project:item,tabs:tabs,catalog:catalog))
+                    }.foregroundStyle(Ink.mint)
                 } else if !item.folders.isEmpty {
-                    Button("Open Files") { tabs.selected = "Files" }.buttonStyle(ActionStyle())
+                    RowAction("Open Files","folder",size:34) { tabs.selected = "Files" }
                 }
             }.fixedSize()
         }.padding(.vertical,6)
@@ -679,8 +678,8 @@ private struct ProjectSessionRow:View {
         switch session.dormant {
         case .ssh(let target):
             guard let host = catalog.host(target) else { return ("Missing or changed host","Repair","exclamationmark.triangle") }
-            return host.forwarding == nil ? (host.projectAddress,"Connect","play.fill") : (host.projectAddress,"Review","eye")
-        case .local(let path,_): return (path,"Open","play.fill")
+            return host.forwarding == nil ? (host.projectAddress,"Connect","power") : (host.projectAddress,"Review","eye")
+        case .local(let path,_): return (path,"Open","terminal")
         case nil: return (session.label,"Show","arrow.up.right")
         }
     }
