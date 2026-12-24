@@ -292,6 +292,8 @@ site/palette.png
 site/policy-light.png
 site/policy.png
 site/privacy.html
+site/poster-light.png
+site/poster.png
 site/projects-light.png
 site/projects.png
 site/queue-light.png

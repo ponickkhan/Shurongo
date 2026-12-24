@@ -46,7 +46,7 @@ document.documentElement.dataset.theme = savedTheme === 'auto' ? (matchMedia('(p
 <main class="wrap tour-page"><div class="article tour-title">
 <h1>Where did the invoice go?</h1></div>
 <div class="film-layout">
-<video id="tour-player" controls playsinline preload="none" poster="overview.png" src="tour.mp4" aria-label="Shurongo product tour with a sample project, 4 minutes 12 seconds">
+<video id="tour-player" controls playsinline preload="none" poster="poster.png" src="tour.mp4" aria-label="Shurongo product tour with a sample project, 4 minutes 12 seconds">
 <track kind="captions" src="tour.en.vtt" srclang="en" label="English">
 </video>
 <nav class="chapters" aria-label="Tour chapters">
@@ -106,7 +106,7 @@ const chapters = [...document.querySelectorAll('[data-start]')];
 function matchFilm() {
   const film = asset('tour','mp4');
   chapters.forEach(link => link.href = film + '#t=' + link.dataset.start);
-  player.poster = asset('overview','png');
+  player.poster = asset('poster','png');
   if (player.getAttribute('src') === film) return;
   const position = player.currentTime, playing = !player.paused, rate = player.playbackRate;
   if (position || playing) player.preload = "metadata";

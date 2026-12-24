@@ -119,8 +119,7 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 .gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(150deg,var(--sky),var(--mist))}
 .dialog-shot{width:min(69%,620px)}
 .dialog-shot:has([data-shot=compose]){width:min(86%,560px)}
-.dialog-shot:has([data-shot=follow]){width:min(38%,346px)}
-.dialog-shot:has([data-shot=menu]){width:min(54%,366px)}
+.dialog-shot:has([data-shot=menu]){width:min(54%,394px)}
 /* Installation and reference */
 #install{text-align:center}
 #install .actions{margin-bottom:18px}
@@ -257,13 +256,13 @@ body:has(dialog[open]){overflow:hidden}
 <p class="summary">Allow routine checks, ask before sharing logs and block production changes. The same rules apply to Shurongo tools in connected chats.</p>
 <div class="walk">
 <div class="steps" role="group" aria-label="Explore Agents">
-<button data-step="chat" aria-pressed="true" aria-controls="example" data-alt="Codex compares Redis and PostgreSQL on a sample queue worker."><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a8 8 0 0 1-8 8H9l-6 3 1.6-6A8 8 0 0 1 11 3h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.1m3.4 0h.1m3.4 0h.1" stroke-width="2.7"/></svg>Ask</b><span>Ask which processes use the most memory. Keep the answer in one tab while you check a service in another.</span></button>
+<button data-step="chat" aria-pressed="true" aria-controls="example" data-alt="Codex identifies PostgreSQL as the largest memory user on the sample queue worker."><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a8 8 0 0 1-8 8H9l-6 3 1.6-6A8 8 0 0 1 11 3h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.1m3.4 0h.1m3.4 0h.1" stroke-width="2.7"/></svg>Ask</b><span>Ask which processes use the most memory. Keep the answer in one tab while you check a service in another.</span></button>
 <button data-step="approval" aria-pressed="false" aria-controls="example" data-alt="A one-time request for the last 20 lines of a production container log."><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5Z"/><path d="m8.5 11.7 2.4 2.4 4.8-5"/></svg>Approve</b><span>Set Allow, Ask or Block per environment. Review the exact log request before sharing it with your provider.</span></button>
 <button data-step="audit" aria-pressed="false" aria-controls="example" data-alt="Activity log showing the approved server reading and the end of tool access."><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>Review</b><span>See what the agent requested, which rules applied and when access ended in the local Activity log.</span></button>
 </div>
 <p id="step-caption" aria-live="polite">Ask which processes use the most memory. Keep the answer in one tab while you check a service in another.</p>
 <div class="stage">
-<a id="example-link" class="app-window" data-zoom href="chat.png"><img id="example" data-shot="chat" src="chat.png" loading="lazy" alt="Codex compares Redis and PostgreSQL on a sample queue worker."></a>
+<a id="example-link" class="app-window" data-zoom href="chat.png"><img id="example" data-shot="chat" src="chat.png" loading="lazy" alt="Codex identifies PostgreSQL as the largest memory user on the sample queue worker."></a>
 </div>
 </div>
 <div class="agent-links"><a class="more" href="agents.html">Connect your agent →</a><span class="credit">Permissions by <a href="https://github.com/ponickkhan/olonghon">Olonghon</a></span></div>
@@ -273,12 +272,12 @@ body:has(dialog[open]){overflow:hidden}
 <h2 class="center" id="workspace-title">One workspace per project.</h2>
 <div class="features" role="group" aria-label="Explore the workspace">
 <button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows invoice delivery logs, the current Git branch and an inline git status suggestion." data-description="Press ⌥⌘T for Studio, an optional local shell with project suggestions. Select just the last command’s output with ⇧⌘O.">Studio</button>
-<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="A timeout and a successful retry across three terminal sessions." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions.">Terminals</button>
+<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Split SSH panes and six matches for job-8472 across three sessions, ending with Invoice sent." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions.">Terminals</button>
 <button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review.">Compose</button>
 <button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
 <button data-feature="files" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3.">Files</button>
-<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Shurongo sharing a file with a temporary code." data-description="Send files with a one-time code while both Macs are online.">Share</button>
-<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Port forwarding controls with database checks and disconnect alerts." data-description="Start a tunnel from the menu bar and check whether the database responds.">Tunnels</button>
+<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Share with an invoice report ready to send and a field to enter a transfer code." data-description="Send files with a one-time code while both Macs are online.">Share</button>
+<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Tunnels menu with PostgreSQL connected and switches for Dashboard, PostgreSQL and Redis." data-description="Switch tunnels on or off from the menu bar. Copy a local address or expand a row for connection details.">Tunnels</button>
 <button data-feature="monitor" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Live charts and the busiest processes on a Linux server." data-description="Check CPU, memory, disk and network use over SSH without installing anything on the server.">Monitor</button>
 <button data-feature="history" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="An hour of server metrics with a spike in memory use." data-description="Record up to 30 days of readings on your Mac. Compare a memory spike with CPU, disk and network activity.">History</button>
 <button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps.">Security</button>
@@ -415,7 +414,7 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
 document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal?.showModal) return;
   event.preventDefault();
-  video.poster = asset('overview','png');
+  video.poster = asset('poster','png');
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;

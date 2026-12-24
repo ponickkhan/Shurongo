@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory() as work:
         path=Path(name)
         if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4','.vtt']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['menu','monitor','chat','studio','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','tour']:
+    for shot in ['menu','monitor','chat','studio','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','account','history','recovered','repair','security','poster','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)

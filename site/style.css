@@ -91,8 +91,7 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 .gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(150deg,var(--sky),var(--mist))}
 .dialog-shot{width:min(69%,620px)}
 .dialog-shot:has([data-shot=compose]){width:min(86%,560px)}
-.dialog-shot:has([data-shot=follow]){width:min(38%,346px)}
-.dialog-shot:has([data-shot=menu]){width:min(54%,366px)}
+.dialog-shot:has([data-shot=menu]){width:min(54%,394px)}
 /* Installation and reference */
 #install{text-align:center}
 #install .actions{margin-bottom:18px}
