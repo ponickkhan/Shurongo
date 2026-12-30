@@ -88,6 +88,16 @@ for mode in ["dark","light"] {
         expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && document.querySelector('h1').offsetHeight>0 && hero.offsetHeight>0","layout \(width) "+mode)
         expect("['a.download','.play'].every(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})","click targets \(width) "+mode)
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
+        let mobile = width <= 840 ? "true" : "false"
+        expect("!!browse.offsetWidth===\(mobile) && !!document.querySelector('.features').offsetWidth!==\(mobile) && browse.options.length===11", "one workspace control at \(width)")
+        if width == 390 || width == 320 {
+            _ = js("browse.value='studio';browse.dispatchEvent(new Event('change'))")
+            expect("preview.dataset.shot==='studio' && document.querySelector('#studio-detail').naturalWidth===1920 && document.querySelector('#studio-detail').src.endsWith('studio-demo\(suffix).png')","mobile Studio poster "+mode)
+            _ = js("document.querySelector('[data-browse=\"-1\"]').click()")
+            expect("preview.dataset.shot==='recovered' && browse.value==='recovered'", "previous feature wraps")
+            _ = js("document.querySelector('[data-browse=\"1\"]').click()")
+            expect("preview.dataset.shot==='studio' && browse.value==='studio'", "next feature wraps")
+        }
         if width == 1440 || width == 320 {
             for feature in ["studio","files","monitor","history","security","recovered","follow","compose","snippets","menu","share"] {
                 _ = js("document.querySelector('[data-feature=\(feature)]').click()")

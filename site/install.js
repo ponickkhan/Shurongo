@@ -37,6 +37,16 @@ function asset(name,extension) {
 }
 
 // Keep the previous frame visible while loading a new theme or tab.
+const browse = document.querySelector('#browse');
+if (browse) {
+  const views = [...document.querySelectorAll('[data-feature]')];
+  views.forEach(button => browse.add(new Option(button.textContent, button.dataset.feature)));
+  browse.addEventListener('change', () => views[browse.selectedIndex].click());
+  document.querySelectorAll('[data-browse]').forEach(button => button.addEventListener('click', () => {
+    browse.selectedIndex = (browse.selectedIndex + Number(button.dataset.browse) + views.length) % views.length;
+    views[browse.selectedIndex].click();
+  }));
+}
 const pending = new WeakMap();
 function paint(image, name = image.dataset.shot, button = null) {
   const url = image === hero ? overview[root.dataset.theme] : asset(name,'png');
@@ -46,11 +56,12 @@ function paint(image, name = image.dataset.shot, button = null) {
   const commit = () => {
     image.dataset.shot = name;
     if (image.getAttribute('src') !== url) image.src = url;
-    if (link) link.href = url;
+    if (link && image.id !== 'studio-detail') link.href = url;
     if (!button) return;
     image.alt = button.dataset.alt;
     if (image === preview) link.className = button.dataset.frame || 'app-window';
     caption.textContent = button.dataset.description || button.querySelector('span').textContent;
+    if (button.dataset.feature && browse) browse.value = name;
     button.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
   };
   pending.delete(image);

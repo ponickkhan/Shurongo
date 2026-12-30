@@ -103,30 +103,93 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 .agent-links{margin-top:25px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .agent-links .credit{font-size:13px;color:var(--quiet)}
 .credit a{text-decoration:underline;text-underline-offset:3px}
-/* Workspace */
-.band{background:var(--surface);border-block:1px solid var(--line)}
+/* Project gallery */
 .center{text-align:center}
-.features{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:32px auto 22px;max-width:656px}
-.features button{padding:10px 12px;min-height:42px;border-radius:14px;font-size:16px;font-weight:530;color:var(--muted)}
-.features button[aria-pressed=true]{color:var(--blue);background:var(--fill)}
-.features button:hover{color:var(--blue)}
-#caption{color:var(--muted);font-size:17px;text-align:center;text-wrap:balance;max-width:720px;margin:0 auto 36px}
-.gallery-view{width:min(100%,900px);margin:auto;aspect-ratio:30/19;display:grid;place-items:center}
+#workspace{background:linear-gradient(var(--surface) 72%,var(--paper));border-top:1px solid var(--line)}
+#workspace .showcase{padding-bottom:clamp(56px,7vw,100px)}
+.workspace-lead{font-size:clamp(17px,1.5vw,20px);margin:16px 0 0;text-wrap:balance}
+.explorer{margin-top:46px;display:grid;grid-template-columns:clamp(170px,16vw,202px) minmax(0,1fr);gap:clamp(30px,4vw,56px)}
+.features{display:flex;flex-direction:column;gap:2px;justify-content:flex-start}
+.features .section-name{font-size:13px;color:var(--quiet);font-weight:570;letter-spacing:0;padding:0 14px 5px}
+.features button+.section-name{margin-top:24px}
+.features button{display:flex;align-items:center;gap:12px;padding:0 14px;height:clamp(34px,3.05vw,43px);text-align:left;font-size:16px;font-weight:490;color:var(--muted);border-radius:12px;transition:box-shadow .16s}
+.features svg{width:19px;height:19px}
+.features button:hover{background:var(--fill);color:var(--ink)}
+.features button[aria-pressed=true]{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--surface));font-weight:610}
+.picker{display:none}
+.workspace-detail{min-width:0;align-self:start}
+.gallery-view{aspect-ratio:30/19;display:grid;place-items:center;isolation:isolate}
+.gallery-view:before{content:"";position:absolute;inset:12% -2% 0;z-index:-1;opacity:.53;background:linear-gradient(135deg,var(--sky),var(--mist));filter:blur(54px);pointer-events:none}
 .gallery-view .app-window{width:100%}
-.studio-action{margin:18px auto 0;text-align:center;font-size:15px}
-.gallery-view:not(:has([data-shot=studio])) + .studio-action{visibility:hidden}
-.gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:95%}
-.gallery-view .app-window:has([data-shot=security]){width:85%}
-.dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}
-.gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(150deg,var(--sky),var(--mist))}
+.gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:85%}
+.gallery-view .app-window:has([data-shot=security]){width:78%}
+.gallery-view .app-window:has([data-shot=studio]){aspect-ratio:16/9}
+.gallery-view .app-window:has([data-shot=studio]):after{display:none}
+.gallery-view #preview[data-shot=studio]{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0}
+#studio-detail{display:none;width:100%;height:auto}
+.gallery-view #preview[data-shot=studio]+#studio-detail{display:block}
+.gallery-view:has([data-shot=studio]){aspect-ratio:16/9}
+.gallery-view a:hover{outline:1px solid var(--blue)}
+.gallery-view:has(.dialog-shot){border-radius:18px;background:linear-gradient(145deg,var(--sky),var(--mist))}
+.gallery-view:has(.dialog-shot):before{display:none}
 .dialog-shot{width:min(69%,620px)}
 .dialog-shot:has([data-shot=compose]){width:min(86%,560px)}
 .dialog-shot:has([data-shot=menu]){width:min(54%,394px)}
-/* Installation and reference */
-#install{text-align:center}
-#install .actions{margin-bottom:18px}
-#install p{margin-top:13px;line-height:1.6}
-.install-options{display:flex;align-items:center;justify-content:center;gap:22px;margin-top:24px}
+.dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}
+.workspace-note{margin-top:36px;display:flex;align-items:baseline;justify-content:space-between;gap:16px 36px;min-height:3.2em;position:relative}
+#caption{color:var(--muted);font-size:16px;text-wrap:pretty;max-width:680px;line-height:1.58}
+[data-studio-film]{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+[data-studio-film] svg{align-self:center;width:20px;height:20px}
+[data-studio-film] span{color:var(--quiet);font-size:13px;font-weight:470;font-variant-numeric:tabular-nums}
+.gallery-view:not(:has([data-shot=studio])) + .workspace-note [data-studio-film]{display:none;visibility:hidden}
+/* Installation */
+#install{position:relative;isolation:isolate;display:flex;align-items:center;margin-bottom:clamp(60px,7vw,106px);padding:clamp(40px,5vw,76px);overflow:hidden;border-radius:36px;background:linear-gradient(115deg,var(--surface) 18%,var(--paper) 44%,var(--sky) 87%,var(--mist));box-shadow:0 0 0 1px var(--rim) inset,0 24px 64px -34px #12295c4d,0 1px 3px #233a5617}
+.get-copy h2{font-size:clamp(34px,3.4vw,48px)}
+.get-copy p{font-size:18px;margin-top:12px}
+.get-art{position:absolute;inset:0 0 0 48%;z-index:-1;display:grid;place-items:center}
+.get-art img{position:relative;width:min(19vw,244px);height:auto;left:7%;filter:drop-shadow(0 18px 18px #102e5933)}
+.get-art i{position:absolute;left:6%;top:-55%;width:118%;height:225%;border-radius:46%;transform:rotate(35deg);background:linear-gradient(106deg,#fff2,#fff0 34%,var(--mist) 83%);box-shadow:inset 1px 1px 2px var(--rim),inset 12px 4px 34px #ffffff15,-25px -13px 70px #264f8c0d}
+.get-art i+i{left:22%;top:-41%;transform:rotate(46deg)}
+.get-art i+i+i{left:36%;top:-20%;transform:rotate(57deg)}
+#install .actions{justify-content:flex-start;margin:29px 0 17px}
+#install small{font-size:14px}
+#safety a{color:var(--blue);font-weight:540;white-space:nowrap}
+.install-options{display:flex;align-items:center;gap:22px;margin-top:22px}
+.install-options a{font-size:14px}
+@media(max-width:980px){
+ .workspace-note{display:block;margin-top:24px}
+ [data-studio-film]{margin-top:12px}
+ .get-art{left:57%}
+}
+@media(max-width:840px){
+ .explorer{display:block;margin-top:23px}
+ #workspace .features{display:none}
+ .picker{display:flex;align-items:center;gap:12px;margin-bottom:20px;justify-content:center}
+ .picker button,.picker select{color:var(--ink);background:var(--glass);border-radius:13px;height:44px;border:1px solid var(--line);box-shadow:inset 0 1px var(--rim),0 2px 4px #29365c08}
+ .picker button{width:44px;display:grid;place-items:center}
+ .picker select{min-width:0;width:min(220px,54%);text-align:center;font:inherit;font-weight:570;padding:0 9px}
+ .picker button:hover{color:var(--blue);background:var(--fill)}
+ .workspace-note{min-height:7em}
+ .gallery-view .app-window,.gallery-view .dialog-shot{box-shadow:0 8px 24px -7px #16376436,0 0 0 1px #2233551c}
+ #workspace .showcase{padding-bottom:36px}
+ .get-art{left:62%}
+}
+@media(max-width:700px){
+ #workspace-title,.workspace-lead{text-align:center}
+ .workspace-note{margin-top:19px;text-align:center}
+ #install{display:block;text-align:center;padding:24px 14px 32px;border-radius:26px;background:linear-gradient(165deg,var(--sky),var(--paper) 45%,var(--surface))}
+ .get-art{position:relative;inset:auto;z-index:0}
+ .get-art i{display:none}
+ .get-art img{left:0;width:118px;filter:drop-shadow(0 9px 12px #102e5924)}
+ .get-copy h2{font-size:clamp(26px,6vw,34px);margin-top:12px}
+ .get-copy p{font-size:16px;text-wrap:balance}
+ #install .actions,.install-options{justify-content:center}
+ #install .actions{margin:22px auto 16px;max-width:290px;gap:10px}
+ #install .actions>*{width:100%;justify-content:center}
+ #install small{font-size:13px;text-wrap:balance}
+ #safety{margin-top:6px}
+}
+
 footer{border-top:1px solid var(--line);padding-block:30px 40px;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:14px}
 footer span{margin-right:auto;color:var(--ink);font-weight:600}
 .article{max-width:730px;padding-block:clamp(56px,7vw,98px);overflow-wrap:anywhere}
@@ -155,7 +218,6 @@ body:has(dialog[open]){overflow:hidden}
 @media(max-width:980px){
  .walk{gap:4%;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr)}
  .steps b{font-size:18px}.steps span{font-size:14px}.steps button{padding-block:13px}
- .features{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}.features button{padding:8px 4px}
  .float-chat{border-radius:12px}
 }
 @media(max-width:780px){
@@ -171,16 +233,13 @@ body:has(dialog[open]){overflow:hidden}
  .app-window,.float-chat{border-radius:9px}
  .actions>*{min-height:45px;padding:0 14px;font-size:14px}
  .walk{display:flex;flex-direction:column;gap:18px;align-items:stretch;margin-top:23px}
- .steps,.features{display:flex;justify-content:center;gap:4px}
- .steps button,.features button{font-size:15px;width:auto;border:0;padding:9px 16px;border-radius:13px;min-height:43px}
+ .steps{display:flex;justify-content:center;gap:4px}
+ .steps button{font-size:15px;width:auto;border:0;padding:9px 16px;border-radius:13px;min-height:43px}
  .steps [aria-pressed=true]{background:var(--fill)}
  .steps b{font-size:inherit;font-weight:540}
  .steps span,.steps svg,.wide{display:none}
  #step-caption{display:block;font-size:15px;color:var(--muted);text-align:center;text-wrap:balance}
- .features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:23px auto 16px;max-width:580px}
- .features button{padding-inline:2px}
  .stage{width:100%}
- #caption{font-size:15px;margin-bottom:22px}
  .agent-links{justify-content:center}
  .showcase{padding-block:64px}
  footer span{flex-basis:100%}
@@ -199,8 +258,6 @@ body:has(dialog[open]){overflow:hidden}
  .poster .app-window{width:91%;left:4.5%;top:7%}
  .float-chat{display:none}
  .app-window,.float-chat{border-radius:7px}
- .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:360px}
- .features button{font-size:14px;padding:8px 1px}
  .steps button{padding-inline:13px}
  .stage:has([data-shot=approval]),.gallery-view:has(.dialog-shot){border-radius:10px}
  #example-link:has([data-shot=approval]){width:86%;border-radius:12px}
@@ -269,36 +326,55 @@ body:has(dialog[open]){overflow:hidden}
 </div>
 <div class="agent-links"><a class="more" href="agents.html">Connect your agent →</a><span class="credit">Permissions by <a href="https://github.com/ponickkhan/olonghon">Olonghon</a></span></div>
 </section>
-<section id="workspace" class="band" aria-labelledby="workspace-title">
+<section id="workspace" aria-labelledby="workspace-title">
 <div class="wrap showcase">
-<h2 class="center" id="workspace-title">One workspace per project.</h2>
+<h2 id="workspace-title">One workspace per project.</h2>
+<p class="workspace-lead">Open a project to find its servers, working folders and terminal layouts together.</p>
+<div class="explorer">
 <div class="features" role="group" aria-label="Explore the workspace">
-<button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows three log files with worker.log selected in the completion menu." data-description="Open Studio with ⌥⌘T. Complete a file path with Tab, recall a command with a few letters, or use your own zsh plugins.">Studio</button>
-<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Split SSH panes and six matches for job-8472 across three sessions, ending with Invoice sent." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions.">Terminals</button>
-<button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review.">Compose</button>
-<button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
-<button data-feature="files" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3.">Files</button>
-<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Share with an invoice report ready to send and a field to enter a transfer code." data-description="Send files with a one-time code while both Macs are online.">Share</button>
-<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Tunnels menu with PostgreSQL connected and switches for Dashboard, PostgreSQL and Redis." data-description="Switch tunnels on or off from the menu bar. Copy a local address or expand a row for connection details.">Tunnels</button>
-<button data-feature="monitor" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Live charts and the busiest processes on a Linux server." data-description="Check CPU, memory, disk and network use over SSH without installing anything on the server.">Monitor</button>
-<button data-feature="history" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="An hour of server metrics with a spike in memory use." data-description="Record up to 30 days of readings on your Mac. Compare a memory spike with CPU, disk and network activity.">History</button>
-<button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps.">Security</button>
-<button data-feature="recovered" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="An independent observer reports that the website recovered after two failed checks." data-description="Check a website or API from a second server. Get outage and recovery alerts through Telegram, ntfy or webhooks.">Alerts</button>
+<span class="section-name">Terminal</span>
+<button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows three log files with worker.log selected in the completion menu." data-description="Open Studio with ⌥⌘T. Complete a file path with Tab, recall a command with a few letters, or use your own zsh plugins."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5 3 3-3 3m6 0h4"/></svg>Studio</button>
+<button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Split SSH panes and six matches for job-8472 across three sessions, ending with Invoice sent." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 4v16m0-8h9"/></svg>Terminals</button>
+<button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M8 16l1-4L18 3a2.12 2.12 0 0 1 3 3l-9 9-4 1Z"/></svg>Compose</button>
+<button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z"/></svg>Snippets</button>
+<span class="section-name">Connections</span>
+<button data-feature="files" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Local exports and an Amazon S3 folder side by side." data-description="Move files between your Mac, SFTP servers and Amazon S3."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7q0-2 2-2h5l2 2h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20"/></svg>Files</button>
+<button data-feature="share" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Share with an invoice report ready to send and a field to enter a transfer code." data-description="Send files with a one-time code while both Macs are online."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2m-4 4 4-4 4 4M7 10H5q-2 0-2 2v7q0 2 2 2h14q2 0 2-2v-7q0-2-2-2h-2"/></svg>Share</button>
+<button data-feature="menu" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Tunnels menu with PostgreSQL connected and switches for Dashboard, PostgreSQL and Redis." data-description="Switch tunnels on or off from the menu bar. Copy a local address or expand a row for connection details."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17m-4-4 4 4-4 4m5 4H4m4-4-4 4 4 4"/></svg>Tunnels</button>
+<span class="section-name">Server health</span>
+<button data-feature="monitor" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Live charts and the busiest processes on a Linux server." data-description="Check CPU, memory, disk and network use over SSH without installing anything on the server."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Monitor</button>
+<button data-feature="history" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="An hour of server metrics with a spike in memory use." data-description="Record up to 30 days of readings on your Mac. Compare a memory spike with CPU, disk and network activity."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7m8-10v5l4 2"/></svg>History</button>
+<button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3 2 6 3 8 3v6q0 7-8 11-8-4-8-11V5q4-1 8-3Zm-4 10 3 3 5-6"/></svg>Security</button>
+<button data-feature="recovered" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="An independent observer reports that the website recovered after two failed checks." data-description="Check a website or API from a second server. Get outage and recovery alerts through Telegram, ntfy or webhooks."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3Zm5 10q2 3 4 0"/></svg>Alerts</button>
 </div>
+<div class="picker">
+<button type="button" data-browse="-1" aria-label="Previous feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+<select id="browse" aria-label="Choose a workspace feature"></select>
+<button type="button" data-browse="1" aria-label="Next feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+</div>
+<div class="workspace-detail">
+<div class="gallery-view"><a class="app-window" data-zoom href="studio.png"><img id="preview" data-shot="studio" src="studio.png" width="2400" height="1520" loading="lazy" alt="Studio shows three log files with worker.log selected in the completion menu."><img id="studio-detail" data-shot="studio-demo" src="studio-demo.png" width="1920" height="1080" loading="lazy" alt=""></a></div>
+<div class="workspace-note">
 <p id="caption" aria-live="polite">Open Studio with ⌥⌘T. Complete a file path with Tab, recall a command with a few letters, or use your own zsh plugins.</p>
-<div class="gallery-view"><a class="app-window" data-zoom href="studio.png"><img id="preview" data-shot="studio" src="studio.png" width="2400" height="1520" loading="lazy" alt="Studio shows three log files with worker.log selected in the completion menu."></a></div>
-<div class="studio-action"><a data-studio-film class="text-link" href="studio-demo.mp4">Watch Studio complete and recall a command · 0:13</a></div>
+<a data-studio-film class="text-link" href="studio-demo.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke="none"/></svg>Watch Studio <span>0:13</span></a>
+</div>
+</div>
+</div>
 </div>
 </section>
-<section class="wrap showcase" id="install" aria-labelledby="install-title">
-<h2 id="install-title">Get Shurongo for Mac.</h2>
-<p>Beta 20 · macOS 14 or later · Apple silicon and Intel</p>
+<section class="wrap" id="install" aria-labelledby="install-title">
+<div class="get-art" aria-hidden="true"><i></i><i></i><i></i><img src="../Assets/Shurongo-Midnight.png" alt="" width="216" height="216"></div>
+<div class="get-copy">
+<h2 id="install-title">Shurongo for Mac</h2>
+<p>Free and open source. No account required.</p>
 <div class="actions">
 <a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
-<a class="glass" id="brew" href="install.html#brew">Install with Homebrew</a>
+<a class="glass" id="brew" href="install.html#brew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5 3 3-3 3m6 0h4"/></svg>Homebrew</a>
 </div>
-<small id="safety">Ad hoc signed · Not notarized by Apple · <a class="text-link" href="install.html#safety">First launch guide</a></small>
+<small>Beta 20 · macOS 14 or later · Apple silicon and Intel</small>
+<small id="safety">Ad hoc signed · Not notarized by Apple · <a href="install.html#safety">First launch guide</a></small>
 <div class="install-options"><a class="more" href="install.html#dmg">ZIP and checksums</a><a class="more" href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.20">Release notes ↗</a></div>
+</div>
 </section>
 </main>
 <footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
@@ -348,6 +424,16 @@ function asset(name,extension) {
 }
 
 // Keep the previous frame visible while loading a new theme or tab.
+const browse = document.querySelector('#browse');
+if (browse) {
+  const views = [...document.querySelectorAll('[data-feature]')];
+  views.forEach(button => browse.add(new Option(button.textContent, button.dataset.feature)));
+  browse.addEventListener('change', () => views[browse.selectedIndex].click());
+  document.querySelectorAll('[data-browse]').forEach(button => button.addEventListener('click', () => {
+    browse.selectedIndex = (browse.selectedIndex + Number(button.dataset.browse) + views.length) % views.length;
+    views[browse.selectedIndex].click();
+  }));
+}
 const pending = new WeakMap();
 function paint(image, name = image.dataset.shot, button = null) {
   const url = image === hero ? overview[root.dataset.theme] : asset(name,'png');
@@ -357,11 +443,12 @@ function paint(image, name = image.dataset.shot, button = null) {
   const commit = () => {
     image.dataset.shot = name;
     if (image.getAttribute('src') !== url) image.src = url;
-    if (link) link.href = url;
+    if (link && image.id !== 'studio-detail') link.href = url;
     if (!button) return;
     image.alt = button.dataset.alt;
     if (image === preview) link.className = button.dataset.frame || 'app-window';
     caption.textContent = button.dataset.description || button.querySelector('span').textContent;
+    if (button.dataset.feature && browse) browse.value = name;
     button.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
   };
   pending.delete(image);

@@ -51,7 +51,16 @@ compile_arch() {
   echo "Building Shurongo for ${arch}..."
   target="$arch-apple-macosx14.0"
   clang -O2 -target "$target" -c Sources/PTY.c -o "$tmp/$arch.o"
-  swiftc -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
+  # The Swift driver can generate mismatched temporary names for batched
+  # objects and linker inputs. Give each source one explicit output path.
+  python3 - "$tmp" "$arch" Sources/*.swift <<'PYOBJECTS'
+import json, sys
+from pathlib import Path
+work, arch = Path(sys.argv[1]), sys.argv[2]
+objects = {src: {"object": str(work / f"{arch}-{i}.o")} for i, src in enumerate(sys.argv[3:])}
+(work / f"{arch}.json").write_text(json.dumps(objects))
+PYOBJECTS
+  swiftc -output-file-map "$tmp/$arch.json" -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -import-objc-header Sources/PTY.h "$tmp/$arch.o" -swift-version 5 -parse-as-library \
     -I "$PWD/build/native-$arch" "$PWD/build/native-$arch/libSwiftTerm.a" -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
   swiftc -target "$target" -O -whole-module-optimization -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
