@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.100
+Open Studio with Option-Command-T.
+Type tail -n 3 logs/
+
+00:00:03.100 --> 00:00:06.100
+Press Tab to cycle to worker.log.
+
+00:00:06.100 --> 00:00:07.180
+Return accepts the path.
+
+00:00:07.180 --> 00:00:09.100
+Return runs the command.
+The worker delivered order 4182.
+
+00:00:09.100 --> 00:00:13.350
+Type t3wk and press Control-X, then Control-R.
+The command returns for editing.
