@@ -8,10 +8,11 @@ tmp=$(mktemp -d "$PWD/build/package.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 output="$PWD/build/Shurongo.app"
 archs=("$(uname -m)")
-flags=(-Onone)
+flags=(-Onone -j 2 -enable-batch-mode -driver-batch-count 8)
 if [[ ${1:-} == --release ]]; then
   archs=(arm64 x86_64)
-  flags=(-O -whole-module-optimization)
+  # Keep the optimizer working on one group of source files at a time.
+  flags=(-O -j 1 -enable-batch-mode -driver-batch-count 12)
   output="$PWD/build/release/Shurongo.app"
   mkdir -p build/release
 fi
@@ -63,16 +64,10 @@ for arch in "${archs[@]}"; do
   binaries+=("$tmp/$arch")
   updaters+=("$tmp/update-$arch")
 done
-if [[ ${#archs[@]} == 2 ]]; then
-  compile_arch arm64 & silicon=$!
-  compile_arch x86_64 & intel=$!
-  failed=0
-  wait "$silicon" || failed=1
-  wait "$intel" || failed=1
-  [[ $failed == 0 ]] || exit 1
-else
-  compile_arch "${archs[0]}"
-fi
+# Avoid overlapping two large Swift builds on a developer Mac.
+for arch in "${archs[@]}"; do
+  compile_arch "$arch"
+done
 if [[ ${#binaries[@]} == 1 ]]; then
   cp "${binaries[0]}" "$app/MacOS/Shurongo"
 else
