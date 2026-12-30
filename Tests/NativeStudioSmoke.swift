@@ -22,7 +22,7 @@ class TestWindow:NSWindow {override var canBecomeKey:Bool {true}}
         Task { @MainActor in
             do { try await run(app); exit(0) } catch {print("ERROR",error);exit(1)}
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+60){exit(3)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+(CommandLine.arguments.contains("--soak") ? 180 : 60)){exit(3)}
         app.run()
     }
     static func run(_ app:NSApplication) async throws {
@@ -53,6 +53,70 @@ class TestWindow:NSWindow {override var canBecomeKey:Bool {true}}
         v.drawMetalFrameNow()
         try check(win.isKeyWindow && v.window === win && s.hasOutput,"focused shell")
         func rows()->[String] {v.terminalStateSnapshot().visibleRows.map(\.text)}
+        // Dispatch actual key events through the window so we catch focus traversal
+        // and input-method interception as well as errors in the bundled profile.
+        func key(_ code:UInt16,_ chars:String,_ flags:NSEvent.ModifierFlags = []) async throws {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:win.windowNumber,context:nil,
+                characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+            win.sendEvent(event)
+            try await wait(180)
+            try check(win.firstResponder === v,"Studio keeps focus after key \(code)")
+        }
+        func expectLine(_ text:String) async throws {
+            for _ in 0..<40 {
+                if rows().contains(where:{ $0.contains(text) }) { return }
+                try await wait(50)
+            }
+            throw Failure("Missing "+text+" in "+rows().filter { !$0.isEmpty }.joined(separator:" | "))
+        }
+        let directory = URL(fileURLWithPath:home+"/Projects/store")
+        for file in ["report-A.txt","report-B.txt"] {
+            try Data().write(to:directory.appendingPathComponent(file))
+        }
+        try check(NativeStudio.revealable("report-A.txt:12:2",in:directory.path)?.lastPathComponent == "report-A.txt","local file links")
+        let shortcut = directory.appendingPathComponent("escape.txt")
+        try FileManager.default.createSymbolicLink(at:shortcut,withDestinationURL:URL(fileURLWithPath:home+"/.zshrc"))
+        defer { try? FileManager.default.removeItem(at:shortcut) }
+        for bad in ["../worker/file","escape.txt","https://example.org","file:///etc/hosts","/etc/hosts","file:bad","a\nb"] {
+            try check(NativeStudio.revealable(bad,in:directory.path)==nil,"reject unsafe or external path")
+        }
+        try check(NativeStudio.isStatusReply(Array("\u{1b}[2;10R".utf8)[...])
+                  && !NativeStudio.isStatusReply(Array("\u{1b}[2;10R\n".utf8)[...])
+                  && !NativeStudio.isStatusReply(Array("\u{1b}]52;a".utf8)[...]),"terminal reply allowlist")
+        v.send(txt:"print -r -- report-")
+        try await wait(150)
+        try await key(48,"\t")
+        try await expectLine("print -r -- report-A.txt")
+        try await key(48,"\t")
+        try await expectLine("print -r -- report-B.txt")
+        try await key(48,"\u{19}",.shift)
+        try await expectLine("print -r -- report-A.txt")
+        try await key(36,"\r")
+        try check(!rows().contains(where:{$0.hasPrefix("report-A.txt")}),"menu accepts without running")
+        v.send(txt:"\r")
+        try await expectLine("report-A.txt")
+        try await wait(180)
+        v.send(txt:"print -r -- DIFFERENT\rprint -r -- rep")
+        try await wait(250)
+        try await key(126,"\u{f700}",[.function,.numericPad])
+        try await key(36,"\r")
+        try check(rows().filter{$0.hasPrefix("report-A.txt")}.count == 2,"prefix history skips unrelated commands")
+        v.send(txt:"print -r -- report-")
+        try await wait(120)
+        try await key(48,"\t")
+        try await expectLine("report-B.txt")
+        v.send(txt:"\u{7}cancelled\r")
+        try await wait(200)
+        try check(rows().contains(where:{$0.hasPrefix("report-cancelled")}),"cancel restores original input")
+        v.send(txt:"\u{12}DIFFERENT")
+        try await wait(180)
+        v.send(txt:"\r")
+        try await wait(200)
+        try check(rows().filter{$0.hasPrefix("DIFFERENT")}.count == 2,"reverse history search")
+        for file in ["report-A.txt","report-B.txt"] {
+            try FileManager.default.removeItem(at:directory.appendingPathComponent(file))
+        }
         let r=NSRange(location:NSNotFound,length:0)
         let sample="日本語 বাংলা প্রযুক্তি বিশ্ব 👩🏽‍💻 e\u{301}"
         v.setMarkedText("に",selectedRange:NSRange(location:1,length:0),replacementRange:r)
@@ -127,15 +191,44 @@ class TestWindow:NSWindow {override var canBecomeKey:Bool {true}}
         try check(tabs.search.results.count==1,"workspace search in native shell")
         tabs.search.close()
         try await wait(300)
+        if CommandLine.arguments.contains("--soak") {
+            let line = "\u{1b}[36m16:30:00\u{1b}[0m GET /orders    200   12ms\r\n"
+            let data = Data(String(repeating:line,count:500).utf8)
+            var samples = [UInt64]()
+            for batch in 1...1200 {
+                autoreleasepool { v.render(data) }
+                try await wait(20)
+                if batch % 200 == 0 {
+                    var usage = rusage()
+                    getrusage(RUSAGE_SELF,&usage)
+                    samples.append(UInt64(usage.ru_maxrss))
+                    print("lines",batch*500,"peak RSS bytes",usage.ru_maxrss)
+                }
+            }
+            try check(samples.last! <= samples[1]+64*1024*1024,"bounded peak growth after 200k lines")
+            v.send(txt:"print -r -- LIVE''AGAIN\r")
+            try await expectLine("LIVEAGAIN")
+        }
         if CommandLine.arguments.contains("--roundtrip") {
+            if CommandLine.arguments.contains("--grid80") {
+                v.resize(cols:80,rows:24)
+                try await wait(120)
+                let grid=v.terminalStateSnapshot().dimensions
+                try check(grid.cols == 80 && grid.rows == 24,"80×24 comparison grid")
+            }
             for i in 0..<3 {
                 let path=home+"/result-"+String(i)+".json"
+                if FileManager.default.fileExists(atPath:path) { try FileManager.default.removeItem(atPath:path) }
                 v.send(txt:"/usr/bin/python3 -I ../../response.py ../../result-"+String(i)+".json\r")
                 for _ in 0..<200 {
                     if FileManager.default.fileExists(atPath:path) { break }
                     try await wait(50)
                 }
                 let data=try Data(contentsOf:URL(fileURLWithPath:path))
+                if CommandLine.arguments.contains("--grid80") {
+                    let grid=v.terminalStateSnapshot().dimensions
+                    try check(grid.cols == 80 && grid.rows == 24,"stable benchmark grid")
+                }
                 print("PTY round trip",String(decoding:data,as:UTF8.self))
             }
         }
@@ -202,6 +295,8 @@ class TestWindow:NSWindow {override var canBecomeKey:Bool {true}}
         try await wait(250)
         try check(v.window === win && local.surface.window === win && v.bounds.width > 100 && local.surface.bounds.width > 100,"live split surfaces")
         try check(win.isKeyWindow && tabs.search.acceptsKeys(local),"split keyboard focus")
+        local.receiveInput("clear\r",paste:false,reply:false,bracketed:false,unsafe:false)
+        try await wait(200)
         local.receiveInput("cat bangla.txt\r",paste:false,reply:false,bracketed:false,unsafe:false)
         try await wait(600)
         local.receiveInput("caffeinate -t 4\r",paste:false,reply:false,bracketed:false,unsafe:false)

@@ -28,7 +28,7 @@ struct TerminalBlock:Codable,Identifiable {
 }
 struct TerminalRequest:Codable {
     var method:String = ""
-    enum CodingKeys:String,CodingKey { case block,directory,text,args,axis,cols,rows,studio,compact,hints }
+    enum CodingKeys:String,CodingKey { case block,directory,text,args,axis,cols,rows,studio,compact,hints,recentHints,personalProfile }
     var block:UUID?
     var directory:String?
     var text:String?
@@ -39,6 +39,13 @@ struct TerminalRequest:Codable {
     var studio:Bool?
     var compact:Bool?
     var hints:Bool?
+    var recentHints:Bool?
+    var personalProfile:Bool?
+    var usesBundledProfile:Bool { studio == true && personalProfile != true }
+
+    static func hintMode(enabled:Bool?,recent:Bool?) -> String {
+        enabled == false ? "off" : (recent == true ? "session" : "on")
+    }
 }
 struct TerminalCall:Codable {
     var jsonrpc = "2.0"

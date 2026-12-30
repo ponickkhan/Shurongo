@@ -99,7 +99,7 @@ struct TunnelPanel:View {
                 Text("No matching tunnels").foregroundStyle(Ink.quiet).padding(.vertical,22)
             }
             ForEach(items) { tunnel in
-                if items.first?.id != tunnel.id { Divider().padding(.leading,56) }
+                if items.first?.id != tunnel.id { Divider().padding(.leading,56).padding(.trailing,16) }
                 TunnelShortcut(tunnel:tunnel,state:state,expanded:$expanded,show:show)
             }
         }.frame(maxWidth:.infinity)
@@ -153,6 +153,7 @@ private struct TunnelShortcut:View {
     @Binding var expanded:UUID?
     let show:(UUID?)->Void
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var hovered = false
     private var isOpen:Bool { expanded == tunnel.id }
     private var remote:Bool { tunnel.rule.kind == .remote }
     private var title:String { tunnel.title.safeDisplay }
@@ -171,7 +172,14 @@ private struct TunnelShortcut:View {
                 }.disabled(primary == .stopping)
             }.frame(height:42)
             if isOpen { details(run).transition(reduced ? .identity : .opacity.combined(with:.move(edge:.top))) }
-        }.padding(.horizontal,14).padding(.vertical,Ink.carbon ? 7 : 10).modifier(DirectoryHover())
+        }.padding(.horizontal,8).padding(.vertical,Ink.carbon ? 6 : 9)
+            .background {
+                if isOpen { WorkspaceSelection(radius:12) }
+                else { RoundedRectangle(cornerRadius:12).fill(Ink.white.opacity(hovered ? 0.05 : 0)) }
+            }
+            .onHover { hovered = $0 }
+            .animation(reduced ? nil : .easeOut(duration:0.12),value:hovered)
+            .padding(.horizontal,6).padding(.vertical,1)
     }
 
     private func summary(_ status:String,color:Color) -> some View {

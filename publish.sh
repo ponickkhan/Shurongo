@@ -117,10 +117,12 @@ with tempfile.TemporaryDirectory() as work:
         path=Path(name)
         if path.parent==Path('site') and path.suffix in ['.png','.css','.js','.mp4','.vtt']:
             shutil.copyfile(path,pages/path.name)
-    for shot in ['menu','monitor','chat','studio','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','account','history','recovered','repair','security','poster','tour']:
+    for shot in ['menu','monitor','chat','studio','compose','snippets','agents','queue','policy','approval','audit','overview','projects','hosts','files','follow','tunnels','palette','share','select','account','history','recovered','repair','security','poster','studio-demo','tour']:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
+    for media in ('studio-demo.mp4','studio-demo-light.mp4','studio-demo.en.vtt'):
+        require((pages/media).is_file() and (pages/media).stat().st_size>0,'Missing Studio walkthrough '+media)
     shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
     (pages/'.nojekyll').touch()
     documents={}
@@ -201,7 +203,7 @@ with tempfile.TemporaryDirectory() as work:
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     require(info.get('ShurongoFirebaseUsage',False)==(os.getenv('SHURONGO_FIREBASE_USAGE')=='1') and
             info.get('ShurongoUsageURL','')==os.getenv('SHURONGO_USAGE_URL',''),'Review reporting configuration before signing.')
-    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18','v0.1.1-beta.19'):
+    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18','v0.1.1-beta.19','v0.1.1-beta.20'):
         require(info.get('ShurongoFirebaseUsage') is True and info.get('ShurongoProject')=='shurongo-93831'
                 and 'ShurongoUsageURL' not in info,'This beta expects the Shurongo Firebase pilot configuration.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp,label='Testing two simultaneous transfers')

@@ -15,6 +15,8 @@ struct TerminalSettings:View {
     @AppStorage(SessionEnvironment.pasteKey) private var confirmProductionPaste = true
     @AppStorage("studioShell") private var studio = false
     @AppStorage("compactPrompt") private var compact = true
+    @AppStorage("studioPersonalProfile") private var personal = false
+    @AppStorage("studioRecentHints") private var recentHints = false
     @AppStorage("terminalSuggestions") private var suggestions = true
     @Environment(\.dismiss) private var dismiss
     private let themes = ["Workspace","Slate","Carbon","Porcelain","Midnight","Graphite","Lagoon","Forest","Ember","Ink","Clean","Paper"]
@@ -23,7 +25,7 @@ struct TerminalSettings:View {
     private var settings:[String] { [theme,String(size),font,String(height),cursor,String(blink),String(lines)] }
     @State private var behavior = false
     private var sample:some View {
-        let showStudio = studio || behavior
+        let showStudio = !personal && (studio || behavior)
         let light = ["Clean","Paper","Porcelain"].contains(style)
         let bg:[String:Int] = ["Carbon":0x101216,"Porcelain":0xffffff,"Slate":0x10141a,"Midnight":0x10131b,"Graphite":0x111313,"Lagoon":0x0b171c,"Forest":0x0d1c19,
                               "Ember":0x1d1816,"Ink":0x08090b,"Clean":0xffffff,"Paper":0xfaf8f2]
@@ -106,13 +108,29 @@ struct TerminalSettings:View {
         Text("Tab and history use the server’s shell. Press ⌘J to compose locally. Remote folders appear when the shell reports its path for this host (OSC 7).").font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
         Divider()
         Toggle("Studio for new local shells",isOn:$studio).toggleStyle(.switch).font(.headline)
-        Text("Local tabs follow your folder in every theme. Right-click a tab to reopen its folder. Press ⌥⌘T for native Studio and ⇧⌘O to select the last command’s output. It skips personal startup files and keeps history in memory. Leave this off for your usual prompt with ⌘T.")
+        Picker("Studio profile",selection:$personal) {
+            Text("Built-in").tag(false)
+            Text("My zsh").tag(true)
+        }.pickerStyle(.segmented)
+        Text(personal ? "New Studio tabs load your login files, plugins and history. Your shell controls suggestions, timing and command navigation." : "⌥⌘T opens native Studio. The built-in profile keeps history in memory for each shell.")
+            .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
+        if !personal {
+            studioOptions
+        }
+    }
+    @ViewBuilder private var studioOptions:some View {
+        Text("Tab completes · ⇧Tab goes back · → accepts a hint")
             .fixedSize(horizontal:false,vertical:true).foregroundStyle(Ink.quiet).font(.callout)
         Picker("Prompt",selection:$compact) {
             Text("Two lines · Git").tag(false)
             Text("One line").tag(true)
         }.pickerStyle(.segmented)
         Toggle("Inline command hints · press → to accept",isOn:$suggestions)
+        Toggle("Include recent commands from this session",isOn:$recentHints).disabled(!suggestions)
+        Text("Recent hints can show sensitive arguments. Start a command with a space to exclude it from hints.")
+            .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
+        Text("↑ ↓ match a prefix · ⌃R searches history · ⌃X then ⌃R finds fuzzy matches")
+            .font(.callout).foregroundStyle(Ink.quiet).fixedSize(horizontal:false,vertical:true)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
@@ -134,7 +152,7 @@ struct TerminalSettings:View {
             HStack {
                 Button("Reset defaults") {
                     theme = "Workspace"; size = 16; font = "Automatic"; height = 1.25
-                    cursor = "block"; blink = true; lines = 5000; studio = false; compact = true; suggestions = true; confirmProductionPaste = true
+                    cursor = "block"; blink = true; lines = 5000; studio = false; personal = false; compact = true; suggestions = true; recentHints = false; confirmProductionPaste = true
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

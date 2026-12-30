@@ -167,6 +167,7 @@ Tests/ShellSmoke.swift
 Tests/SitePreview.swift
 Tests/Smoke.swift
 Tests/StorageSmoke.swift
+Tests/StudioProfile.py
 Tests/TerminalServer.py
 Tests/TerminalViewport.js
 Tests/TunnelSmoke.swift
@@ -312,6 +313,11 @@ site/shurongo-128.png
 site/snippets-light.png
 site/snippets.png
 site/story.html
+site/studio-demo-light.mp4
+site/studio-demo-light.png
+site/studio-demo.en.vtt
+site/studio-demo.mp4
+site/studio-demo.png
 site/studio-light.png
 site/studio.png
 site/style.css

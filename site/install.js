@@ -77,6 +77,7 @@ function appearance() {
   root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
   controls.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.mode === preference)));
   document.querySelectorAll('[data-shot]').forEach(image => paint(image));
+  document.querySelectorAll('[data-studio-film]').forEach(link => link.href = asset('studio-demo','mp4'));
   document.querySelectorAll('[data-film]').forEach(link => link.href = asset('tour','mp4'));
 }
 controls.forEach(b => b.addEventListener('click',() => {
@@ -103,19 +104,22 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
   description.textContent = enlarged.alt;
   modal.showModal();
 }));
-document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click',event => {
+document.querySelectorAll('[data-film],[data-studio-film]').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal?.showModal) return;
   event.preventDefault();
-  video.poster = asset('poster','png');
+  const studio = link.hasAttribute('data-studio-film');
+  video.poster = asset(studio ? 'studio-demo' : 'poster','png');
+  video.querySelector('track').setAttribute('src',studio ? 'studio-demo.en.vtt' : 'tour.en.vtt');
+  video.setAttribute('aria-label',studio ? 'Studio path completion and fuzzy history' : 'Captioned project workflow with sample data');
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Shurongo for Mac · 4:12 · Sample project · English captions';
+  description.textContent = studio ? 'Studio · 0:13 · Silent walkthrough with keyboard shortcuts' : 'Shurongo for Mac · 4:12 · Sample project · English captions';
   modal.showModal();
   video.play().catch(() => {});
 }));
 video?.addEventListener('error',() => {
-  if (!video.hidden) description.textContent = 'Video unavailable. Open the transcript below the film.';
+  if (!video.hidden) description.textContent = 'Video unavailable. Close this window and try again.';
 });
 modal?.querySelector('.close').addEventListener('click',() => modal.close());
 modal?.addEventListener('click',event => { if (event.target === modal) modal.close(); });

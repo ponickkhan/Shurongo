@@ -315,7 +315,14 @@ private struct TabSurface:NSViewRepresentable {
         private func position(_ event:NSEvent) -> TabMove? {
             guard let press,ids.indices.contains(press.slot) else { return nil }
             let offset = convert(event.locationInWindow,from:nil).x - press.point.x
-            let outside = window.map { TerminalWindow.outside($0.convertPoint(toScreen:event.locationInWindow),frame:$0.frame) } ?? false
+            // A detached tab can land on the original title bar inside the
+            // usual ten-point overshoot margin. Prefer the explicit return.
+            let outside = window.map { win in
+                let screen = win.convertPoint(toScreen:event.locationInWindow)
+                if !win.frame.contains(screen),let item = tabs?.sessions.first(where:{ $0.id == ids[press.slot] }),
+                   TerminalWindow.returnsHome(item,at:screen) { return true }
+                return TerminalWindow.outside(screen,frame:win.frame)
+            } ?? false
             let grab = press.point.x - CGFloat(press.slot)*stride
             let steps = TabReorder.steps(grab:grab,distance:offset,stride:stride)
             return TabMove(id:ids[press.slot],offset:offset,
@@ -482,6 +489,12 @@ private struct TerminalTabRow:View {
         }
         .frame(width:CGFloat(metrics.slots)*stride,height:TabHitArea.height,alignment:.leading)
         .clipped()
+        .background {
+            if metrics.slots > 0 {
+                Capsule().fill(Ink.carbon ? Color(rgb:0x1e2022) : Appearance.shared.theme.isLight ? Ink.white.opacity(0.06) : Ink.subtle)
+                    .frame(height:34)
+            }
+        }
         .overlay {
             TabSurface(sessions:Array(tabs.sessions[start..<(start+metrics.slots)]),
                        tabs:tabs,drag:$drag,stride:stride)
@@ -494,8 +507,7 @@ private struct TerminalTabRow:View {
 
 private struct TerminalTab:View {
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("terminalTheme") private var theme = "Workspace"
-    private var slate:Bool { theme == "Slate" }
+    @Environment(\.colorSchemeContrast) private var contrast
     @EnvironmentObject private var tabs:Tabs
     @ObservedObject var session:Session
     @Binding var closing:Session?
@@ -508,7 +520,6 @@ private struct TerminalTab:View {
     @State private var hovering = false
     private var job:TerminalJob? { session.displayedJob }
     private var fade:Animation? { !reduceMotion ? .easeOut(duration:0.13) : nil }
-    private var darkSlate:Bool { slate && !Appearance.shared.theme.isLight }
     private var active:Bool { tabs.search.selectedPane === session }
     private var paired:Bool {
         guard let selected = tabs.search.selectedPane else { return false }
@@ -535,8 +546,8 @@ private struct TerminalTab:View {
         return name
     }
     private var tabLabel:some View {
-        HStack(spacing:7) {
-            Text(verbatim:compactName).font(.system(size:13,weight:.semibold)).lineLimit(1)
+        HStack(spacing:5) {
+            Text(verbatim:compactName).font(.system(size:13,weight:.medium)).lineLimit(1)
                 .truncationMode(.middle).layoutPriority(1)
                 .foregroundStyle(active || hovering ? Ink.white : Ink.quiet)
                 .contentTransition(.opacity).animation(fade,value:name)
@@ -546,17 +557,19 @@ private struct TerminalTab:View {
                     if path.filter({ $0 == "/" }).count > 1 {
                         Text(verbatim:"…/"+path.split(separator:"/").suffix(2).joined(separator:"/")).fixedSize()
                     }
+                    if let leaf = path.split(separator:"/").last {
+                        Text(verbatim:"…/"+leaf).fixedSize()
+                    }
                     Text(verbatim:path).truncationMode(.head)
                 }.font(.system(size:13)).foregroundStyle(Ink.quiet).lineLimit(1)
                     .contentTransition(.opacity).animation(fade,value:path)
             }
-            Spacer(minLength:0)
             if session.layout.environment == .production {
                 Image(systemName:"shield.lefthalf.filled").foregroundStyle(Ink.warning).help("Production")
                     .fixedSize().layoutPriority(2)
             }
             SearchBadge(search:tabs.search,id:session.id)
-        }.frame(height:34,alignment:.leading).contentShape(Rectangle())
+        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:30).contentShape(Rectangle())
     }
     private var selectButton:some View {
         let environment = session.layout.environment?.rawValue ?? (session.host == nil ? "Local" : "SSH")
@@ -574,15 +587,15 @@ private struct TerminalTab:View {
         }
         return Button(action:close) {
             Image(systemName:"xmark").font(.system(size:10,weight:.semibold))
+                .opacity(hovering || contrast == .increased ? 1 : 0)
                 .frame(width:TabHitArea.closeSize,height:TabHitArea.closeSize).contentShape(Rectangle())
         }.buttonStyle(SidebarStyle()).accessibilityLabel(action).help(action)
-         .foregroundStyle(Ink.quiet).opacity(hovering ? 1 : (active ? 0.56 : 0.24))
+         .foregroundStyle(Ink.quiet)
          .animation(fade,value:hovering)
     }
     var body:some View {
         let address = session.host?.projectAddress ?? session.layout.title
-        let idle:Color = paired || hovering ? (darkSlate ? SlateTerminal.hover : Ink.subtle) : .clear
-        let shape = RoundedRectangle(cornerRadius:Ink.carbon ? 7 : Ink.porcelain ? 11 : 17,style:.continuous)
+        let idle = Ink.white.opacity(hovering ? 0.055 : paired ? 0.025 : 0)
         HStack(spacing:3) {
             ZStack {
                 if detaching {
@@ -592,32 +605,35 @@ private struct TerminalTab:View {
                 } else {
                     TerminalBadge(symbol:icon,active:active,grip:overHandle || moving,dragging:moving)
                 }
-            }.frame(width:35,height:32).contentShape(Rectangle())
+            }.frame(width:35,height:30).contentShape(Rectangle())
                 .onHover { overHandle = $0 }
                 .help("Drag to reorder or drop outside to open a new window")
                 .accessibilityHidden(true)
             selectButton
             if session.projectPane == nil || session.dormant == nil { closeButton }
-        }.padding(.leading,5).padding(.trailing,TabHitArea.trailing)
+        }.padding(.leading,7).padding(.trailing,TabHitArea.trailing)
             .background {
-                shape.fill(active ? .clear : idle).animation(fade,value:hovering)
-                if active || moving {
-                    let material = shape.fill(darkSlate ? SlateTerminal.selected : Ink.porcelain ? Ink.panel : Ink.highlight)
-                        .overlay {
-                            shape.fill(LinearGradient(colors:[.white.opacity(Appearance.shared.theme.isLight ? 0.38 : 0.065),.clear],
-                                                      startPoint:.top,endPoint:.bottom))
-                        }
-                        .overlay { shape.strokeBorder(Ink.white.opacity(moving ? 0.3 : 0.13),lineWidth:0.75) }
-                        .shadow(color:.black.opacity(moving ? 0.24 : 0.07),radius:moving ? 4 : 1,y:moving ? 2 : 1)
-                    if active && !reduceMotion {
-                        material.matchedGeometryEffect(id:"selected-tab",in:highlight)
-                    } else { material }
-                }
+                ZStack {
+                    Capsule().fill(active ? .clear : idle).animation(fade,value:hovering)
+                    if active || moving {
+                        let material = WorkspaceSelection(lifted:moving)
+                        if active && !reduceMotion {
+                            material.matchedGeometryEffect(id:"selected-tab",in:highlight)
+                        } else { material }
+                    }
+                }.padding(.leading,TabHitArea.gap)
             }
             .modifier(PaneDrop(session:session,tab:true))
             .task(id:session.phase) { await session.followShell() }
             .onHover { hovering = $0 }
             .contextMenu {
+                if session.lostConnection {
+                    Button("Reconnect to "+session.title) { tabs.restart(session,focus:true) }
+                    if let path = session.lastLoginFolder {
+                        Button("Reconnect in "+path.safeDisplay) { tabs.restart(session,focus:true,reuseFolder:true) }
+                    }
+                    Divider()
+                }
                 Button("Move Tab to New Window") { TerminalWindow.open(session,from:tabs,at:nil,using:openWindow) }
                     .disabled(tabs.draftTarget != nil || session.phase == .disconnecting)
                 if session.returnTab?.source?.switcher != nil {

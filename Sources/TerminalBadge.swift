@@ -16,7 +16,7 @@ struct TerminalBadge:View {
         case "shippingbox.fill","shippingbox": return Color(rgb:0x86d6fb)
         case "arrow.triangle.branch": return Color(rgb:0xffac8c)
         case "exclamationmark.triangle": return Color(rgb:0xffbc75)
-        default: return Color(rgb:0x79efbe)
+        default: return Color(rgb:0x87ee97)
         }
     }
     private var tile:RoundedRectangle { RoundedRectangle(cornerRadius:6.5,style:.continuous) }
@@ -25,7 +25,7 @@ struct TerminalBadge:View {
                        startPoint:.top,endPoint:.bottom)
     }
     private var keycap:some View {
-        tile.fill(LinearGradient(colors:[Color(rgb:0x43484c),Color(rgb:0x303539),Color(rgb:0x202327)],
+        tile.fill(LinearGradient(colors:[Color(rgb:0x414548),Color(rgb:0x2c2f32),Color(rgb:0x212326)],
                                  startPoint:.top,endPoint:.bottom))
             .overlay { tile.strokeBorder(stroke,lineWidth:0.65) }
             .background(tile.fill(Color(rgb:0x0b0e11)).padding(-0.7).offset(y:0.3))
@@ -97,7 +97,7 @@ struct TerminalBadge:View {
             keycap
                 .overlay(tile.strokeBorder(tint.opacity(grip ? 0.44 : 0),lineWidth:0.75))
                 .shadow(color:.black.opacity(dragging ? 0.24 : 0),radius:2,y:1.5)
-            glyph.id(symbol)
+            glyph.scaleEffect(0.86).id(symbol)
                 .transition(reduced ? .identity : .scale(scale:0.84).combined(with:.opacity))
                 .shadow(color:.black.opacity(0.38),radius:0.35,y:0.6)
                 .opacity(grip ? 0 : 1)
@@ -116,7 +116,7 @@ struct TerminalBadge:View {
                     .offset(x:CGFloat(direction)*(grip || reduced ? (dragging ? 4.5 : 3.6) : 1))
                     .opacity(grip ? 1 : 0)
             }
-        }.frame(width:25,height:20)
+        }.frame(width:22,height:17)
             .opacity(active || grip ? 1 : 0.88)
             .offset(y:grip && !reduced ? -0.8 : 0)
             .scaleEffect(dragging && !reduced ? 1.055 : 1)

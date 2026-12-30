@@ -214,7 +214,7 @@ final class TerminalServer {
                       (3...4096).contains(w),(2...4096).contains(h) else { throw Failure("Invalid directory or terminal size.") }
                 let run = call.method == "run"
                 let studio = !run && q.studio == true
-                let args = run ? (q.args ?? []) : ["/bin/zsh",studio ? "-i" : "-l"]
+                let args = run ? (q.args ?? []) : ["/bin/zsh",q.usesBundledProfile ? "-i" : "-l"]
                 guard let first=args.first,first.hasPrefix("/"),args.allSatisfy({ !$0.utf8.contains(0) }) else { throw Failure("Use an absolute executable path.") }
                 let id = UUID.terminalID()
                 let info = TerminalBlock(id:id,session:session,window:partner?.info.window ?? .terminalID(),directory:dir,axis:partner == nil ? nil : axis,studio:studio)
@@ -223,14 +223,14 @@ final class TerminalServer {
                     "SHURONGO_CLI":Bundle.main.executableURL?.path ?? "",
                     "SHURONGO_SERVER":"unix://"+path,"SHURONGO_BLOCK":id.uuidString
                 ]
-                if studio {
+                if studio && q.usesBundledProfile {
                     guard let folder=Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
                         .deletingLastPathComponent().appendingPathComponent("Resources/Terminal/Studio"),
                         FileManager.default.isReadableFile(atPath:folder.appendingPathComponent(".zshrc").path)
                     else { throw Failure("Missing bundled Studio profile.") }
                     env["ZDOTDIR"] = folder.path
                     env["SHURONGO_PROMPT"] = q.compact == true ? "compact" : "studio"
-                    env["SHURONGO_SUGGEST"] = q.hints == false ? "off" : "on"
+                    env["SHURONGO_SUGGEST"] = TerminalRequest.hintMode(enabled:q.hints,recent:q.recentHints)
                 }
                 try pane.shell.start(args:args,directory:dir,cols:Int32(w),rows:Int32(h),environment:env,deliver:{ [weak self,weak pane] bytes,ack in
                     defer { ack() }

@@ -210,7 +210,16 @@ struct ReconnectControl:View {
     @EnvironmentObject var tabs:Tabs
     @ObservedObject var session:Session
     var body:some View {
-        if let path = session.lastLoginFolder {
+        if session.lostConnection {
+            RowAction("Reconnect to "+session.title+" in a new shell","arrow.clockwise",size:25) {
+                tabs.restart(session,focus:true)
+            }.foregroundStyle(Ink.mint)
+            if let path = session.lastLoginFolder {
+                RowAction("Reconnect in "+path.safeDisplay,"folder.badge.arrow.up",size:25) {
+                    tabs.restart(session,focus:true,reuseFolder:true)
+                }
+            }
+        } else if let path = session.lastLoginFolder {
             Menu {
                 Button("Reconnect normally") { tabs.restart(session,focus:true) }
                 Button("Reconnect in " + path.safeDisplay) { tabs.restart(session,focus:true,reuseFolder:true) }

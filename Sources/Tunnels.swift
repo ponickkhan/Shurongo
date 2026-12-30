@@ -216,8 +216,12 @@ struct TunnelGlyph: View {
     }
     var connected = false
     var body:some View {
-        WorkspaceGlyph(name:symbol,size:size*0.84,selected:connected)
+        let tile = RoundedRectangle(cornerRadius:size*0.31,style:.continuous)
+        WorkspaceGlyph(name:symbol,size:size*0.64,selected:connected)
             .frame(width:size,height:size)
+            .background(tile.fill(connected ? Ink.mint.opacity(0.10) : Ink.white.opacity(0.04)))
+            .overlay(tile.strokeBorder(connected ? Ink.mint.opacity(0.22) : Ink.line,lineWidth:0.65))
+            .accessibilityHidden(true)
     }
 }
 
@@ -414,7 +418,7 @@ struct TunnelRow:View {
                 Text(run.owner == nil || tunnel.keepRunning == true ? "Runs until stopped or Shurongo quits." : "Stops with its workspace.")
                     .font(.callout).foregroundStyle(Ink.quiet)
             }
-        }.padding(12).surface(8,color:Ink.field)
+        }.padding(12).background { WorkspaceSelection(radius:12) }
     }
     @ViewBuilder private var summary:some View {
         if card { compact }

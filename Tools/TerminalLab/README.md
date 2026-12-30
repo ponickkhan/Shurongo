@@ -60,3 +60,9 @@ The startup test interleaves 20 launches per configuration, using the same Studi
 The second test exercises the app’s Studio view, composition, Unicode, selection, accessibility queries, paste review, Compose and search. It runs the response workload above three times. A separate 40-sample measurement covers feeding one line and calling the Metal draw method. It does not wait for physical display scanout.
 
 Run **bash scripts/test-native.sh --capture both** on macOS 14.4 or newer for two local 2400 × 1520 sample captures. The capture targets only the temporary test window. Check the generated images in the build directory before updating the website. See [release checks](../../docs/Releasing.md) for the separate hands-on pass.
+
+### Studio release checks
+
+Run `bash scripts/test-native.sh --roundtrip --grid80` to match an 80-column, 24-row terminal. The check verifies the dimensions after each trial. Keep this separate from the idle and stress checks. Use `bash scripts/test-native.sh --soak` for 600,000 generated lines, six peak resident-memory samples and an interactive marker at the end. This is a bounded stress test. The peak includes the app, renderer and test harness. It does not establish multi-day stability.
+
+Run `python3 -IB Tests/StudioProfile.py Terminal/Studio` to exercise Studio without a completion index. The main test suite repeats the test against the packaged index. Both use a disposable profile and inspect the editor buffer before execution.

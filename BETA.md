@@ -1,22 +1,23 @@
-# Shurongo Beta 19
+# Shurongo Beta 20
 
-**0.1.1-beta.19** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.20** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 4:12 product tour](https://ponickkhan.github.io/Shurongo/#tour) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- **Studio is optional.** Press ⌥⌘T to open a native local zsh shell. ⌘T keeps your regular shell by default. A bundled completion index shortens startup on matching macOS shells. Suggestions adapt to your project. Press → to accept a hint.
-- **Terminal panes** share a lighter header and consistent spacing across local, Studio and SSH sessions. Studio opens with a one-line prompt by default. Choose **Two lines · Git** in Terminal settings to show the branch.
-- **Move a live terminal** by dragging its tab to a new position or outside the window. The shell stays connected.
-- **Select command output** with ⇧⌘O in Studio, then press ⌘C to copy. Use ⌥⌘↑ and ⌥⌘↓ to move between prompts.
-- **Find a command** with ⌘J. Compose matches partial names and abbreviations. You can save individual drafts for a project on this Mac. Saved drafts are plain text, so leave secrets out.
-- **Keep local work running** with Workspace → New Persistent Studio. Read the [access limits](docs/Persistent-Terminals.md) before trying this preview. Programs under your Mac account can read and control these sessions.
-- **Choose Carbon or Porcelain** and check active tunnels in the menu bar. Regular local and SSH sessions keep their existing shell configuration.
+- **Complete a command in Studio.** Press ⌥⌘T and try Tab after `git statu`, `docker compose lo` or `npm run `. Studio can read script names from a local package.json. It also suggests common commands for Kubernetes, Artisan, Go and Swift.
+- **Find a previous command.** Type a few letters in order and press Control-X, then Control-R. The built-in profile searches up to 500 recent commands in this shell. Control-G cancels the menu. Inline suggestions from recent history are off by default.
+- **Use your own zsh plugins.** Choose **My zsh** in Terminal Settings → Studio & SSH, then open a new Studio. Your login files control completion, history and the prompt.
+- **See how a command finished.** The built-in prompt shows elapsed time and exit status. In a live local Studio shell, Command-click a visible file path under the current directory to reveal it in Finder.
+- **Move a tab back into a window.** Drag a detached tab to the tab strip. Wider drop targets help keep the original split and keyboard focus together.
+- **Recover from an SSH interruption.** Start a new connection directly from the tab. If the server reported a folder, you can reconnect there with a known host key. No commands are replayed. A new shell cannot restore a terminated remote job.
 
 ## Try it in a terminal
 
-Open a terminal and press ⌘J. Type **pw**, select **pwd** and press Tab. Press Return to insert it and check the destination before running it. Choose **Remember in this tab** only for commands you want kept in memory until disconnect. Your SSH server still handles its own Tab completion and history. Keep secrets out of drafts and snippets.
+Open Studio with ⌥⌘T. Run `echo project-worker`, then type `prwkr` and press Control-X followed by Control-R. Review the recalled command before running it. Try the [13-second Studio walkthrough](https://ponickkhan.github.io/Shurongo/studio-demo.mp4).
+
+⌘T still opens your usual shell by default. SSH sessions use the server’s own completion and history. Press ⌘J for Compose. Saved drafts are plain text, so keep secrets out of drafts and snippets.
 
 ## Try it on a test server
 
@@ -48,7 +49,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 Save edits and finish transfers, then close sessions and stop tunnels. Choose **Shurongo → Check for Updates → Update Now** and select **Install & Restart** when ready.
 
-Homebrew users can check **About Shurongo** for Beta 19 (build 21). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
+Homebrew users can check **About Shurongo** for Beta 20 (build 22). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
 
 ## Install
 
@@ -58,23 +59,23 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.19-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.20-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.19-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.20-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.19/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.20/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
 ## Limits to check before using real data
 
-- Studio skips your personal zsh startup files. Automated composition, selection and accessibility checks passed on Apple silicon. VoiceOver navigation and multilingual keyboard input still need hands-on testing. Use your regular local shell if these features are essential to your workflow.
+- Built-in Studio skips personal zsh startup files. My zsh loads them and uses your own history settings. Automated composition, selection and accessibility checks passed on Apple silicon. VoiceOver navigation and multilingual keyboard input still need hands-on testing. Use your regular local shell if these features are essential to your workflow.
 - The macOS zsh line editor can show a joiner in an emoji as <code>&lt;200d&gt;</code> during editing. Check the command before running it.
 - Persistent shells are a local preview for disposable work. Closing a tab can leave the job running. End it explicitly before changing accounts or retiring a machine. Reattachment replays up to 1 MiB of output and may not reconstruct full-screen editors.
 - The live Monitor chart shows up to 60 readings. History keeps up to 30 days of recorded summaries on your Mac. Only processes visible to the SSH user across both samples are eligible. A brief snapshot cannot establish a sustained trend.

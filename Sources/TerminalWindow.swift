@@ -30,9 +30,14 @@ import SwiftUI
         // Hysteresis for overshoots when moving the first/last tab.
         !frame.insetBy(dx:-10,dy:-10).contains(point)
     }
+    static func returnZone(_ point:CGPoint,frame:CGRect) -> Bool {
+        frame.contains(point) && point.y >= frame.maxY-TabHitArea.height
+    }
     static func returnsHome(_ session:Session,at point:CGPoint) -> Bool {
-        guard let window=session.returnTab?.source?.window,window.isVisible else { return false }
-        return window.frame.contains(point) && point.y >= window.frame.maxY-TabHitArea.height
+        guard let origin=session.returnTab?.source,let window=origin.switcher?.active.window,
+              window.isVisible,!window.isMiniaturized,window.attachedSheet == nil,
+              origin.draftTarget == nil,origin.closingTerminal == nil else { return false }
+        return returnZone(point,frame:window.frame)
     }
     static func open(_ session:Session,from tabs:Tabs,at point:CGPoint?,using openWindow:OpenWindowAction) {
         guard let request=TerminalWindow(session,from:tabs,at:point) else { return }

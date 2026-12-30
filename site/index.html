@@ -113,6 +113,8 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 #caption{color:var(--muted);font-size:17px;text-align:center;text-wrap:balance;max-width:720px;margin:0 auto 36px}
 .gallery-view{width:min(100%,900px);margin:auto;aspect-ratio:30/19;display:grid;place-items:center}
 .gallery-view .app-window{width:100%}
+.studio-action{margin:18px auto 0;text-align:center;font-size:15px}
+.gallery-view:not(:has([data-shot=studio])) + .studio-action{visibility:hidden}
 .gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:95%}
 .gallery-view .app-window:has([data-shot=security]){width:85%}
 .dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}
@@ -235,7 +237,7 @@ body:has(dialog[open]){overflow:hidden}
 <h1 id="title">SSH for you <em>and your agents.</em></h1>
 <p>Open a project on your Mac with its SSH sessions, files and tunnels. Decide what Claude Code or Codex can do on each server.</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 </div>
 <small>Free and open source · macOS 14+</small>
 </div>
@@ -271,7 +273,7 @@ body:has(dialog[open]){overflow:hidden}
 <div class="wrap showcase">
 <h2 class="center" id="workspace-title">One workspace per project.</h2>
 <div class="features" role="group" aria-label="Explore the workspace">
-<button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows invoice delivery logs, the current Git branch and an inline git status suggestion." data-description="Press ⌥⌘T for Studio, an optional local shell with project suggestions. Select just the last command’s output with ⇧⌘O.">Studio</button>
+<button data-feature="studio" aria-pressed="true" aria-controls="preview" data-frame="app-window" data-alt="Studio shows three log files with worker.log selected in the completion menu." data-description="Open Studio with ⌥⌘T. Complete a file path with Tab, recall a command with a few letters, or use your own zsh plugins.">Studio</button>
 <button data-feature="follow" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Split SSH panes and six matches for job-8472 across three sessions, ending with Invoice sent." data-description="Drag live tabs to reorder them or move one into its own window. Select a job ID and press ⇧⌘L to follow it across sessions.">Terminals</button>
 <button data-feature="compose" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Compose suggests tail -f worker.log for the SSH session on worker-01." data-description="Press ⌘J to type locally over SSH. Tab completes a suggestion. Return inserts it at the prompt for review.">Compose</button>
 <button data-feature="snippets" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="Command preview with a service name, line count and target server." data-description="Press ⌘K to find a saved command. Preview the values and destination before you run it.">Snippets</button>
@@ -283,19 +285,20 @@ body:has(dialog[open]){overflow:hidden}
 <button data-feature="security" aria-pressed="false" aria-controls="preview" data-frame="app-window" data-alt="Security Watch checks failed sign-ins, accounts and SSH keys on the queue worker." data-description="Watch for failed sign-ins and changes to accounts or SSH keys. Set up Always On to keep checking while your Mac sleeps.">Security</button>
 <button data-feature="recovered" aria-pressed="false" aria-controls="preview" data-frame="dialog-shot" data-alt="An independent observer reports that the website recovered after two failed checks." data-description="Check a website or API from a second server. Get outage and recovery alerts through Telegram, ntfy or webhooks.">Alerts</button>
 </div>
-<p id="caption" aria-live="polite">Press ⌥⌘T for Studio, an optional local shell with project suggestions. Select just the last command’s output with ⇧⌘O.</p>
-<div class="gallery-view"><a class="app-window" data-zoom href="studio.png"><img id="preview" data-shot="studio" src="studio.png" width="2400" height="1520" loading="lazy" alt="Studio shows invoice delivery logs, the current Git branch and an inline git status suggestion."></a></div>
+<p id="caption" aria-live="polite">Open Studio with ⌥⌘T. Complete a file path with Tab, recall a command with a few letters, or use your own zsh plugins.</p>
+<div class="gallery-view"><a class="app-window" data-zoom href="studio.png"><img id="preview" data-shot="studio" src="studio.png" width="2400" height="1520" loading="lazy" alt="Studio shows three log files with worker.log selected in the completion menu."></a></div>
+<div class="studio-action"><a data-studio-film class="text-link" href="studio-demo.mp4">Watch Studio complete and recall a command · 0:13</a></div>
 </div>
 </section>
 <section class="wrap showcase" id="install" aria-labelledby="install-title">
 <h2 id="install-title">Get Shurongo for Mac.</h2>
-<p>Beta 19 · macOS 14 or later · Apple silicon and Intel</p>
+<p>Beta 20 · macOS 14 or later · Apple silicon and Intel</p>
 <div class="actions">
-<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
+<a class="download" href="https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3"/></svg>Download for Mac</a>
 <a class="glass" id="brew" href="install.html#brew">Install with Homebrew</a>
 </div>
 <small id="safety">Ad hoc signed · Not notarized by Apple · <a class="text-link" href="install.html#safety">First launch guide</a></small>
-<div class="install-options"><a class="more" href="install.html#dmg">ZIP and checksums</a><a class="more" href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.19">Release notes ↗</a></div>
+<div class="install-options"><a class="more" href="install.html#dmg">ZIP and checksums</a><a class="more" href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.20">Release notes ↗</a></div>
 </section>
 </main>
 <footer class="wrap"><span>Shurongo for macOS</span><a href="agents.html">Agents guide</a><a href="install.html">Installation</a><a href="privacy.html">Privacy</a><a href="story.html">Story</a><a href="https://github.com/ponickkhan/Shurongo/blob/main/docs/Guide.md">Docs ↗</a><a href="https://github.com/ponickkhan/Shurongo">GitHub ↗</a></footer>
@@ -385,6 +388,7 @@ function appearance() {
   root.dataset.theme = preference === 'auto' ? (system.matches ? 'dark' : 'light') : preference;
   controls.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.mode === preference)));
   document.querySelectorAll('[data-shot]').forEach(image => paint(image));
+  document.querySelectorAll('[data-studio-film]').forEach(link => link.href = asset('studio-demo','mp4'));
   document.querySelectorAll('[data-film]').forEach(link => link.href = asset('tour','mp4'));
 }
 controls.forEach(b => b.addEventListener('click',() => {
@@ -411,19 +415,22 @@ document.querySelectorAll('[data-zoom]').forEach(link => link.addEventListener('
   description.textContent = enlarged.alt;
   modal.showModal();
 }));
-document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click',event => {
+document.querySelectorAll('[data-film],[data-studio-film]').forEach(link => link.addEventListener('click',event => {
   if (event.metaKey || event.ctrlKey || !modal?.showModal) return;
   event.preventDefault();
-  video.poster = asset('poster','png');
+  const studio = link.hasAttribute('data-studio-film');
+  video.poster = asset(studio ? 'studio-demo' : 'poster','png');
+  video.querySelector('track').setAttribute('src',studio ? 'studio-demo.en.vtt' : 'tour.en.vtt');
+  video.setAttribute('aria-label',studio ? 'Studio path completion and fuzzy history' : 'Captioned project workflow with sample data');
   video.src = link.href;
   video.hidden = false;
   enlarged.hidden = true;
-  description.textContent = 'Shurongo for Mac · 4:12 · Sample project · English captions';
+  description.textContent = studio ? 'Studio · 0:13 · Silent walkthrough with keyboard shortcuts' : 'Shurongo for Mac · 4:12 · Sample project · English captions';
   modal.showModal();
   video.play().catch(() => {});
 }));
 video?.addEventListener('error',() => {
-  if (!video.hidden) description.textContent = 'Video unavailable. Open the transcript below the film.';
+  if (!video.hidden) description.textContent = 'Video unavailable. Close this window and try again.';
 });
 modal?.querySelector('.close').addEventListener('click',() => modal.close());
 modal?.addEventListener('click',event => { if (event.target === modal) modal.close(); });

@@ -2,7 +2,7 @@
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>A native SSH client for macOS with project permissions for Claude Code and Codex, SFTP, Amazon S3 and port forwarding.</strong></p>
 <p align="center">Free · <a href="LICENSE">MIT</a> · macOS 14+ · Apple silicon and Intel · No account required</p>
-<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.19">Beta 19 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">4:12 product tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.20">Beta 20 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">4:12 product tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
 
 Open a project to see its SSH sessions, folders and tunnels together. Select a job ID in one terminal and press **⇧⌘L** to follow it across the others. Search stays on your Mac.
 
@@ -11,11 +11,11 @@ Open a project to see its SSH sessions, folders and tunnels together. Select a j
   <img src="site/overview.png" alt="Invoice service workspace with SSH sessions, file locations and a database tunnel">
 </picture>
 
-**New in [Beta 19](BETA.md)** · Open native Studio with **⌥⌘T**. Drag tabs to reorder or move a running shell into its own window. Use **⇧⌘O** to select the last command’s output.
+**New in [Beta 20](BETA.md)** · Open Studio with **⌥⌘T**, complete project commands with **Tab** and recall a command with **Control-X**, then **Control-R**. Choose your own zsh plugins, drag tabs back into place and reconnect interrupted SSH sessions. [Watch Studio in 13 seconds](https://ponickkhan.github.io/Shurongo/studio-demo.mp4).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/studio-light.png">
-  <img src="site/studio.png" alt="Studio showing a successful invoice retry and an inline Git suggestion">
+  <img src="site/studio.png" alt="Studio completing worker.log from three files in a sample folder">
 </picture>
 
 Try [persistent terminals](docs/Persistent-Terminals.md) with disposable local work. A detached shell keeps running after the app quits. Programs running as your Mac user can read and control those sessions.
@@ -37,7 +37,7 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-Prefer a direct download? Drag Shurongo from the [Beta 19 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.19/Shurongo-0.1.1-beta.19-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
+Prefer a direct download? Drag Shurongo from the [Beta 20 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open it once. If macOS can’t verify the developer and you trust the download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 

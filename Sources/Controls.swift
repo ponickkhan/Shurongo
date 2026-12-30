@@ -378,10 +378,7 @@ struct TerminalStatus:View {
                 }.foregroundStyle(slate ? SlateTerminal.accent : Ink.mint)
             }
             if session.phase == .connected {
-                Button { tabs.compose(session) } label: {
-                    Image(systemName:"square.and.pencil").frame(width:23,height:26)
-                }.buttonStyle(.plain).accessibilityLabel("Compose a command")
-                    .help("Compose locally with completion and recent commands · ⌘J")
+                RowAction("Compose a command · ⌘J","square.and.pencil",size:25) { tabs.compose(session) }
             }
             zoomMenu
             if let host = session.host,session.phase == .connected {

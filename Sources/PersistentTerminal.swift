@@ -146,7 +146,9 @@ enum LocalTerminals {
                                       directory:session?.shellFolder ?? (session == nil ? newTabDirectory : nil),
                                       axis:stack ? "down" : "right",studio:session?.block?.studio ?? studio,
                                       compact:UserDefaults.standard.object(forKey:"compactPrompt") as? Bool != false,
-                                      hints:UserDefaults.standard.object(forKey:"terminalSuggestions") as? Bool)
+                                      hints:UserDefaults.standard.object(forKey:"terminalSuggestions") as? Bool,
+                                      recentHints:UserDefaults.standard.bool(forKey:"studioRecentHints"),
+                                      personalProfile:UserDefaults.standard.bool(forKey:"studioPersonalProfile"))
         Task { [weak self] in
             do {
                 guard let pane=try await LocalTerminals.call(request).blocks?.first,let self,self.isForeground else { return }

@@ -85,6 +85,8 @@ h3{font-size:21px;letter-spacing:-.025em;line-height:1.25}
 #caption{color:var(--muted);font-size:17px;text-align:center;text-wrap:balance;max-width:720px;margin:0 auto 36px}
 .gallery-view{width:min(100%,900px);margin:auto;aspect-ratio:30/19;display:grid;place-items:center}
 .gallery-view .app-window{width:100%}
+.studio-action{margin:18px auto 0;text-align:center;font-size:15px}
+.gallery-view:not(:has([data-shot=studio])) + .studio-action{visibility:hidden}
 .gallery-view .app-window:has([data-shot=monitor],[data-shot=history]){width:95%}
 .gallery-view .app-window:has([data-shot=security]){width:85%}
 .dialog-shot:has([data-shot=recovered]){width:min(50%,450px)}

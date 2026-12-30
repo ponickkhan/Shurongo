@@ -36,7 +36,47 @@ import SwiftTerm
     }
     func setTerminalTitle(source:SwiftTerm.TerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source:SwiftTerm.TerminalView,directory:String?) {}
-    func requestOpenLink(source:SwiftTerm.TerminalView,request:TerminalLinkRequest) {}
+    // Resolve visible filenames against the actual local shell, never a
+    // terminal-supplied working directory or a hidden hyperlink destination.
+    nonisolated static func localPath(_ text:String,in directory:String) -> URL? {
+        let parts=text.split(separator:":",omittingEmptySubsequences:false)
+        guard (1...3).contains(parts.count),let first=parts.first,!first.isEmpty,
+              parts.dropFirst().allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+              text.utf8.count <= 1024, text.safeDisplay == text,
+              !first.hasPrefix("~"),!first.hasPrefix("//"),!first.split(separator:"/").contains(".."),
+              !first.unicodeScalars.contains(where:{$0.properties.generalCategory == .format}) else { return nil }
+        let root = URL(fileURLWithPath:directory,isDirectory:true)
+        let url = URL(fileURLWithPath:String(first),isDirectory:false,relativeTo:root).absoluteURL
+        guard url.path.hasPrefix(directory == "/" ? "/" : directory+"/") else { return nil }
+        return url
+    }
+    nonisolated static func revealable(_ text:String,in folder:String) -> URL? {
+        guard let candidate=localPath(text,in:folder) else { return nil }
+        let root=URL(fileURLWithPath:folder).resolvingSymlinksInPath().path
+        let resolved=candidate.resolvingSymlinksInPath()
+        guard resolved.path.hasPrefix(root == "/" ? "/" : root+"/"),
+              let info=try? resolved.resourceValues(forKeys:[.isRegularFileKey,.volumeIsLocalKey]),
+              info.isRegularFile == true, info.volumeIsLocal == true else { return nil }
+        return resolved
+    }
+    override func resolveLocalLink(_ link:String,shellDirectory:URL?) -> TerminalLocalLinkResolution {
+        guard let session, session.host == nil,session.block == nil,session.phase == .connected,
+              let path=Self.localPath(link,in:session.shellFolder ?? session.directory) else { return .blocked }
+        return .file(path)
+    }
+    func requestOpenLink(source:SwiftTerm.TerminalView,request:TerminalLinkRequest) {
+        guard source === self,!request.isExplicit,let session,window?.isKeyWindow == true,
+              session.owner?.search.acceptsKeys(session) == true else { return }
+        let text = request.link
+        Task { [weak self,weak session] in
+            guard let session,let folder = await session.localLinkDirectory(),
+                  let url = await Task.detached(priority:.userInitiated,operation:{
+                      Self.revealable(text,in:folder)
+                  }).value, self?.window?.isKeyWindow == true,
+                  session.owner?.search.acceptsKeys(session) == true, session.phase == .connected else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
     func requestOpenLink(source:SwiftTerm.TerminalView,link:String,params:[String:String]) {}
     func rangeChanged(source:SwiftTerm.TerminalView,startY:Int,endY:Int) {}
     func scrolled(source:SwiftTerm.TerminalView,position:Double) {
@@ -68,12 +108,24 @@ import SwiftTerm
     }
     // Protocol responses travel separately from user input. Never forward
     // arbitrary callback payloads or respond to queries replayed from history.
+    nonisolated static func isStatusReply(_ data:ArraySlice<UInt8>) -> Bool {
+        guard (3..<256).contains(data.count), data.starts(with:[27,91]),
+              let last = data.last, last == 99 || last == 110 || last == 82 else { return false }
+        return data.dropFirst(2).dropLast().allSatisfy {
+            (48...57).contains($0) || $0 == 59 || $0 == 62 || $0 == 63
+        }
+    }
     nonisolated override func send(source:Terminal,data:ArraySlice<UInt8>) {
-        guard Thread.current.threadDictionary["studio-replay"] == nil, data.count < 256,
-              let text=String(bytes:data,encoding:.utf8),
-              text.range(of:#"^\x1b\[[?>0-9;]*[cnR]\z"#,options:.regularExpression) != nil else { return }
-        Task { @MainActor [weak self] in
-            self?.session?.receiveInput(text,paste:false,reply:true,bracketed:false,unsafe:false)
+        guard Thread.current.threadDictionary["studio-replay"] == nil,Self.isStatusReply(data) else { return }
+        let text=String(decoding:data,as:UTF8.self)
+        // feed() on the main thread already owns this turn of the run loop.
+        // The actual write remains off-thread on the ordered PTY queue.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { session?.receiveInput(text,paste:false,reply:true,bracketed:false,unsafe:false) }
+        } else {
+            Task { @MainActor [weak self] in
+                self?.session?.receiveInput(text,paste:false,reply:true,bracketed:false,unsafe:false)
+            }
         }
     }
     func render(_ data:Data,replay:Bool = false) {

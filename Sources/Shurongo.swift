@@ -129,15 +129,19 @@ struct Connect: View {
 }
 
 struct SidebarStyle: ButtonStyle {
+    var radius:CGFloat = 7
     func makeBody(configuration: Configuration) -> some View {
-        SidebarRow(configuration:configuration)
+        SidebarRow(configuration:configuration,radius:radius)
     }
     struct SidebarRow: View {
         let configuration: ButtonStyle.Configuration
+        let radius:CGFloat
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hover = false
         var body: some View {
-            configuration.label.background(RoundedRectangle(cornerRadius:7).fill(Ink.white.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0)))
+            configuration.label.background(RoundedRectangle(cornerRadius:radius,style:.continuous).fill(Ink.white.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0)))
+                .scaleEffect(!reduceMotion && configuration.isPressed ? 0.985 : 1)
+                .animation(reduceMotion ? nil : .smooth(duration:0.13),value:configuration.isPressed)
                 .onHover { inside in withAnimation(reduceMotion ? nil : .easeOut(duration:0.10)) { hover = inside } }
         }
     }

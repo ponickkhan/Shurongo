@@ -151,7 +151,13 @@ private final class TerminalWebView: WKWebView {
             let folder = await shell.currentDirectory()
             guard !Task.isCancelled,phase == .connected else { return }
             let changed = shellFolder != folder
-            if changed { shellFolder = folder; if shellBranch != nil { shellBranch = nil } }
+            if changed {
+                shellFolder = folder
+                if shellBranch != nil { shellBranch = nil }
+                #if canImport(SwiftTerm)
+                native?.invalidateLocalLinkResolution()
+                #endif
+            }
             let selected = owner?.search.selectedPane === self
             if let folder, selected, changed || lastCommand != commandGeneration || Date() >= nextGitCheck {
                 lastCommand = commandGeneration
@@ -175,6 +181,14 @@ private final class TerminalWebView: WKWebView {
     @Published private(set) var block:TerminalBlock?
     private var attachment:TerminalAttachment?
     private let shell = Shell()
+    func localLinkDirectory() async -> String? {
+        guard host == nil,block == nil,studio,phase == .connected else { return nil }
+        return await shell.currentDirectory()
+    }
+    private(set) var lostConnection = false
+    static func lostSSH(_ status:Int32,connected:Bool,requested:Bool,rendererFailed:Bool) -> Bool {
+        connected && !requested && !rendererFailed && status == (255 << 8)
+    }
     func claimViewport() {
         guard let attachment,let grid,surface.window?.isKeyWindow == true,
               owner?.search.acceptsKeys(self) == true else { return }
@@ -230,7 +244,10 @@ private final class TerminalWebView: WKWebView {
         didSet { if owner?.projectID != nil || owner?.palette == true { owner?.objectWillChange.send() } }
     }
     var closed:Bool { phase.ended }
-    var label:String { host == nil && phase == .connected ? "Local" : phase.rawValue }
+    var label:String {
+        if lostConnection { return "SSH interrupted" }
+        return host == nil && phase == .connected ? "Local" : phase.rawValue
+    }
     private var terminalError = false
     private var grid: (cols:Int32,rows:Int32)?
 
@@ -268,14 +285,16 @@ private final class TerminalWebView: WKWebView {
             launch.insert(contentsOf:probe?.options ?? [],at:1)
             launch.insert(contentsOf:login.options,at:1)
             args = launch
-        } else if useStudio {
+        } else if useStudio && !UserDefaults.standard.bool(forKey:"studioPersonalProfile") {
             guard let resources = Bundle.main.resourceURL else { throw Failure("Missing Studio profile.") }
             let folder = resources.appendingPathComponent("Terminal/Studio")
             guard fm.isReadableFile(atPath:folder.appendingPathComponent(".zshrc").path) else { throw Failure("Missing Studio profile.") }
             let prefs = UserDefaults.standard
             shellEnvironment = ["ZDOTDIR":folder.path,
                                 "SHURONGO_PROMPT":prefs.object(forKey:"compactPrompt") as? Bool != false ? "compact" : "studio",
-                                "SHURONGO_SUGGEST":prefs.object(forKey:"terminalSuggestions") as? Bool == false ? "off" : "on"]
+                                "SHURONGO_SUGGEST":TerminalRequest.hintMode(
+                                    enabled:prefs.object(forKey:"terminalSuggestions") as? Bool,
+                                    recent:prefs.bool(forKey:"studioRecentHints"))]
             args = ["/bin/zsh","-i"]
         } else { args = ["/bin/zsh","-l"] }
         directory = path ?? fm.homeDirectoryForCurrentUser.path
@@ -340,6 +359,8 @@ private final class TerminalWebView: WKWebView {
         probe = nil
         let connecting = phase == .connecting
         let requested = phase == .disconnecting
+        lostConnection = host != nil && Self.lostSSH(status,connected:phase == .connected,
+            requested:requested,rendererFailed:terminalError)
         phase = terminalError || (!requested && (status != 0 || phase == .connecting)) ? .failed : .disconnected
         if let host {
             if phase == .failed {
@@ -356,6 +377,10 @@ private final class TerminalWebView: WKWebView {
         }
         if !usesNative { web.configuration.userContentController.removeScriptMessageHandler(forName:"pty") }
         if !requested && phase == .disconnected { owner?.close(self); return }
+        if lostConnection {
+            display(Data("\r\n[SSH exited with status 255. Reconnect to start a fresh shell. No commands will be replayed.]\r\n".utf8))
+            return
+        }
         display(Data((phase == .failed ? "\r\n[Connection ended with an error. Check the message above.]\r\n" : "\r\n[Session ended]\r\n").utf8))
     }
 

@@ -75,6 +75,33 @@ with tempfile.TemporaryDirectory(prefix="st.",dir="/private/tmp") as home:
         cli("end",studio_id)
         until(lambda:not query("ls")["blocks"])
         print("PASS persistent Studio isolation, input and history on attach",flush=True)
+        # Accept a harmless prefix without evaluating any inferred shell syntax.
+        # A leading space must keep an entry out of the suggestion candidates.
+        for settings,expected in [({}, "prior"), ({"recentHints":True}, "prior-result"),
+                                  ({"recentHints":True,"hints":False}, "prior")]:
+            with connect() as conn:
+                params = dict(studio=True,directory=home,**settings)
+                put(conn,1,json.dumps({"jsonrpc":"2.0","method":"new","id":8,"params":params}).encode())
+                sid = read(conn)[1]["result"]["blocks"][0]["id"]
+            cli("send",sid,"print -r -- prior-result\r print -r -- prior-hidden\r")
+            until(lambda:"prior-hidden" in query("capture",sid)["text"].splitlines())
+            cli("send",sid,"print -r -- prior\x1b[C\x01print -r -- accepted:\r")
+            until(lambda:("accepted:print -r -- "+expected) in query("capture",sid)["text"].splitlines())
+            cli("end",sid)
+            until(lambda:not query("ls")["blocks"])
+        assert not Path(home,".zsh_history").exists()
+        print("PASS private session hints, master switch and leading-space exclusion",flush=True)
+        # Opt in only for this block. Its local login profile must run while
+        # keeping the native Studio renderer flag for reattachment.
+        with connect() as conn:
+            params = dict(studio=True,directory=home,personalProfile=True)
+            put(conn,1,json.dumps({"jsonrpc":"2.0","method":"new","id":9,"params":params}).encode())
+            personal=read(conn)[1]["result"]["blocks"][0]
+        assert personal["studio"] is True
+        until(lambda:"sample>" in query("capture",personal["id"])["text"])
+        cli("end",personal["id"])
+        until(lambda:not query("ls")["blocks"])
+        print("PASS personal Studio loads the disposable login profile only on request",flush=True)
         events=stream("events")
         pane=query("new")["blocks"][0]
         key=pane["id"]

@@ -84,6 +84,21 @@ enum Ink {
     static var line:Color { white.opacity(Appearance.shared.theme.isLight ? 0.12 : 0.10) }
 }
 
+// Shared selection surface for the tab track, sidebar and tunnel details.
+struct WorkspaceSelection:View {
+    var radius:CGFloat = 16
+    var lifted = false
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body:some View {
+        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+        let light = Appearance.shared.theme.isLight
+        let fill = light ? Ink.panel : Ink.carbon ? Color(rgb:0x2b2f32) : Ink.highlight
+        shape.fill(fill)
+            .overlay(shape.strokeBorder(Ink.white.opacity(contrast == .increased ? 0.5 : lifted ? 0.28 : 0.12),lineWidth:0.75))
+            .shadow(color:.black.opacity(lifted ? 0.24 : light ? 0.08 : 0.13),radius:lifted ? 4 : 1,y:lifted ? 2 : 1)
+    }
+}
+
 // Keep the selector legible in inactive windows and align it with sidebar Search.
 struct WorkspacePickerStyle:ButtonStyle {
     var open:Bool
@@ -411,20 +426,8 @@ struct SiteRail:View {
                     }
                 }
             }.padding(.horizontal,11).frame(height:Ink.carbon ? 31 : 35).contentShape(Rectangle())
-        }.buttonStyle(SidebarStyle()).foregroundStyle(on ? Ink.mint : Ink.white.opacity(0.87))
-            .background {
-                let shape = RoundedRectangle(cornerRadius:Ink.carbon ? 6 : 9,style:.continuous)
-                if Ink.carbon {
-                    shape.fill(on ? Ink.subtle : .clear)
-                        .overlay(alignment:.leading) {
-                            if on { Capsule().fill(Ink.accent).frame(width:2,height:15) }
-                        }
-                } else {
-                    shape.fill(on ? (Ink.porcelain ? Ink.panel : Ink.highlight) : .clear)
-                        .overlay(shape.strokeBorder(on ? Ink.line : .clear,lineWidth:0.6))
-                        .shadow(color:.black.opacity(Ink.porcelain && on ? 0.065 : 0),radius:2,y:1)
-                }
-            }
+        }.buttonStyle(SidebarStyle(radius:16)).foregroundStyle(on ? Ink.white : Ink.white.opacity(0.87))
+            .background { if on { WorkspaceSelection() } }
             .accessibilityAddTraits(on ? .isSelected : [])
             .help(hint)
     }

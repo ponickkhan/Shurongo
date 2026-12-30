@@ -33,7 +33,7 @@ struct TerminalJob:Equatable {
 
 final class Shell {
     private var master: FileHandle?
-    private let queue = DispatchQueue(label:"shurongo.input")
+    private let queue = DispatchQueue(label:"shurongo.input",qos:.userInitiated)
     private var process:Child?
 
     // One token owns exactly one successful wait. The renderer can acknowledge

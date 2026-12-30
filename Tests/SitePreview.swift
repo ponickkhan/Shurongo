@@ -63,7 +63,7 @@ func verifyPaint(_ width:Int,_ theme:String) {
 }
 // Check the actual poster files and the Retina menu and terminal captures before testing their links.
 for suffix in ["", "-light"] {
-    for (name, width, height) in [("poster",1920,1080), ("menu",788,448), ("follow",2720,1368)] {
+    for (name, width, height) in [("poster",1920,1080), ("studio-demo",1920,1080), ("studio",2400,1520), ("menu",788,448), ("follow",2720,1368)] {
         let path = dir.appendingPathComponent(name+suffix+".png")
         let image = try NSBitmapImageRep(data:Data(contentsOf:path))
         check(image?.pixelsWide == width && image?.pixelsHigh == height, "unexpected dimensions for "+path.lastPathComponent)
@@ -107,6 +107,12 @@ for mode in ["dark","light"] {
     }
     expect("document.querySelectorAll('.intro a').length===1 && document.querySelector('.intro a.download') && document.querySelectorAll('[data-film]').length===1 && document.querySelector('#tour [data-film] .play')","single download action and video poster")
     expect("document.querySelector('#install a[href=\"install.html#safety\"]')?.offsetWidth>0","first launch guide")
+    _ = js("document.querySelector('[data-feature=studio]').click()")
+    expect("preview.dataset.shot==='studio' && getComputedStyle(document.querySelector('[data-studio-film]')).visibility==='visible'","show Studio film")
+    _ = js("document.querySelector('[data-studio-film]').click()")
+    expect("modal.open && !video.hidden && video.poster.endsWith('studio-demo\(suffix).png') && video.src.endsWith('studio-demo\(suffix).mp4') && video.querySelector('track').getAttribute('src')==='studio-demo.en.vtt'","Studio preview "+mode)
+    _ = js("modal.close()")
+    expect("!modal.open && video.paused","pause Studio preview")
     _ = js("document.querySelector('#tour .play').click()")
     expect("video.querySelector('track[kind=captions][srclang=en]')?.getAttribute('src')==='tour.en.vtt'","English captions "+mode)
     expect("modal.open && !video.hidden && video.controls && !video.muted && video.poster.endsWith('poster\(suffix).png') && video.src.endsWith('tour\(suffix).mp4')","tour "+mode)
@@ -128,7 +134,9 @@ print("PASS static install link and embedded screenshot")
 
 for name in ["agents","tour","privacy","story","install"] {
     let guide = dir.appendingPathComponent(name+".html")
-    page.mainFrame.loadHTMLString(try String(contentsOf:guide,encoding:.utf8),baseURL:guide)
+    let content = try String(contentsOf:guide,encoding:.utf8)
+    let instrumented = content.replacingOccurrences(of:"<head>",with:"<head><script>window.guideErrors=[];window.addEventListener('error',e=>window.guideErrors.push(e.message))</script>")
+    page.mainFrame.loadHTMLString(instrumented,baseURL:guide)
     expect("document.readyState==='complete' && typeof paint==='function' && document.querySelector('.article h1')?.offsetWidth>0","guide "+name)
     if name == "tour" {
         for mode in ["light", "dark"] {
@@ -144,5 +152,6 @@ for name in ["agents","tour","privacy","story","install"] {
         }
         expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && Array.from(document.querySelectorAll('img[src]')).every(i=>i.naturalWidth>0)","guide "+name+" at \(width)")
     }
+    check(js("String(window.guideErrors?.length)") == "0","script errors on "+name+" "+js("JSON.stringify(window.guideErrors)"))
 }
-print("PASS mobile and desktop guides")
+print("PASS mobile and desktop guides without script errors")
