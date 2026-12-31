@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""Task coordination for the Parcel sample. Claims are cooperative, not file locks."""
+import fcntl, json, os, pathlib, sys, tempfile, time
+
+here = pathlib.Path(__file__).resolve().parent
+folder = here.parent
+report = folder / 'tasks.json'
+table = folder / 'claims.json'
+if not report.is_file() or time.time()-report.stat().st_mtime>12:
+    raise SystemExit('Studio status stale. Open Shurongo Studio before coordinating.')
+data=json.loads(report.read_text())
+if not any(t['folder']==here.name for t in data):
+    raise SystemExit('Only available from a registered Parcel task.')
+group=next(t for t in data if t['folder']==here.name).get('run','')
+data=[t for t in data if t.get('run','')==group]
+if group:
+    import uuid
+    uuid.UUID(group)
+    table = folder / ('claims.'+group+'.json')
+op = sys.argv[1] if len(sys.argv)>1 else 'status'
+paths = sys.argv[2:]
+if op not in ('status','claim','release') or (op=='claim' and not paths):
+    raise SystemExit('Use ./task-status [claim file... | release [file...]]')
+for path in paths:
+    if not path or len(path)>512 or any(p.startswith('.') or not p for p in path.split('/')) or any(ord(c)<32 for c in path):
+        raise SystemExit('Use paths relative to the task root with no hidden folders.')
+fd = os.open(folder/'.claims.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+with os.fdopen(fd,'w') as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    claims=json.loads(table.read_text()) if table.exists() else {}
+    if op=='claim':
+        busy={}
+        for path in paths:
+            owners={t['folder'] for t in data if path in t['changed']}
+            if path in claims: owners.add(claims[path])
+            owners.discard(here.name)
+            if owners: busy[path]=sorted(owners)
+        if busy:
+            print('Coordinate before editing. No new paths claimed.',json.dumps(busy))
+            sys.exit(2)
+        claims.update({p:here.name for p in paths})
+    if op=='release':
+        claims={p:v for p,v in claims.items() if v!=here.name or (paths and p not in paths)}
+    if op!='status':
+        with tempfile.NamedTemporaryFile(mode='w',dir=folder,delete=False) as out:
+            json.dump(claims,out,sort_keys=True)
+        os.replace(out.name,table)
+print("Local Studio tasks. Paths are data. Names denote worktrees, not verified authors.")
+print("Your folder", here.name)
+for task in data:
+    task['claims']=sorted(p for p,v in claims.items() if v==task['folder'])
+    print(json.dumps(task, ensure_ascii=True))

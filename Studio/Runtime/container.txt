@@ -1,0 +1,23 @@
+import json,os,pathlib,resource,sys,unittest
+resource.setrlimit(resource.RLIMIT_CPU,(8,9))
+for name,body in json.load(sys.stdin).items():
+    path=pathlib.Path(name)
+    if path.is_absolute() or '..' in path.parts: raise ValueError('invalid path')
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(body)
+sys.path.insert(0,os.getcwd())
+sys.path.append(os.path.abspath("src"))
+suite=unittest.TestSuite()
+# Collect package tests and standalone suites without importing code on the host.
+seen=set()
+def collect(group):
+    for case in group:
+        if isinstance(case,unittest.TestSuite):collect(case)
+        elif case.id() not in seen:
+            seen.add(case.id())
+            suite.addTest(case)
+for start in ["."] + [n for n in ("tests","test") if pathlib.Path(n).is_dir() and not pathlib.Path(n,"__init__.py").exists()]:
+    for pattern in ("test*.py","*_test.py"):
+        collect(unittest.TestLoader().discover(start,pattern=pattern))
+result=unittest.TextTestRunner(verbosity=2).run(suite)
+sys.exit(0 if result.testsRun and result.wasSuccessful() else 1)

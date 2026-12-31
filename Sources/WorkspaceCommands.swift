@@ -1,3 +1,6 @@
+#if SHURONGO_STUDIO
+import ShurongoStudio
+#endif
 import SwiftUI
 
 private struct WorkspaceKey:FocusedValueKey { typealias Value = Tabs }
@@ -78,6 +81,9 @@ struct WorkspaceCommands:Commands {
     @FocusedValue(\.shurongoWorkspace) private var workspace
     @Environment(\.openWindow) private var openWindow
     var body:some Commands {
+        #if SHURONGO_STUDIO
+        StudioShortcuts()
+        #endif
         CommandGroup(replacing:.appInfo) {
             Button("About Shurongo") { openWindow(id:"about") }
             Button("Check for Updates…") {
@@ -104,14 +110,18 @@ struct WorkspaceCommands:Commands {
             Button("New Project…") { workspace?.editingProject = Project(name:"") }.disabled(workspace == nil)
             Button("Save Layout as Project…") { workspace?.saveProject = true }.disabled(workspace == nil)
             Button("New Local Shell") { workspace?.newLocalTab() }
-                .keyboardShortcut("t").disabled(workspace == nil)
+                .keyboardShortcut(workspace?.selected == "Studio" ? nil:KeyboardShortcut("t")).disabled(workspace == nil)
+            #if SHURONGO_STUDIO
+            Button("Open Studio Workspace"){workspace?.selected="Studio"}
+                .keyboardShortcut("o",modifiers:[.option,.command]).disabled(workspace == nil)
+            #endif
             Button("New Studio Shell") { workspace?.newLocalTab(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)
             Button("New Persistent Studio…") { workspace?.confirmPersistentStudio() }.disabled(workspace == nil)
             Divider()
             ForEach(Array(Tabs.destinations.enumerated()),id:\.offset) { index,title in
                 Button(title) { workspace?.selected = title }
-                    .keyboardShortcut(KeyEquivalent(Character(String(index+1))),modifiers:.command)
+                    .keyboardShortcut(workspace?.selected == "Studio" ? nil:KeyboardShortcut(KeyEquivalent(Character(String(index+1)))))
                     .disabled(workspace == nil)
             }
             Divider()
@@ -196,15 +206,19 @@ struct QuickGuide:View {
     static let workspaces = NSMapTable<Tabs,Transfers>.weakToWeakObjects()
     private var systemAppearance:NSKeyValueObservation?
     func applicationDidFinishLaunching(_ notification:Notification) {
+        #if !STUDIO_PREVIEW
         TunnelMenu.shared.start()
         #if OLONGHON_WORKSPACE
         SecurityChannels.shared.resume()
         #endif
+        #endif
     }
     func applicationWillFinishLaunching(_ notification:Notification) {
+        #if !STUDIO_PREVIEW
         if Bundle.main.bundleURL.pathExtension == "app" {
             TunnelAlerts.shared.install { id in TunnelMenu.shared.show(id) }
         }
+        #endif
         // Observe the app, not a window whose color scheme the workspace can override.
         followSystemAppearance()
         systemAppearance = NSApp.observe(\.effectiveAppearance,options:[.new]) { [weak self] _,_ in
@@ -219,6 +233,10 @@ struct QuickGuide:View {
         followSystemAppearance()
     }
     func applicationWillTerminate(_ notification:Notification) {
+        #if SHURONGO_STUDIO
+        StudioWorkspace.stop()
+        #endif
+        #if !STUDIO_PREVIEW
         #if OLONGHON_WORKSPACE
         WorkspaceInvestigation.shared.revoke()
         SecurityBackground.shared.quit()
@@ -228,6 +246,7 @@ struct QuickGuide:View {
         ActivityLog.shared.flush()
         UpdateInstaller.shared.cancel()
         UpdateInstaller.shared.discard()
+        #endif
     }
     static var restartBlockers:[String] {
         let work = workspaces.keyEnumerator().allObjects.compactMap { $0 as? Tabs }
@@ -274,6 +293,9 @@ struct QuickGuide:View {
             alert.runModal()
             return .terminateCancel
         }
+        #if SHURONGO_STUDIO
+        guard StudioWorkspace.allowQuit() else {return .terminateCancel}
+        #endif
         guard DraftEditor.allowQuit() else { return .terminateCancel }
         if upgrading {
             do {

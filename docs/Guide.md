@@ -6,6 +6,10 @@ Open Shurongo from Applications. If macOS can’t verify the developer and you t
 
 This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS reports malware or damage, stop. [Apple’s first-launch guide](https://support.apple.com/en-us/102445) explains the alerts.
 
+## Studio workspace
+
+Choose **Studio** in the sidebar or press **⌥⌘O**. Press **⌘O** to open a local folder, try the Parcel sample or import a committed copy for agent tasks. **Edit here** saves directly to the original folder. Save drafts before quitting. [Studio guide](../Studio/README.md)
+
 ## Get started
 
 An empty workspace shows the guide once. Reopen it from **Help → Get Started** at any time. Add a test server or choose **Import from SSH config**. Import reads simple named Host entries with a literal HostName from the standard SSH config on this Mac. It offers drafts for review. It does not evaluate commands, follow includes or import private keys. Review the destination, user and port, especially if your normal SSH setup relies on other settings.

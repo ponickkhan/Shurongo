@@ -1,0 +1,1 @@
+{"name":"shurongo-web-index","private":true,"version":"1.0.0","dependencies":{"@babel/parser":"7.29.21","@lezer/python":"1.1.22","css-tree":"3.2.1","esbuild":"0.28.2","parse5":"7.3.0","php-parser":"3.7.0","prismjs":"1.30.0"}}

@@ -72,7 +72,7 @@ def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def fingerprint():
     h=hashlib.sha256()
     for name in Path('scripts/release-files.txt').read_text().splitlines():
-        if name.startswith(('Sources/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/share-helper','scripts/agent-helpers','scripts/dmg.sh','build.sh')):
+        if name.startswith(('Sources/','Studio/','Terminal/','Assets/','Tools/','ThirdParty/','scripts/','build.sh')):
             h.update(name.encode()); h.update(Path(name).read_bytes())
     # Include the public client configuration even though the plist isn't in Git.
     from scripts.firebase_config import configuration
@@ -108,7 +108,7 @@ run('python3','scripts/audit.py','--staged','.')
 require(dmg.name in Path('site/index.html').read_text(),'Update the release version in site/index.html.')
 for file in ['site/install.html','README.md','BETA.md']:
     require(filename in Path(file).read_text(),f'Update the release version in {file}.')
-for tool in ['gh','go','swift','ruby','codesign','lipo','curl']:
+for tool in ['gh','go','swift','ruby','codesign','lipo','curl','node','npm']:
     require(shutil.which(tool),'Missing '+tool)
 with tempfile.TemporaryDirectory() as work:
     tmp=Path(work)
@@ -121,7 +121,10 @@ with tempfile.TemporaryDirectory() as work:
         for theme in ['','-light']:
             media=pages/(shot+theme+('.mp4' if shot=='tour' else '.png'))
             require(media.is_file() and media.stat().st_size>0,'Missing site media '+media.name)
-    for media in ('studio-demo.mp4','studio-demo-light.mp4','studio-demo.en.vtt'):
+    for stem in ('studio-work','studio-split','studio-check','studio-poster'):
+        for suffix in ('','-light'):
+            require((pages/(stem+suffix+'.png')).is_file(),'Missing preview '+stem+suffix)
+    for media in ('studio-demo.mp4','studio-demo-light.mp4','studio-demo.en.vtt','studio-work.mp4','studio-work-light.mp4','studio-work.en.vtt'):
         require((pages/media).is_file() and (pages/media).stat().st_size>0,'Missing Studio walkthrough '+media)
     shutil.copyfile('Assets/Shurongo-Midnight.png',pages/'brand.png')
     (pages/'.nojekyll').touch()
@@ -148,10 +151,10 @@ with tempfile.TemporaryDirectory() as work:
     for name in ['style.css','install.js']:
         require((pages/name).read_text().strip() in html,'Refresh the inline copy of '+name)
     # The first screen must survive a missing or stale external screenshot.
-    hero='data-shot="overview" src="overview.png" data-light-src="overview-light.png"'
+    hero='data-shot="poster" src="poster.png" data-light-src="poster-light.png"'
     require(html.count(hero)==1,'Check the primary screenshot and its light variant.')
-    image=base64.b64encode((pages/'overview.png').read_bytes()).decode('ascii')
-    html=html.replace(hero,hero.replace('src="overview.png"',f'src="data:image/png;base64,{image}"'))
+    image=base64.b64encode((pages/'poster.png').read_bytes()).decode('ascii')
+    html=html.replace(hero,hero.replace('src="poster.png"',f'src="data:image/png;base64,{image}"'))
     (pages/'index.html').write_text(html)
     run('swift','Tests/SitePreview.swift',pages,label='Checking light and dark layouts')
     note('✓ Source audit, both themes, screenshots and download links')
@@ -195,7 +198,7 @@ with tempfile.TemporaryDirectory() as work:
     run('unzip','-q',archive,'-d',tmp/'build')
     app=tmp/'build/Shurongo.app'
     run('codesign','--verify','--deep','--strict',app)
-    for name in ['MacOS/Shurongo','MacOS/olonghon-mcp','MacOS/investigation-relay','Helpers/croc','Helpers/ShurongoUpdater']:
+    for name in ['MacOS/Shurongo','MacOS/olonghon-mcp','MacOS/investigation-relay','MacOS/studio-gate','MacOS/studio-index','MacOS/studio-runtime','Helpers/git','Helpers/git-remote-https','Helpers/shurongo','Helpers/croc','Helpers/ShurongoUpdater']:
         run('lipo',app/'Contents'/name,'-verify_arch','arm64','x86_64')
     run('python3','-I','Tests/ProjectTools.py',app,label='Testing bundled MCP tool permissions')
     run('bash','scripts/share-helper-check.sh',app/'Contents/Helpers/croc','arm64','x86_64')
@@ -203,14 +206,19 @@ with tempfile.TemporaryDirectory() as work:
     require(info['ShurongoReleaseTag']==tag and info['ShurongoUpdateKey']==key,'Unexpected app version or update key.')
     require(info.get('ShurongoFirebaseUsage',False)==(os.getenv('SHURONGO_FIREBASE_USAGE')=='1') and
             info.get('ShurongoUsageURL','')==os.getenv('SHURONGO_USAGE_URL',''),'Review reporting configuration before signing.')
-    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18','v0.1.1-beta.19','v0.1.1-beta.20'):
+    if tag in ('v0.1.1-beta.16','v0.1.1-beta.17','v0.1.1-beta.18','v0.1.1-beta.19','v0.1.1-beta.20','v0.1.1-beta.21'):
         require(info.get('ShurongoFirebaseUsage') is True and info.get('ShurongoProject')=='shurongo-93831'
                 and 'ShurongoUsageURL' not in info,'This beta expects the Shurongo Firebase pilot configuration.')
     run('python3',root/'Tests/ShareRelay.py',cwd=tmp,label='Testing two simultaneous transfers')
     note('✓ Both architectures, updater and local file sharing')
-    note(style('Keychain · Choose Allow for ShurongoReleaseSigner this time only.','1'))
-    note('Always Allow adds a trusted app and stops publication.')
-    signer('sign',tag,archive,key)
+    # A run interrupted after signing can resume without requesting key access twice.
+    # Always check the access policy and verify the signature over this tag and ZIP.
+    if Path(str(archive)+'.sig').is_file():
+        note('Checking the existing update signature against this exact build')
+    else:
+        note(style('Keychain · Choose Allow for ShurongoReleaseSigner this time only.','1'))
+        note('Always Allow adds a trusted app and stops publication.')
+        signer('sign',tag,archive,key)
     signer('check-access')
     run('swift','Tools/VerifyUpdate.swift',tag,archive,key,label='Verifying the signed ZIP')
     # Validate the app's own version and build before publishing any artifacts.
@@ -231,7 +239,7 @@ with tempfile.TemporaryDirectory() as work:
     require(not git('status','--porcelain') and git('rev-parse','HEAD')==commit,'Source changed during build.')
     step(4,'Publish the GitHub release and verify downloads')
     notes=Path('BETA.md').read_text()
-    for path in ['docs/Guide.md','docs/Persistent-Terminals.md','docs/ProjectTools.md','docs/Beta9-Projects.md','SECURITY.md']:
+    for path in ['Studio/README.md','docs/Guide.md','docs/Persistent-Terminals.md','docs/ProjectTools.md','docs/Beta9-Projects.md','SECURITY.md']:
         notes=notes.replace(']('+path+')',f']({base}/blob/{tag}/{path})')
     (tmp/'notes').write_text(notes)
     if not git('tag','--list',tag): run('git','tag',tag,commit)

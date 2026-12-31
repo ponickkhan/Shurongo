@@ -17,6 +17,17 @@ BUNDLE = 'Shurongo.app/Contents/'
 APP_FILES = {'Info.plist', 'MacOS/Shurongo', 'MacOS/olonghon-mcp', 'MacOS/investigation-relay', 'Resources/Olonghon-LICENSE', 'Resources/Olonghon.svg', 'Resources/ServerWatch.py', 'Helpers/croc', 'Helpers/shurongo', 'Resources/SwiftTerm-LICENSE', 'Helpers/ShurongoUpdater', 'Resources/croc-LICENSE', '_CodeSignature/CodeResources',
              'Resources/en.lproj/InfoPlist.strings', 'Resources/Brand.png', 'Resources/GoogleSignIn@2x.png', 'Resources/GoogleSignInDark@2x.png', 'Resources/Shurongo.icns'} | {
              'Resources/Terminal/' + x for x in ('index.html', 'LICENSE', 'Studio/.zshrc', 'Studio/completions', 'search.js', 'session.js', 'xterm.css', 'xterm.js')}
+STUDIO_RESOURCES = {'Resources/Git-build.sh': 'scripts/studio-git.sh'}
+APP_FILES.update({'MacOS/studio-runtime','Helpers/git','Helpers/git-remote-https',
+                  'Resources/Git-COPYING','Resources/Git-source.tar.xz'})
+STUDIO_RESOURCES.update({
+    'Resources/Studio-Olonghon-LICENSE': 'Studio/Gate/embedded/LICENSE',
+    'Resources/Studio-Web.Dockerfile': 'Studio/Web/Dockerfile',
+    'Resources/studio-check.cjs': 'Studio/Web/check.cjs',
+})
+APP_FILES.update(STUDIO_RESOURCES)
+APP_FILES.update({'MacOS/studio-gate', 'MacOS/studio-index', 'Resources/Prism-LICENSE',
+                  'Resources/Studio-Web-LICENSES', 'Resources/studio-web.js', 'Resources/StudioGrammar.js'})
 RULES = {
     'private or public key data': rb'-----BEGIN [A-Z0-9 ]{0,30}(?:PRIVATE KEY|PUBLIC KEY)-----\s+[A-Za-z0-9+/]{16,}|(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) AAAA[A-Za-z0-9+/]{26,}',
     'access identifier': rb'(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}',
@@ -44,6 +55,8 @@ def check(name, data):
         if name in (asset,BUNDLE+'Resources/'+asset):
             require(hashlib.sha256(data).hexdigest() == digest, 'unreviewed renderer asset ' + name)
     require(not FORBIDDEN.search(name), 'unexpected filename ' + name)
+    if name == BUNDLE+'Resources/Git-source.tar.xz':
+        require(hashlib.sha256(data).hexdigest() == '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3', 'Git source archive mismatch')
     if name == BUNDLE+'Info.plist':
         # Only the Firebase Apple API key supplied to this build is a public client identifier.
         # Never exempt source files, unrelated Google keys, or other plist fields.
@@ -101,6 +114,9 @@ def main():
                 require((item.external_attr >> 16) & 0o170000 != 0o120000, 'symlink')
                 data = archive.read(item)
                 check(item.filename,data)
+                studio_file = STUDIO_RESOURCES.get(item.filename[len(BUNDLE):]) if path == args.zip else None
+                if studio_file:
+                    require(data == (ROOT/studio_file).read_bytes(), 'Studio resource mismatch in ' + studio_file)
                 if item.filename == BUNDLE+'Resources/ServerWatch.py':
                     require(data == (ROOT/'Tools/ServerWatch.py').read_bytes(), 'Server watch mismatch')
                 if item.filename == BUNDLE+'Resources/SwiftTerm-LICENSE':

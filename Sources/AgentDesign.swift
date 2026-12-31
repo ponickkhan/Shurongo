@@ -6,41 +6,7 @@ struct ClientMark: View {
     let kind: InvestigationClient.Kind
     var size: CGFloat = 22
     var body: some View {
-        let ink = Ink.symbol
-        Group {
-            switch kind {
-            case .claude:
-                Canvas { context, bounds in
-                    let radius = bounds.width / 2
-                    context.translateBy(x:radius,y:radius)
-                    for i in 0..<12 {
-                        let length = radius * (i.isMultiple(of:3) ? 1.0 : 0.91)
-                        let rect = CGRect(x:-radius*0.105,y:-length,width:radius*0.21,height:length+0.1)
-                        context.fill(Path(roundedRect:rect,cornerRadius:radius*0.055),with:.color(ink))
-                        context.rotate(by:.degrees(30))
-                    }
-                }
-            case .codex:
-                Canvas { context, bounds in
-                    let unit = bounds.width / 24
-                    context.scaleBy(x:unit,y:unit)
-                    var shell = Path()
-                    shell.move(to:CGPoint(x:7,y:19.5))
-                    shell.addCurve(to:CGPoint(x:6.3,y:7.2),control1:CGPoint(x:-0.1,y:19.4),control2:CGPoint(x:-0.6,y:9.4))
-                    shell.addCurve(to:CGPoint(x:20.1,y:9.5),control1:CGPoint(x:9.4,y:0.1),control2:CGPoint(x:19.0,y:2.4))
-                    shell.addCurve(to:CGPoint(x:17.5,y:19.5),control1:CGPoint(x:25,y:12.4),control2:CGPoint(x:23.1,y:19.6))
-                    shell.closeSubpath()
-                    context.stroke(shell,with:.color(ink),style:StrokeStyle(lineWidth:1.95,lineJoin:.round))
-                    var prompt = Path()
-                    prompt.move(to:CGPoint(x:7.8,y:10.3))
-                    prompt.addLine(to:CGPoint(x:10.1,y:12.6))
-                    prompt.addLine(to:CGPoint(x:7.8,y:14.9))
-                    prompt.move(to:CGPoint(x:12.6,y:14.9))
-                    prompt.addLine(to:CGPoint(x:16.2,y:14.9))
-                    context.stroke(prompt,with:.color(ink),style:StrokeStyle(lineWidth:1.85,lineCap:.round,lineJoin:.round))
-                }
-            }
-        }.frame(width:size,height:size).accessibilityHidden(true)
+        TerminalClientGlyph(kind:kind == .claude ? "Claude Code" : "Codex", size:size, ink:Ink.symbol)
     }
 }
 

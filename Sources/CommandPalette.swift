@@ -149,6 +149,9 @@ struct CommandPalette:View {
             commands.append(Command("rectangle.stack","Choose a project","Monitor, Security and Agents") { tabs.selected = "Projects" })
             #endif
         }
+        #if SHURONGO_STUDIO
+        commands.append(Command("curlybraces.square","Open Studio Workspace","Code, agents, Git and checks · ⌥⌘O"){tabs.selected="Studio"})
+        #endif
         commands.append(Command("slider.horizontal.3","Terminal Settings","Theme, Slate preset and Studio · ⌘,",terminal:true) { openWindow(id:"terminal-settings") })
         commands.append(Command("sidebar.left",tabs.railVisible ? "Hide sidebar" : "Show sidebar","⌃⌘S") { tabs.railVisible.toggle() })
         commands.append(Command("book","Shurongo Guide","Help and keyboard shortcuts") { openWindow(id:"guide") })

@@ -10,6 +10,10 @@ struct TerminalBadge:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var tint:Color {
         switch symbol {
+        case "studio.workspace": return Color(rgb:0xe4edff)
+        case "Claude Code": return Color(rgb:0xffb895)
+        case "Codex", "fish.fill": return Color(rgb:0xa8d7ff)
+        case "dollarsign": return Color(rgb:0xffd39a)
         case "cup.and.saucer.fill": return Color(rgb:0xffcc85)
         case "network","arrow.up.arrow.down","lock": return Color(rgb:0x91cdff)
         case "cylinder.split.1x2","sparkles": return Color(rgb:0xccafff)
@@ -25,11 +29,31 @@ struct TerminalBadge:View {
                        startPoint:.top,endPoint:.bottom)
     }
     private var keycap:some View {
-        tile.fill(LinearGradient(colors:[Color(rgb:0x414548),Color(rgb:0x2c2f32),Color(rgb:0x212326)],
-                                 startPoint:.top,endPoint:.bottom))
+        let stops = symbol == "studio.workspace"
+            ? [Color(rgb:0x636fba),Color(rgb:0x394981),Color(rgb:0x222d59)]
+            : [Color(rgb:0x414548),Color(rgb:0x2c2f32),Color(rgb:0x212326)]
+        return tile.fill(LinearGradient(colors:stops,startPoint:.top,endPoint:.bottom))
             .overlay { tile.strokeBorder(stroke,lineWidth:0.65) }
             .background(tile.fill(Color(rgb:0x0b0e11)).padding(-0.7).offset(y:0.3))
             .shadow(color:.black.opacity(0.26),radius:0.8,y:0.8)
+    }
+    // The keycap itself forms the outer window of the sidebar's Studio
+    // mark. At tab size a second window outline would crowd the chevrons.
+    private var workspace:some View {
+        ZStack(alignment:.leading) {
+            RoundedRectangle(cornerRadius:1.4,style:.continuous)
+                .fill(LinearGradient(colors:[Color(rgb:0xc2e9ff),Color(rgb:0x85baff)],
+                                     startPoint:.top,endPoint:.bottom))
+                .frame(width:3.3,height:11)
+            Path { p in
+                p.move(to:CGPoint(x:9.3,y:2.1))
+                p.addLine(to:CGPoint(x:6.2,y:5.5))
+                p.addLine(to:CGPoint(x:9.3,y:8.9))
+                p.move(to:CGPoint(x:13.5,y:2.1))
+                p.addLine(to:CGPoint(x:16.6,y:5.5))
+                p.addLine(to:CGPoint(x:13.5,y:8.9))
+            }.stroke(tint,style:StrokeStyle(lineWidth:1.75,lineCap:.round,lineJoin:.round))
+        }.frame(width:17,height:11)
     }
     private var prompt:some View {
         ZStack(alignment:.bottomTrailing) {
@@ -65,7 +89,9 @@ struct TerminalBadge:View {
     }
     @ViewBuilder private var glyph:some View {
         switch symbol {
+        case "studio.workspace": workspace
         case "terminal": prompt
+        case "Claude Code", "Codex": TerminalClientGlyph(kind:symbol, size:16, ink:tint)
         case "lock":
             ZStack(alignment:.bottom) {
                 Path { p in

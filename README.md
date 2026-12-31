@@ -2,7 +2,7 @@
 <h1 align="center">Shurongo</h1>
 <p align="center"><strong>A native SSH client for macOS with project permissions for Claude Code and Codex, SFTP, Amazon S3 and port forwarding.</strong></p>
 <p align="center">Free · <a href="LICENSE">MIT</a> · macOS 14+ · Apple silicon and Intel · No account required</p>
-<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.20">Beta 20 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/#tour">4:12 product tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
+<p align="center"><a href="https://ponickkhan.github.io/Shurongo/">Website</a> · <a href="https://github.com/ponickkhan/Shurongo/releases/tag/v0.1.1-beta.21">Beta 21 downloads</a> · <a href="https://ponickkhan.github.io/Shurongo/tour.html">1:05 product tour</a> · <a href="#install-on-your-mac">Install</a> · <a href="docs/Guide.md">Guide</a> · <a href="SECURITY.md">Security and privacy</a></p>
 
 Open a project to see its SSH sessions, folders and tunnels together. Select a job ID in one terminal and press **⇧⌘L** to follow it across the others. Search stays on your Mac.
 
@@ -11,7 +11,7 @@ Open a project to see its SSH sessions, folders and tunnels together. Select a j
   <img src="site/overview.png" alt="Invoice service workspace with SSH sessions, file locations and a database tunnel">
 </picture>
 
-**New in [Beta 20](BETA.md)** · Open Studio with **⌥⌘T**, complete project commands with **Tab** and recall a command with **Control-X**, then **Control-R**. Choose your own zsh plugins, drag tabs back into place and reconnect interrupted SSH sessions. [Watch Studio in 13 seconds](https://ponickkhan.github.io/Shurongo/studio-demo.mp4).
+**New in [Beta 21](BETA.md)** · Press **⌥⌘O** to open the [Studio workspace](#studio-workspace). Edit files side by side, plan parallel tasks with Claude Code or Codex and review the combined changes before merging. [Watch the Studio editor](https://ponickkhan.github.io/Shurongo/studio-work.mp4).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/studio-light.png">
@@ -37,7 +37,7 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-Prefer a direct download? Drag Shurongo from the [Beta 20 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.20/Shurongo-0.1.1-beta.20-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
+Prefer a direct download? Drag Shurongo from the [Beta 21 DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.21/Shurongo-0.1.1-beta.21-macOS-universal.dmg) into Applications. A [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.21/Shurongo-0.1.1-beta.21-macOS-universal.zip), [checksums](BETA.md) and [signature verification instructions](SECURITY.md#verify-a-release-zip) are also available.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open it once. If macOS can’t verify the developer and you trust the download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
@@ -84,9 +84,22 @@ I’m a software engineer from Bangladesh. When I switched services, I had to re
 
 That’s the idea behind Projects. The name Shurongo comes from **সুড়ঙ্গ**, the Bangla word for tunnel.
 
+## Studio workspace
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="site/studio-work-light.png">
+  <img src="site/studio-work.png" alt="Studio editing code alongside an unsent Codex question in the sample workspace">
+</picture>
+
+Open **Studio** in the sidebar or press **⌥⌘O** to work on code. **⌥⌘T** still opens a Studio terminal. Use **⌘O → Open Folder** to edit local files directly. **Initialize Git** starts a repository only when you choose it. Studio includes Git and runs without a separate Python, Homebrew, Xcode or Command Line Tools installation.
+
+For agent sessions, choose **Import Copy** to work on isolated branches from a committed revision. You can also explore the included Parcel sample. Connect a provider for chat or start Docker for isolated tests when needed.
+
+Start with **Ask** for a read-only walkthrough. Choose **Assist** to review individual edits or **Agent** to apply changes within the configured permissions. Use **Review → Tests** to see what actually ran before you approve or share a revision. [Read the Studio guide](Studio/README.md) for setup, task isolation and limits.
+
 ## Build from source
 
-Install Apple’s Command Line Tools with Swift 6.2 or newer. Install Go for the bundled agent helpers and Share. Allow the build to fetch Go 1.27.5, croc 11.5.4, SwiftTerm 1.99.6 and the pinned dependencies. Node.js runs the terminal renderer tests.
+Install Apple’s Command Line Tools with Swift 6.2 or newer. Install Go for the bundled agent helpers and Share. Allow the build to fetch Go 1.27.5, croc 11.5.4, SwiftTerm 1.99.6, Git 2.56.0 source and the pinned dependencies. Install Node.js and npm to build Studio’s bundled grammars and run the terminal renderer tests.
 
 ```sh
 git clone https://github.com/ponickkhan/Shurongo.git

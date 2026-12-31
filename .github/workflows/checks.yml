@@ -58,6 +58,9 @@ jobs:
         run: |
           bash build.sh
           codesign --verify --deep --strict build/Shurongo.app
+      - name: Verify Studio on the native app
+        run: |
+          bash scripts/check-studio.sh build/Shurongo.app
       - name: Verify project tool discovery and permissions
         run: |
           (cd ThirdParty/Olonghon && go test -race ./...)

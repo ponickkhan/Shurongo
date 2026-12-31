@@ -69,3 +69,7 @@ GoogleService-Info*.plist
 *firebase-adminsdk*.json
 client_secret*.json
 __pycache__/
+
+/Studio/Web/node_modules/
+/Studio/__pycache__/
+/Studio/studio-gate

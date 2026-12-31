@@ -8,13 +8,21 @@ if [[ ${1:-} != --reviewed ]]; then python3 scripts/audit.py --staged .; fi
 bash test.sh
 bash build.sh --release
 app=build/release/Shurongo.app
+python3 scripts/check-studio-portable.py "$app"
 codesign --verify --deep --strict "$app"
 lipo "$app/Contents/MacOS/Shurongo" -verify_arch arm64 x86_64
+lipo "$app/Contents/MacOS/studio-gate" -verify_arch arm64 x86_64
+lipo "$app/Contents/MacOS/studio-index" -verify_arch arm64 x86_64
+for helper in MacOS/studio-runtime Helpers/git Helpers/git-remote-https; do
+    lipo "$app/Contents/$helper" -verify_arch arm64 x86_64
+    codesign --verify --strict "$app/Contents/$helper"
+done
 lipo "$app/Contents/MacOS/olonghon-mcp" -verify_arch arm64 x86_64
 lipo "$app/Contents/MacOS/investigation-relay" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/ShurongoUpdater" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/shurongo" -verify_arch arm64 x86_64
 lipo "$app/Contents/Helpers/croc" -verify_arch arm64 x86_64
+bash scripts/check-studio.sh "$app"
 mkdir -p dist
 package() {
   local temp

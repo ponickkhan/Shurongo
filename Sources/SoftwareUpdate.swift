@@ -12,7 +12,7 @@ struct AutomaticUpdates:ViewModifier {
     }
 
     @MainActor private func check() {
-        #if OLONGHON_PREVIEW
+        #if OLONGHON_PREVIEW || STUDIO_PREVIEW
         return
         #else
         let updates = UpdateCenter.shared

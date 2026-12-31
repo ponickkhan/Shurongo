@@ -1,3 +1,6 @@
+#if SHURONGO_STUDIO
+import ShurongoStudio
+#endif
 import SwiftUI
 import Darwin
 
@@ -17,11 +20,39 @@ import Darwin
 
 struct Shurongo: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    init() { signal(SIGPIPE, SIG_IGN) }
+    #if STUDIO_PREVIEW
+    @Environment(\.openWindow) private var openWindow
+    // A preview started directly from its executable can miss the initial
+    // open-app event. Ask the same WindowGroup once, after scene restoration.
+    @MainActor private static var checkedStartup=false
+    @MainActor private func ensureWorkspace(){
+        guard !Self.checkedStartup else{return}
+        Self.checkedStartup=true
+        let open=openWindow
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
+            if !NSApp.windows.contains(where:{$0.canBecomeMain && ($0.isVisible || $0.isMiniaturized)}) {
+                open(id:"workspace")
+            }
+        }
+    }
+    #endif
+    init() {
+        signal(SIGPIPE, SIG_IGN)
+        #if STUDIO_PREVIEW
+        UserDefaults.standard.register(defaults:["workspace.darkTheme":"Carbon","workspace.lightTheme":"Porcelain"])
+        #endif
+    }
     var body: some Scene {
+        #if STUDIO_PREVIEW
+        let _ = ensureWorkspace()
+        #endif
         WindowGroup("Shurongo",id:"workspace") { Desktop().frame(minWidth:1000,minHeight:540) }
             .windowStyle(.hiddenTitleBar)
+            #if STUDIO_PREVIEW
+            .defaultSize(width:1460,height:862)
+            #else
             .defaultSize(width:1200,height:740)
+            #endif
             .commands { WorkspaceCommands() }
         WindowGroup("Terminal",id:"detached-terminal",for:UUID.self) { request in
             Desktop(incomingTab:request.wrappedValue).frame(minWidth:1000,minHeight:540)

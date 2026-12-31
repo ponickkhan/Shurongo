@@ -84,18 +84,10 @@ enum Ink {
     static var line:Color { white.opacity(Appearance.shared.theme.isLight ? 0.12 : 0.10) }
 }
 
-// Shared selection surface for the tab track, sidebar and tunnel details.
-struct WorkspaceSelection:View {
-    var radius:CGFloat = 16
-    var lifted = false
-    @Environment(\.colorSchemeContrast) private var contrast
-    var body:some View {
-        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
-        let light = Appearance.shared.theme.isLight
-        let fill = light ? Ink.panel : Ink.carbon ? Color(rgb:0x2b2f32) : Ink.highlight
-        shape.fill(fill)
-            .overlay(shape.strokeBorder(Ink.white.opacity(contrast == .increased ? 0.5 : lifted ? 0.28 : 0.12),lineWidth:0.75))
-            .shadow(color:.black.opacity(lifted ? 0.24 : light ? 0.08 : 0.13),radius:lifted ? 4 : 1,y:lifted ? 2 : 1)
+extension TerminalTabColors {
+    static var current: Self {
+        Self(light: Appearance.shared.theme.isLight, carbon: Ink.carbon, text: Ink.white,
+             panel: Ink.panel, subtle: Ink.subtle, highlight: Ink.highlight)
     }
 }
 
@@ -130,7 +122,7 @@ struct WorkspaceGlyph:View {
 
     // Cache availability so changing selection never allocates a probe image.
     private static let supported:Set<String> = Set([
-        "terminal.fill","square.stack.3d.up.fill","square.grid.2x2.fill","folder.fill",
+        "terminal.fill","curlybraces.square.fill","square.stack.3d.up.fill","square.grid.2x2.fill","folder.fill",
         "cpu.fill","checkmark.shield.fill","square.and.arrow.up.fill",
         "list.bullet.rectangle.fill","server.rack","person.crop.circle.fill",
         "cylinder.split.1x2.fill","globe.americas.fill"
@@ -156,7 +148,13 @@ struct WorkspaceGlyph:View {
     private var bodyTint:Color { selected ? Ink.accent : Ink.quiet }
     var body:some View {
         Group {
-            if Ink.studio || name == "key" {
+            if name == "curlybraces.square" {
+                // Match each rail's weight and keep the braces legible at 20 pt.
+                let filled = !Ink.studio && Self.supported.contains("curlybraces.square.fill")
+                Image(systemName:filled ? "curlybraces.square.fill" : name)
+                    .symbolRenderingMode(.monochrome).foregroundStyle(detail)
+                    .font(.system(size:size*0.76,weight:contrast == .increased ? .semibold : .medium))
+            } else if Ink.studio || name == "key" {
                 WorkspaceMark(name:name,selected:selected,size:size)
             } else if name == "arrow.left.arrow.right" {
                 // Two reciprocal paths with independent endpoints.
@@ -480,6 +478,9 @@ struct SiteRail:View {
                     } else {
                         NewTabButton(labeled:true)
                     }
+                    #if SHURONGO_STUDIO
+                    link("Studio","curlybraces.square")
+                    #endif
                     link("Files","folder")
                     link("Port forwarding","arrow.left.arrow.right")
                     link("Share","square.and.arrow.up")

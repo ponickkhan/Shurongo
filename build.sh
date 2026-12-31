@@ -9,6 +9,10 @@ trap 'rm -rf "$tmp"' EXIT
 output="$PWD/build/Shurongo.app"
 archs=("$(uname -m)")
 flags=(-Onone -j 2 -enable-batch-mode -driver-batch-count 8)
+if [[ ${1:-} == --studio-preview ]]; then
+  output="$PWD/build/Shurongo Workspace Preview.app"
+  flags+=(-D STUDIO_PREVIEW)
+fi
 if [[ ${1:-} == --release ]]; then
   archs=(arm64 x86_64)
   # Keep the optimizer working on one group of source files at a time.
@@ -44,6 +48,7 @@ fi
 bash scripts/agent-helpers.sh "$app" "${archs[@]}"
 bash scripts/terminal-helper.sh "$app" "${archs[@]}"
 bash scripts/native-terminal.sh "${archs[@]}"
+bash scripts/build-studio.sh "$app" "${1:-}" "${archs[@]}"
 bash scripts/studio-index.sh "$app/Resources/Terminal/Studio"
 cp -X ThirdParty/SwiftTerm-LICENSE "$app/Resources/SwiftTerm-LICENSE"
 compile_arch() {
@@ -62,7 +67,7 @@ objects = {src: {"object": str(work / f"{arch}-{i}.o")} for i, src in enumerate(
 PYOBJECTS
   swiftc -output-file-map "$tmp/$arch.json" -target "$target" "${flags[@]}" -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -import-objc-header Sources/PTY.h "$tmp/$arch.o" -swift-version 5 -parse-as-library \
-    -I "$PWD/build/native-$arch" "$PWD/build/native-$arch/libSwiftTerm.a" -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
+    -D SHURONGO_STUDIO -I "$PWD/build/studio-$arch" "$PWD/build/studio-$arch/libShurongoStudio.a" -I "$PWD/build/native-$arch" "$PWD/build/native-$arch/libSwiftTerm.a" -D OLONGHON_WORKSPACE -module-name Shurongo Sources/*.swift -o "$tmp/$arch"
   swiftc -target "$target" -O -whole-module-optimization -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." \
     -swift-version 5 -parse-as-library Sources/Updates.swift Sources/UpdateInstall.swift Tools/Updater.swift -o "$tmp/update-$arch"
   echo "Built $arch in $((SECONDS-start))s"
@@ -106,8 +111,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Shurongo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>ShurongoReleaseTag</key><string>v0.1.1-beta.20</string>
-<key>CFBundleVersion</key><string>22</string>
+<key>ShurongoReleaseTag</key><string>v0.1.1-beta.21</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -124,7 +129,13 @@ printf '%s\n' '"CFBundleDisplayName" = "Shurongo";' '"CFBundleName" = "Shurongo"
 if [[ -n ${SHURONGO_USAGE_URL:-} ]]; then
   plutil -insert ShurongoUsageURL -string "$SHURONGO_USAGE_URL" "$app/Info.plist"
 fi
-python3 scripts/firebase_config.py "$app/Info.plist"
+if [[ ${1:-} == --studio-preview ]]; then
+  plutil -replace CFBundleIdentifier -string local.shurongo.workspace.integratedpreview "$app/Info.plist"
+  for k in CFBundleName CFBundleDisplayName; do plutil -replace "$k" -string 'Shurongo Workspace Preview' "$app/Info.plist"; done
+  printf '%s\n' '"CFBundleDisplayName" = "Shurongo Workspace Preview";' '"CFBundleName" = "Shurongo Workspace Preview";' > "$app/Resources/en.lproj/InfoPlist.strings"
+else
+  python3 scripts/firebase_config.py "$app/Info.plist"
+fi
 plutil -lint "$app/Info.plist"
 if [[ -n ${SHURONGO_SIGN_IDENTITY:-} ]]; then
   codesign --force --options runtime --timestamp --sign "$SHURONGO_SIGN_IDENTITY" "$tmp/Shurongo.app"

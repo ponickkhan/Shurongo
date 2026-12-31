@@ -63,7 +63,7 @@ func verifyPaint(_ width:Int,_ theme:String) {
 }
 // Check the actual poster files and the Retina menu and terminal captures before testing their links.
 for suffix in ["", "-light"] {
-    for (name, width, height) in [("poster",1920,1080), ("studio-demo",1920,1080), ("studio",2400,1520), ("menu",788,448), ("follow",2720,1368)] {
+    for (name, width, height) in [("studio-poster",1920,1080), ("studio-work",2920,1724), ("studio-split",2920,1724), ("studio-check",2920,1724), ("poster",1920,1080), ("studio-demo",1920,1080), ("studio",2400,1520), ("menu",788,448), ("follow",2720,1368)] {
         let path = dir.appendingPathComponent(name+suffix+".png")
         let image = try NSBitmapImageRep(data:Data(contentsOf:path))
         check(image?.pixelsWide == width && image?.pixelsHigh == height, "unexpected dimensions for "+path.lastPathComponent)
@@ -75,11 +75,11 @@ _ = js("document.querySelectorAll('img[loading]').forEach(i=>i.loading='eager')"
 for mode in ["dark","light"] {
     _ = js("document.querySelector('[data-mode=\(mode)]').click()")
     let suffix = mode == "dark" ? "" : "-light"
-    let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('overview-light.png')"
-    expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===2400 && hero.getBoundingClientRect().width>0","hero "+mode)
-    expect("document.querySelector('.brand img').naturalWidth===128 && document.querySelector('.float-chat img').src.endsWith('chat\(suffix).png')","film poster and brand "+mode)
+    let expected = mode == "dark" ? "hero.src.startsWith('data:image/png;')" : "hero.src.endsWith('poster-light.png')"
+    expect("document.documentElement.dataset.theme==='\(mode)' && \(expected) && hero.naturalWidth===1920 && hero.getBoundingClientRect().width>0","hero "+mode)
+    expect("document.querySelector('.brand img').naturalWidth===128 && document.querySelector('.film-cover')===hero","film poster and brand "+mode)
     expect("document.querySelector('#new a[href=\"https://github.com/ponickkhan/olonghon\"]')?.offsetWidth>0","Olonghon credit "+mode)
-    expect("['new','workspace','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","homepage sections "+mode)
+    expect("['studio','new','workspace','tour','install'].every(id=>document.getElementById(id)?.offsetHeight>0)","homepage sections "+mode)
     expect("['agents','tour','privacy','story','install'].every(name=>document.querySelector('a[href=\"'+name+'.html\"]'))","guides "+mode)
     _ = js("window.scrollTo(0,0);document.title='pending';Promise.all(Array.from(document.images).filter(i=>i.src).map(i=>i.decode())).then(()=>document.title='decoded')")
     expect("document.title==='decoded'","image decoding "+mode)
@@ -88,6 +88,12 @@ for mode in ["dark","light"] {
         expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && document.querySelector('h1').offsetHeight>0 && hero.offsetHeight>0","layout \(width) "+mode)
         expect("['a.download','.play'].every(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})","click targets \(width) "+mode)
         if width == 1440 || width == 390 { verifyPaint(width,mode) }
+        if width == 390 {
+            _ = js("document.querySelector('.mobile-nav').click()")
+            expect("document.querySelector('#navigation').offsetHeight>0 && document.querySelector('.mobile-nav').getAttribute('aria-expanded')==='true'", "mobile navigation")
+            _ = js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+            expect("document.querySelector('#navigation').offsetHeight===0", "mobile navigation closes")
+        }
         let mobile = width <= 840 ? "true" : "false"
         expect("!!browse.offsetWidth===\(mobile) && !!document.querySelector('.features').offsetWidth!==\(mobile) && browse.options.length===11", "one workspace control at \(width)")
         if width == 390 || width == 320 {
@@ -110,7 +116,18 @@ for mode in ["dark","light"] {
             }
         }
     }
-    for selector in [".gallery-view",".stage"] {
+    for name in ["studio-split","studio-check","studio-work"] {
+        _ = js("document.querySelector('[data-work=\(name)]').click()")
+        expect("(()=>{const pic=document.getElementById('studio-view'), tab=document.querySelector('[data-work=\\\"\(name)\\\"]');return pic.complete && pic.naturalWidth===2920 && pic.src.endsWith('\(name)\(suffix).png') && pic.parentElement.href===pic.src && tab.getAttribute('aria-pressed')==='true' && document.getElementById('studio-caption').textContent===tab.dataset.description})()","Studio screenshot and caption "+name+mode)
+    }
+    expect("document.querySelector('#flow').hidden && !document.querySelector('#still').hidden", "Studio screenshot is visible")
+    _ = js("document.querySelector('#show-graph').click()")
+    expect("document.querySelector('#still').hidden && !document.querySelector('#flow').hidden && document.querySelectorAll('#flow .node').length===5 && document.querySelectorAll('.segmented [aria-pressed=true]').length===1", "Studio task graph")
+    _ = js("document.querySelector('[data-work-film]').click()")
+    expect("modal.open && !video.hidden && video.poster.endsWith('studio-poster\(suffix).png') && video.src.endsWith('studio-work\(suffix).mp4') && video.querySelector('track').getAttribute('src')==='studio-work.en.vtt'","Studio film "+mode)
+    _ = js("modal.close()")
+    expect("!modal.open && video.paused","pause Studio workflow")
+    for selector in [".gallery-view",".stage",".studio-stage"] {
         _ = js("document.querySelector('\(selector) [data-zoom]').click()")
         expect("modal.open && enlarged.naturalWidth>0 && !enlarged.hidden","zoom "+selector)
         _ = js("modal.close()")
@@ -132,14 +149,14 @@ for mode in ["dark","light"] {
 }
 // A stale or missing light asset must leave the embedded image visible.
 _ = js("document.querySelector('[data-mode=dark]').click()")
-expect("hero.src.startsWith('data:image/png;') && hero.naturalWidth===2400","restore embedded overview")
+expect("hero.src.startsWith('data:image/png;') && hero.naturalWidth===1920","restore embedded poster")
 _ = js("overview.light='missing-overview.png';document.querySelector('[data-mode=light]').click()")
-expect("!pending.has(hero) && hero.src.startsWith('data:image/png;') && hero.naturalWidth===2400","failed theme replacement")
-print("PASS missing light image retains the embedded overview")
+expect("!pending.has(hero) && hero.src.startsWith('data:image/png;') && hero.naturalWidth===1920","failed theme replacement")
+print("PASS missing light image retains the embedded poster")
 // Even without the interactive script the main image and direct install links must render.
 let fallback = html.replacingOccurrences(of:"(?s)<script>.*?</script>",with:"",options:.regularExpression)
 page.mainFrame.loadHTMLString(fallback,baseURL:url)
-expect("document.readyState==='complete' && typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===2400 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#tour [data-film]').href.endsWith('tour.mp4')","static fallback",timeout:30)
+expect("document.readyState==='complete' && typeof paint==='undefined' && document.querySelector('.hero-art img').naturalWidth===1920 && document.querySelector('a.download').href.endsWith('.dmg') && document.querySelector('a.download').offsetWidth>0 && document.querySelector('#tour [data-film]').href.endsWith('tour.mp4')","static fallback",timeout:30)
 print("PASS static install link and embedded screenshot")
 
 for name in ["agents","tour","privacy","story","install"] {
@@ -152,13 +169,13 @@ for name in ["agents","tour","privacy","story","install"] {
         for mode in ["light", "dark"] {
             _ = js("document.querySelector('[data-mode=\(mode)]').click()")
             let suffix = mode == "light" ? "-light" : ""
-            expect("player.poster.endsWith('poster\(suffix).png') && player.src.endsWith('tour\(suffix).mp4')", "chapter player and poster "+mode)
+            expect("!cover.hidden && cover.querySelector('img').naturalWidth===1920 && cover.querySelector('img').src===player.poster && player.poster.endsWith('poster\(suffix).png') && player.src.endsWith('tour\(suffix).mp4')", "chapter player and poster "+mode)
         }
     }
     for width in [320,1440] {
         panel.setContentSize(NSSize(width:width,height:960))
         if name == "tour" {
-            expect("document.querySelectorAll('.chapters [data-start]').length===14 && Array.from(document.querySelectorAll('.chapters a')).every(a=>a.offsetWidth>0) && document.querySelector('#tour-player track[srclang=en]')", "tour chapters and captions at \(width)")
+            expect("document.querySelectorAll('.chapters [data-start]').length===10 && document.querySelectorAll('[data-seek]').length===10 && Array.from(document.querySelectorAll('[data-seek]')).every((button,i)=>button.dataset.seek===chapters[i].dataset.start) && Array.from(document.querySelectorAll('.chapters a')).every(a=>a.offsetWidth>0) && document.querySelector('#tour-player track[srclang=en]')", "tour chapters and captions at \(width)")
         }
         expect("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth && Array.from(document.querySelectorAll('img[src]')).every(i=>i.naturalWidth>0)","guide "+name+" at \(width)")
     }

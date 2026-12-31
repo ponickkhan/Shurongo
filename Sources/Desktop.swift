@@ -1,3 +1,14 @@
+#if SHURONGO_STUDIO
+import ShurongoStudio
+
+extension WorkspaceTheme {
+    var studioPalette: StudioPalette {
+        let p = palette
+        return StudioPalette(light:isLight, carbon:self == .carbon, canvas:p.canvas, bar:p.bar, rail:p.rail, panel:p.panel,
+                             subtle:p.subtle, highlight:p.highlight, text:p.text, quiet:p.quiet, link:p.link)
+    }
+}
+#endif
 import SwiftUI
 
 struct Desktop: View {
@@ -17,6 +28,49 @@ struct Desktop: View {
             .modifier(AutomaticUpdates())
             .background(WorkspaceWindow(tabs:projects.active))
             .onAppear {
+                #if STUDIO_PREVIEW
+                let demo=UUID(uuidString:"A61118CD-A5A3-44A7-B7A6-C2A9487F4793")!
+                if ProjectStore.shared.find(demo)==nil{
+                    try? ProjectStore.shared.save(Project(id:demo,name:"Storefront",terminals:[.local(path:"/tmp",studio:false)]))
+                }
+                projects.mount(initial:openProject ?? demo)
+                if let incomingTab{TerminalWindow.receive(incomingTab,in:projects.active)}
+                else if CommandLine.arguments.contains("--studio-verify") {
+                    // Let SwiftUI finish replacing the initial workspace before mounting Studio.
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(500))
+                        if CommandLine.arguments.contains("--studio-film"){
+                            Appearance.shared.select(CommandLine.arguments.contains("--film-light") ? .porcelain:.carbon)
+                        }
+                        projects.active.selected="Studio"
+                        print("Studio verification workspace mounted");fflush(stdout)
+                    }
+                }
+                else if let folder=ProcessInfo.processInfo.environment["STUDIO_CAPTURE"]{
+                    if CommandLine.arguments.contains("--verify-studio-themes") {
+                        StudioWorkspace.themeCheck = WorkspaceTheme.allCases.map { theme in
+                            (theme.rawValue, { Appearance.shared.select(theme); return theme.studioPalette })
+                        }
+                        if CommandLine.arguments.contains("--verify-studio-syntax") {
+                            for dark in [true,false] {
+                                StudioWorkspace.themeCheck.append((dark ? "AutoDark":"AutoLight", {
+                                    let appearance=Appearance.shared
+                                    appearance.setMode(.automatic)
+                                    appearance.systemChanged(dark:dark)
+                                    return (dark ? appearance.darkTheme : appearance.lightTheme).studioPalette
+                                }))
+                            }
+                        }
+                    }
+                    Task{@MainActor in
+                        try? await Task.sleep(for:.seconds(1))
+                        if let window=NSApp.mainWindow{await StudioWorkspace.capture(window,folder:folder,name:"Workspace")}
+                        projects.active.selected="Studio"
+                        try? await Task.sleep(for:.seconds(1))
+                        if let window=NSApp.mainWindow{await StudioWorkspace.capture(window,folder:folder,name:"Page")}
+                    }
+                }
+                #else
                 TransferBoard.shared.load()
                 #if OLONGHON_PREVIEW
                 projects.mount(initial:openProject ?? WorkspaceInvestigation.sample())
@@ -37,16 +91,24 @@ struct Desktop: View {
                 #if OLONGHON_WORKSPACE
                 SecurityBackground.shared.register(projects.active,openWindow)
                 #endif
+                #endif
             }
+            #if SHURONGO_STUDIO
+            .onChange(of:Appearance.shared.theme,initial:true) { _,theme in theme.studioPalette.apply() }
+            #endif
             .onChange(of:Appearance.shared.theme) { _,_ in
                 for tabs in projects.work { tabs.sessions.forEach { $0.applyAppearance() } }
             }
             .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
+                #if !STUDIO_PREVIEW
                 TransferBoard.shared.stopRunning()
                 ActivityLog.shared.flush()
+                #endif
             }
             .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+                #if !STUDIO_PREVIEW
                 Usage.shared.observe(.foreground)
+                #endif
             }
             .onDisappear { projects.shutdown() }
             .alert("Close \(projects.closing?.workspaceTitle ?? "project")?",
@@ -89,6 +151,15 @@ private struct WorkspaceContent:View {
                     } else {
                         ContentUnavailableView("Open a saved project",systemImage:"rectangle.stack")
                     }
+                }
+                #endif
+                #if SHURONGO_STUDIO
+                if tabs.selected == "Studio" {
+                    StudioWorkspace(appearance:Binding(
+                        get:{Appearance.shared.mode.rawValue},
+                        set:{if let mode=Appearance.Mode(rawValue:$0){Appearance.shared.setMode(mode)}}
+                    ))
+                        .tint(Ink.accent)
                 }
                 #endif
                 if tabs.selected == "Get started" { GettingStarted() }
@@ -187,21 +258,6 @@ private struct TabMove:Equatable {
     let offset:CGFloat
     let steps:Int
     var outside = false
-}
-
-// Start from the pointer's position inside the original slot. Crossing an edge
-// counts even for a short drag by the icon. A centered grab also moves when
-// the tab itself has travelled halfway, whichever happens first.
-enum TabReorder {
-    static func steps(grab:CGFloat, distance:CGFloat, stride:CGFloat) -> Int {
-        guard stride > 0, abs(distance) >= 8 else { return 0 }
-        let x = max(0,min(grab,stride))
-        let edge = distance < 0 ? x : stride - x
-        let first = min(stride / 2,edge)
-        guard abs(distance) >= first else { return 0 }
-        let count = 1 + Int((abs(distance) - first) / stride)
-        return distance < 0 ? -count : count
-    }
 }
 
 // The hidden title bar covers the entire 46pt strip. Keep a single stationary
@@ -491,8 +547,7 @@ private struct TerminalTabRow:View {
         .clipped()
         .background {
             if metrics.slots > 0 {
-                Capsule().fill(Ink.carbon ? Color(rgb:0x1e2022) : Appearance.shared.theme.isLight ? Ink.white.opacity(0.06) : Ink.subtle)
-                    .frame(height:34)
+                TerminalTabTrack()
             }
         }
         .overlay {
