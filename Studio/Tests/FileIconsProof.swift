@@ -35,13 +35,20 @@ struct FileIconsProof {
                     let view=SourceMark(path:path,folder:folder,expanded:path=="src")
                     let renderer=ImageRenderer(content:view.environment(\.colorScheme,palette.light ? .light:.dark))
                     renderer.scale=scale
-                    guard let image=renderer.cgImage, image.width==Int(18*scale),
-                          let bitmap=CGContext(data:nil,width:image.width,height:image.height,bitsPerComponent:8,bytesPerRow:4*image.width,
-                                              space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+                    // Render the real SwiftUI view directly into a CPU bitmap. The
+                    // image convenience API can initialize Metal on headless Macs.
+                    let side = Int(18 * scale)
+                    guard let bitmap = CGContext(data:nil,width:side,height:side,bitsPerComponent:8,
+                                                 bytesPerRow:4*side,space:CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
                           let data=bitmap.data else {fatalError(path)}
-                    bitmap.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height))
+                    bitmap.scaleBy(x:scale,y:scale)
+                    renderer.render(rasterizationScale:scale) { size, draw in
+                        precondition(size == CGSize(width:18,height:18), "Unexpected size " + path)
+                        draw(bitmap)
+                    }
                     let bytes=data.assumingMemoryBound(to:UInt8.self)
-                    let covered=stride(from:3,to:4*image.width*image.height,by:4).filter{bytes[$0]>48}.count
+                    let covered=stride(from:3,to:4*side*side,by:4).filter{bytes[$0]>48}.count
                     precondition(covered >= 10,"Empty glyph "+path)
                     renders+=1
                 }
