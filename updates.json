@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.20",
-      "notes": "- **Complete a command in Studio.** Press ⌥⌘T and try Tab after `git statu`, `docker compose lo` or `npm run `. Studio can read script names from a local package.json. It also suggests common commands for Kubernetes, Artisan, Go and Swift.\n- **Find a previous command.** Type a few letters in order and press Control-X, then Control-R. The built-in profile searches up to 500 recent commands in this shell. Control-G cancels the menu. Inline suggestions from recent history are off by default.\n- **Use your own zsh plugins.** Choose **My zsh** in Terminal Settings → Studio & SSH, then open a new Studio. Your login files control completion, history and the prompt.\n- **See how a command finished.** The built-in prompt shows elapsed time and exit status. In a live local Studio shell, Command-click a visible file path under the current directory to reveal it in Finder.\n- **Move a tab back into a window.** Drag a detached tab to the tab strip. Wider drop targets help keep the original split and keyboard focus together.\n- **Recover from an SSH interruption.** Start a new connection directly from the tab. If the server reported a folder, you can reconnect there with a known host key. No commands are replayed. A new shell cannot restore a terminated remote job.",
-      "bytes": 41552266
+      "tag": "v0.1.1-beta.21",
+      "notes": "- **Open Studio in Shurongo.** Press ⌥⌘O to bring the file explorer, editor, terminal, Git and AI chat into one workspace. ⌥⌘T still opens a Studio terminal.\n- **Edit files side by side.** Pin tabs, split the editor, read Markdown and switch between drafts. Save your work before quitting.\n- **Plan parallel tasks.** Import a copy of a committed project and connect Codex or Claude Code. Choose which files each task can change. Studio runs up to three independent tasks at once in separate Git worktrees.\n- **Review the result.** Follow the task graph, inspect changes and see which tests ran. Check the combined revision before you approve it. You decide when to merge.\n- **Start with a local folder.** Git, syntax parsers and the Studio runtime ship in the app. AI chat requires a signed-in provider. Isolated tests require Docker and a matching local image.",
+      "bytes": 72145154
     }
   ]
 }
