@@ -77,13 +77,21 @@ private struct FollowSelectionCommand: View {
     }
 }
 
+#if SHURONGO_STUDIO
+extension Tabs {
+    func openStudio() {
+        if !StudioWorkspace.revealIfOpen() { selected = "Studio" }
+    }
+}
+#endif
+
 struct WorkspaceCommands:Commands {
+    #if SHURONGO_STUDIO
+    @FocusedValue(\.studioActions) private var studioActions
+    #endif
     @FocusedValue(\.shurongoWorkspace) private var workspace
     @Environment(\.openWindow) private var openWindow
     var body:some Commands {
-        #if SHURONGO_STUDIO
-        StudioShortcuts()
-        #endif
         CommandGroup(replacing:.appInfo) {
             Button("About Shurongo") { openWindow(id:"about") }
             Button("Check for Updates…") {
@@ -112,8 +120,12 @@ struct WorkspaceCommands:Commands {
             Button("New Local Shell") { workspace?.newLocalTab() }
                 .keyboardShortcut(workspace?.selected == "Studio" ? nil:KeyboardShortcut("t")).disabled(workspace == nil)
             #if SHURONGO_STUDIO
-            Button("Open Studio Workspace"){workspace?.selected="Studio"}
-                .keyboardShortcut("o",modifiers:[.option,.command]).disabled(workspace == nil)
+            if let studioActions {
+                Menu("Studio") { studioActions }
+            } else {
+                Button("Open Studio Workspace") { workspace?.openStudio() }
+                    .keyboardShortcut("o",modifiers:[.option,.command]).disabled(workspace == nil)
+            }
             #endif
             Button("New Studio Shell") { workspace?.newLocalTab(studio:true) }
                 .keyboardShortcut("t",modifiers:[.command,.option]).disabled(workspace == nil)

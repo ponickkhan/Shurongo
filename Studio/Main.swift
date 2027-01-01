@@ -184,12 +184,13 @@ struct StudioRoot:View{
     var body:some View{
         ZStack{
             WorkspaceView().environmentObject(life.hub).id(ObjectIdentifier(life.hub))
+                .focusedSceneValue(\.studioActions,StudioActions(hub:life.hub))
         }.onAppear{DispatchQueue.main.async{life.begin()}}
     }
 }
-private struct StudioFocus:FocusedValueKey { typealias Value=Lifecycle }
+private struct StudioFocus:FocusedValueKey { typealias Value=StudioActions }
 extension FocusedValues{
-    var studioLife:Lifecycle? {
+    public var studioActions:StudioActions? {
         get{self[StudioFocus.self]}
         set{self[StudioFocus.self]=newValue}
     }
@@ -211,7 +212,7 @@ extension FocusedValues{
         ZStack{
             paper
             if host.owner==entry{
-                StudioRoot(life:Self.life).focusedSceneValue(\.studioLife,Self.life)
+                StudioRoot(life:Self.life)
             }else if host.owner != nil{
                 ContentUnavailableView{
                     Label("Studio is open in another window",systemImage:"macwindow.on.rectangle")
@@ -226,46 +227,47 @@ extension FocusedValues{
         host.owner=entry
         host.window=NSApp.keyWindow ?? NSApp.mainWindow
     }
+    @discardableResult public static func revealIfOpen() -> Bool {
+        guard let window = StudioHost.shared.window, StudioHost.shared.owner != nil else { return false }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
     public static func allowQuit()->Bool{life.applicationShouldTerminate(NSApp) == .terminateNow}
     public static func stop(){life.stop()}
 }
-@MainActor public struct StudioShortcuts:Commands{
-    @FocusedValue(\.studioLife) private var current
-    public init(){}
-    public var body:some Commands{
-        CommandMenu("Studio"){
-            if let life=current{
-                Button("Plan a Feature…"){life.hub.beginPlan()}.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(life.hub.active==nil || life.hub.blocked || !life.hub.switchingAllowed).disabled(life.hub.direct)
-                Button("Open Folder or Repository…"){life.hub.showProjects()}.keyboardShortcut("o").disabled(life.hub.missingTools)
-                Button("New File…"){life.hub.newItem(folder:false)}.keyboardShortcut("n",modifiers:.command).disabled(life.hub.active==nil)
-                Button("New Folder…"){life.hub.newItem(folder:true)}.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(life.hub.active==nil)
-                Divider()
-                if let s=life.hub.active {
-                    Button("Save File"){life.hub.saveFiles(s)}.keyboardShortcut("s")
-                    Button("Save All Files"){life.hub.saveFiles(s,all:true)}.keyboardShortcut("s",modifiers:[.command,.option])
-                    Button("Close File"){life.hub.requestClose(s,s.file,in:s.layout.active)}.keyboardShortcut("w",modifiers:[.command,.option])
-                    Button("Reopen Closed File"){s.editLayout{$0.reopen()}}.keyboardShortcut("t",modifiers:[.command,.option,.shift])
-                    Button("Previous File"){s.cycleFile(-1)}.keyboardShortcut("[",modifiers:[.command,.option])
-                    Button("Next File"){s.cycleFile(1)}.keyboardShortcut("]",modifiers:[.command,.option])
-                    Button("Split Editor Right"){s.splitEditor(.right)}.keyboardShortcut("\\",modifiers:.command)
-                    Button("Split Editor Below"){s.splitEditor(.below)}.keyboardShortcut("\\",modifiers:[.command,.option])
-                    Button("Join Editor Groups"){s.editLayout{$0.join()}}
-                    Button("Toggle Editor Focus"){s.toggleEditorFocus()}.keyboardShortcut("f",modifiers:[.command,.option,.shift])
-                    Divider()
-                }
-                Button("New session"){life.hub.setupFlow = .chat;life.hub.creating=true}.keyboardShortcut("t").disabled(life.hub.active==nil).disabled(life.hub.direct)
-                Button("Show sessions"){life.hub.sessionList.toggle()}.keyboardShortcut("s",modifiers:[.command,.shift]).disabled(life.hub.direct)
-                Button("New Terminal in Current Session"){life.hub.newShell()}.keyboardShortcut("`",modifiers:[.control,.shift])
-                Button("Toggle Terminal"){life.hub.toggleConsole()}.keyboardShortcut("`",modifiers:.control)
-                Button("Toggle chat"){life.hub.chatVisible.toggle()}.keyboardShortcut("j",modifiers:[.command,.shift]).disabled(life.hub.direct)
-                Button("Git workspace"){life.hub.gitOpen=true}.disabled(life.hub.direct && life.hub.active?.inventory.gitAvailable != true).keyboardShortcut("g",modifiers:[.shift,.command]).disabled(life.hub.active==nil)
-                Button("Review changes"){life.hub.reviewPage=0;life.hub.reviewing=true}.keyboardShortcut("r",modifiers:[.shift,.command]).disabled(life.hub.active==nil).disabled(life.hub.direct)
-                Button("Tasks"){life.hub.inspecting=true}.keyboardShortcut("k",modifiers:[.shift,.command]).disabled(life.hub.active==nil).disabled(life.hub.direct)
-                Divider()
-                ForEach(1...5,id:\.self){n in
-                    Button("Switch to task \(n)"){if life.hub.shown.count>=n{life.hub.open(life.hub.shown[n-1])}}.keyboardShortcut(KeyEquivalent(Character(String(n))))
-                }
-            }
+@MainActor public struct StudioActions:View {
+    @ObservedObject var hub:Hub
+    public var body:some View {
+        Button("Plan a Feature…"){hub.beginPlan()}.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(hub.active==nil || hub.blocked || !hub.switchingAllowed).disabled(hub.direct)
+        Button("Open Folder or Repository…"){hub.showProjects()}.keyboardShortcut("o").disabled(hub.missingTools)
+        Button("New File…"){hub.newItem(folder:false)}.keyboardShortcut("n",modifiers:.command).disabled(hub.active==nil)
+        Button("New Folder…"){hub.newItem(folder:true)}.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(hub.active==nil)
+        Divider()
+        if let s=hub.active {
+            Button("Save File"){hub.saveFiles(s)}.keyboardShortcut("s")
+            Button("Save All Files"){hub.saveFiles(s,all:true)}.keyboardShortcut("s",modifiers:[.command,.option])
+            Button("Close File"){hub.requestClose(s,s.file,in:s.layout.active)}.keyboardShortcut("w",modifiers:[.command,.option])
+            Button("Reopen Closed File"){s.editLayout{$0.reopen()}}.keyboardShortcut("t",modifiers:[.command,.option,.shift])
+            Button("Previous File"){s.cycleFile(-1)}.keyboardShortcut("[",modifiers:[.command,.option])
+            Button("Next File"){s.cycleFile(1)}.keyboardShortcut("]",modifiers:[.command,.option])
+            Button("Split Editor Right"){s.splitEditor(.right)}.keyboardShortcut("\\",modifiers:.command)
+            Button("Split Editor Below"){s.splitEditor(.below)}.keyboardShortcut("\\",modifiers:[.command,.option])
+            Button("Join Editor Groups"){s.editLayout{$0.join()}}
+            Button("Toggle Editor Focus"){s.toggleEditorFocus()}.keyboardShortcut("f",modifiers:[.command,.option,.shift])
+            Divider()
+        }
+        Button("New session"){hub.setupFlow = .chat;hub.creating=true}.keyboardShortcut("t").disabled(hub.active==nil).disabled(hub.direct)
+        Button("Show sessions"){hub.sessionList.toggle()}.keyboardShortcut("s",modifiers:[.command,.shift]).disabled(hub.direct)
+        Button("New Terminal in Current Session"){hub.newShell()}.keyboardShortcut("`",modifiers:[.control,.shift])
+        Button("Toggle Terminal"){hub.toggleConsole()}.keyboardShortcut("`",modifiers:.control)
+        Button("Toggle chat"){hub.chatVisible.toggle()}.keyboardShortcut("j",modifiers:[.command,.shift]).disabled(hub.direct)
+        Button("Git workspace"){hub.gitOpen=true}.disabled(hub.direct && hub.active?.inventory.gitAvailable != true).keyboardShortcut("g",modifiers:[.shift,.command]).disabled(hub.active==nil)
+        Button("Review changes"){hub.reviewPage=0;hub.reviewing=true}.keyboardShortcut("r",modifiers:[.shift,.command]).disabled(hub.active==nil).disabled(hub.direct)
+        Button("Tasks"){hub.inspecting=true}.keyboardShortcut("k",modifiers:[.shift,.command]).disabled(hub.active==nil).disabled(hub.direct)
+        Divider()
+        ForEach(1...5,id:\.self){n in
+            Button("Switch to task \(n)"){if hub.shown.count>=n{hub.open(hub.shown[n-1])}}.keyboardShortcut(KeyEquivalent(Character(String(n))))
         }
     }
 }

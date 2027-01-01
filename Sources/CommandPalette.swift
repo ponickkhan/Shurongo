@@ -150,7 +150,7 @@ struct CommandPalette:View {
             #endif
         }
         #if SHURONGO_STUDIO
-        commands.append(Command("curlybraces.square","Open Studio Workspace","Code, agents, Git and checks · ⌥⌘O"){tabs.selected="Studio"})
+        commands.append(Command("curlybraces.square","Open Studio Workspace","Code, agents, Git and checks · ⌥⌘O"){tabs.openStudio()})
         #endif
         commands.append(Command("slider.horizontal.3","Terminal Settings","Theme, Slate preset and Studio · ⌘,",terminal:true) { openWindow(id:"terminal-settings") })
         commands.append(Command("sidebar.left",tabs.railVisible ? "Hide sidebar" : "Show sidebar","⌃⌘S") { tabs.railVisible.toggle() })

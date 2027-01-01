@@ -403,7 +403,12 @@ struct SiteRail:View {
         let key = destination ?? title
         let on = tabs.selected == key
         let hint = Tabs.destinations.firstIndex(of:key).map { title + " · ⌘" + String($0+1) } ?? title
-        return Button { tabs.selected = key } label: {
+        return Button {
+            #if SHURONGO_STUDIO
+            if key == "Studio" { tabs.openStudio(); return }
+            #endif
+            tabs.selected = key
+        } label: {
             HStack(spacing:10) {
                 WorkspaceGlyph(name:icon,selected:on)
                 Text(title).font(.system(size:Ink.studio ? 13 : 14,weight:on ? .semibold : .regular))

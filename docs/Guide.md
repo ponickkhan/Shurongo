@@ -8,7 +8,7 @@ This beta is ad hoc signed and hasn’t been notarized by Apple. If macOS report
 
 ## Studio workspace
 
-Choose **Studio** in the sidebar or press **⌥⌘O**. Press **⌘O** to open a local folder, try the Parcel sample or import a committed copy for agent tasks. **Edit here** saves directly to the original folder. Save drafts before quitting. [Studio guide](../Studio/README.md)
+Choose **Studio** in the sidebar or press **⌥⌘O**. If Studio is already open, its window comes forward. Editor and task commands appear under **Workspace → Studio**. Press **⌘O** to open a local folder, try the Parcel sample or import a committed copy for agent tasks. **Edit here** saves directly to the original folder. Save drafts before quitting. [Studio guide](../Studio/README.md)
 
 ## Get started
 

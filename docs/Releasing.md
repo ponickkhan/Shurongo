@@ -1,6 +1,6 @@
 # Publishing Shurongo
 
-## Studio workspace checks for Beta 21
+## Studio workspace checks for Beta 22
 
 Build the app with Node.js and npm available. The [Studio setup guide](../Studio/README.md#build-and-test) lists the local images for runtime checks. Run the following from the repository root against the candidate.
 
@@ -22,7 +22,7 @@ Use **python3 -IB Tools/TerminalLab/studio.py** for shell timings. Keep first ou
 
 Review the [Beta 14 checks](Beta14-Validation.md), [Beta 12 checklist](Beta12-Validation.md) and [Beta 10 release gates](Beta10-Validation.md#changes-and-outstanding-gates). Review the [Beta 9 project checks](Beta9-Projects.md#remaining-live-walkthrough) and repeat the [keyboard and search walkthrough](Beta8-Validation.md#three-terminal-walkthrough) before distribution.
 
-For Beta 21 use the reviewed Apple client plist and set `SHURONGO_FIREBASE_USAGE=1` when publishing the pilot build. Leave `SHURONGO_USAGE_URL` unset. This enables the option to share, and each user must still opt in. See the [pilot guide](Pilot.md) before changing the reporting destination or rules.
+For Beta 22 use the reviewed Apple client plist and set `SHURONGO_FIREBASE_USAGE=1` when publishing the pilot build. Leave `SHURONGO_USAGE_URL` unset. This enables the option to share, and each user must still opt in. See the [pilot guide](Pilot.md) before changing the reporting destination or rules.
 
 Use the same command for every beta from a clean macOS release checkout.
 

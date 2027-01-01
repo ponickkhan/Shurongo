@@ -1,20 +1,18 @@
-# Shurongo Beta 21
+# Shurongo Beta 22
 
-**0.1.1-beta.21** · macOS 14 Sonoma or later · Apple silicon and Intel
+**0.1.1-beta.22** · macOS 14 Sonoma or later · Apple silicon and Intel
 
 [Website](https://ponickkhan.github.io/Shurongo/) · [Watch the 1:05 product tour](https://ponickkhan.github.io/Shurongo/tour.html) · [User guide](docs/Guide.md)
 
 ## What’s new
 
-- **Open Studio in Shurongo.** Press ⌥⌘O to bring the file explorer, editor, terminal, Git and AI chat into one workspace. ⌥⌘T still opens a Studio terminal.
-- **Edit files side by side.** Pin tabs, split the editor, read Markdown and switch between drafts. Save your work before quitting.
-- **Plan parallel tasks.** Import a copy of a committed project and connect Codex or Claude Code. Choose which files each task can change. Studio runs up to three independent tasks at once in separate Git worktrees.
-- **Review the result.** Follow the task graph, inspect changes and see which tests ran. Check the combined revision before you approve it. You decide when to merge.
-- **Start with a local folder.** Git, syntax parsers and the Studio runtime ship in the app. AI chat requires a signed-in provider. Isolated tests require Docker and a matching local image.
+- **One Workspace menu.** Removed duplicate Studio and Workspace menus, leaving more room for the tunnel icon and other Mac status items.
+- **Open Studio from any workspace.** Choose Workspace → Open Studio Workspace or press ⌥⌘O. If Studio is already open in another window, Shurongo brings that window forward.
+- **Studio commands appear where you need them.** While Studio is active, find its file, editor and task actions under Workspace → Studio. Switching windows routes commands to the active workspace.
 
 ## Try Studio
 
-Choose **Studio → ⌘O** to explore the Parcel sample. Open a file, then right-click another and choose **Open to the Right**. For your own code, **Edit here** changes the original folder. **Import Copy** starts from a commit and leaves uncommitted work behind. See the [Studio guide](Studio/README.md) for permissions and test setup.
+Open **Studio** and press **⌘O** to explore the Parcel sample. Open a file, then right-click another and choose **Open to the Right**. For your own code, **Edit here** changes the original folder. **Import Copy** starts from a commit and leaves uncommitted work behind. See the [Studio guide](Studio/README.md) for permissions and test setup.
 
 ## Try it in a terminal
 
@@ -52,7 +50,7 @@ Open **Agents** in a saved project and choose Claude Code or Codex. One signed-i
 
 Save edits and finish transfers, then close sessions and stop tunnels. Choose **Shurongo → Check for Updates → Update Now** and select **Install & Restart** when ready.
 
-Homebrew users can check **About Shurongo** for Beta 21 (build 23). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
+Homebrew users can check **About Shurongo** for Beta 22 (build 24). If Homebrew still lists an older build after an in-app update, refresh the tap with `brew update` and run `brew upgrade --cask ponickkhan/tap/shurongo`. Homebrew 7 can refresh a matching receipt without reinstalling the app.
 
 ## Install
 
@@ -62,17 +60,17 @@ brew install --cask ponickkhan/tap/shurongo
 
 If Homebrew reports an untrusted tap, [review the cask](https://github.com/ponickkhan/homebrew-tap/blob/main/Casks/shurongo.rb). If you trust it, run `brew trust --cask ponickkhan/tap/shurongo` and repeat the install.
 
-For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.21/Shurongo-0.1.1-beta.21-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.21/Shurongo-0.1.1-beta.21-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
+For a manual install, save the [DMG](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.22/Shurongo-0.1.1-beta.22-macOS-universal.dmg) or [ZIP](https://github.com/ponickkhan/Shurongo/releases/download/v0.1.1-beta.22/Shurongo-0.1.1-beta.22-macOS-universal.zip) and the matching `.sha256` file in Downloads. Run the matching command and check for **OK**.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.21-macOS-universal.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.22-macOS-universal.dmg.sha256
 ```
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.21-macOS-universal.zip.sha256
+cd ~/Downloads && shasum -a 256 -c Shurongo-0.1.1-beta.22-macOS-universal.zip.sha256
 ```
 
-For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.21/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
+For ZIP publisher verification, follow the [security guide](https://github.com/ponickkhan/Shurongo/blob/v0.1.1-beta.22/SECURITY.md#verify-a-release-zip). Open the disk image or extract the ZIP and drag Shurongo into Applications.
 
 **First launch** — This beta is ad hoc signed and has no Apple notarization. Open Shurongo once. If macOS can’t verify the developer and you trust your download, choose **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or damage.
 
