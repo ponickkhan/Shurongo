@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "v0.1.1-beta.21",
-      "notes": "- **Open Studio in Shurongo.** Press ⌥⌘O to bring the file explorer, editor, terminal, Git and AI chat into one workspace. ⌥⌘T still opens a Studio terminal.\n- **Edit files side by side.** Pin tabs, split the editor, read Markdown and switch between drafts. Save your work before quitting.\n- **Plan parallel tasks.** Import a copy of a committed project and connect Codex or Claude Code. Choose which files each task can change. Studio runs up to three independent tasks at once in separate Git worktrees.\n- **Review the result.** Follow the task graph, inspect changes and see which tests ran. Check the combined revision before you approve it. You decide when to merge.\n- **Start with a local folder.** Git, syntax parsers and the Studio runtime ship in the app. AI chat requires a signed-in provider. Isolated tests require Docker and a matching local image.",
-      "bytes": 72145154
+      "tag": "v0.1.1-beta.22",
+      "notes": "- **One Workspace menu.** Removed duplicate Studio and Workspace menus, leaving more room for the tunnel icon and other Mac status items.\n- **Open Studio from any workspace.** Choose Workspace → Open Studio Workspace or press ⌥⌘O. If Studio is already open in another window, Shurongo brings that window forward.\n- **Studio commands appear where you need them.** While Studio is active, find its file, editor and task actions under Workspace → Studio. Switching windows routes commands to the active workspace.",
+      "bytes": 72142629
     }
   ]
 }
